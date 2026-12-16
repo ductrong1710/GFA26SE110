@@ -235,6 +235,7 @@ public sealed class RentalPaymentEmailService(AppDbContext db, IEmailSender send
                 $"<tr><td>{WebUtility.HtmlEncode(device.Snapshot.ProductName ?? device.Snapshot.Sku)}</td><td align='center'>{device.Snapshot.Quantity}</td>" +
                 $"<td>{Money(device.Snapshot.MonthlyRentVnd ?? 0)}</td><td>{group.Months} tháng</td><td>{Money(device.TermTotalVnd)}</td></tr>")) +
             $"</table><p>Tổng nhóm: <strong>{Money(group.Devices.Sum(device => device.TermTotalVnd))}</strong></p>"));
+        var cropFlexFee = deposit.CropFlexFeeVnd > 0 ? $"<br>Phí CropFlex: {Money(deposit.CropFlexFeeVnd)}" : "";
         return $"""
             <div style="max-width:720px;margin:auto;padding:24px;font-family:Arial,sans-serif;color:#18342b">
               <p><strong>SMARTFARM</strong></p><h2>Phương án thuê thiết bị của quý khách</h2>
@@ -242,7 +243,7 @@ public sealed class RentalPaymentEmailService(AppDbContext db, IEmailSender send
               <p>Phương án <strong>PA-{proposalId:D6}</strong><br>Trang trại: {WebUtility.HtmlEncode(state.FarmName)}<br>Hạn thanh toán: {order.ExpiresAt.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy HH:mm} (giờ Việt Nam).</p>
               {groups}
               <h3>Chi tiết thanh toán</h3>
-              <p>Tổng tiền thuê: {Money(deposit.RentalVnd)}<br>Tổng giá trị phương án: {Money(deposit.RentalVnd + deposit.CropFlexFeeVnd)}<br>Đặt cọc thiết bị ({(deposit.RateBps / 100m).ToString("0.##", Vietnamese)}%): {Money(deposit.DepositVnd)}<br>Phí CropFlex: {Money(deposit.CropFlexFeeVnd)}</p>
+              <p>Tổng tiền thuê: {Money(deposit.RentalVnd)}<br>Tổng giá trị phương án: {Money(deposit.RentalVnd + deposit.CropFlexFeeVnd)}<br>Đặt cọc thiết bị ({(deposit.RateBps / 100m).ToString("0.##", Vietnamese)}%): {Money(deposit.DepositVnd)}{cropFlexFee}</p>
               <p style="padding:16px;background:#edf5f0">Số tiền cần thanh toán <strong>{Money(deposit.InitialPaymentVnd)}</strong><br>Tiền thuê còn lại: {Money(deposit.RemainingVnd)}</p>
               <p><a href="{WebUtility.HtmlEncode(order.CheckoutUrl)}" style="display:inline-block;padding:12px 20px;background:#176346;color:white;text-decoration:none;border-radius:6px">Thanh toán đặt cọc</a></p>
             </div>
@@ -273,12 +274,11 @@ public sealed class RentalPaymentEmailService(AppDbContext db, IEmailSender send
 
             {devices}
 
-            Vui lòng thanh toán khoản đặt cọc và phí gói dịch vụ theo thông tin dưới đây:
+            Vui lòng thanh toán khoản đặt cọc thuê thiết bị theo thông tin dưới đây:
 
             - Tổng tiền thuê thiết bị: {Money(deposit.RentalVnd)}.
             - Tỷ lệ đặt cọc: {(deposit.RateBps / 100m).ToString("0.##", Vietnamese)}%.
-            - Tiền đặt cọc thuê thiết bị: {Money(deposit.DepositVnd)}.
-            - Tổng phí gói CropFlex: {Money(deposit.CropFlexFeeVnd)}.
+            - Tiền đặt cọc thuê thiết bị: {Money(deposit.DepositVnd)}.{(deposit.CropFlexFeeVnd > 0 ? $"{Environment.NewLine}- Phí CropFlex: {Money(deposit.CropFlexFeeVnd)}." : "")}
             - Tổng số tiền thanh toán lần đầu: {Money(deposit.InitialPaymentVnd)}.
             - Tiền thuê còn lại: {Money(deposit.RemainingVnd)}.
 

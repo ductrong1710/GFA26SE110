@@ -6,6 +6,7 @@ using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence.Repositories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace FarmMonitoring.Api.Controllers;
 
@@ -38,8 +39,13 @@ public sealed class ElectronicRentalsController(ElectronicRentalRepository renta
         ApiResponse<int>.Ok(await rentals.SaveTermsAsync(Actor, input, ct));
 
     [HttpPost("terms/initialize")]
-    public async Task<ApiResponse<int>> InitializeTerms(CancellationToken ct) =>
-        ApiResponse<int>.Ok(await rentals.InitializeTermsAsync(Actor, ct));
+    public async Task<ApiResponse<int>> InitializeTerms(
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ElectronicRentalRepository.CompanyInput? input, CancellationToken ct) =>
+        ApiResponse<int>.Ok(await rentals.InitializeTermsAsync(Actor, input, ct));
+
+    [HttpGet("terms/template")]
+    public async Task<ApiResponse<string>> TermsTemplate(CancellationToken ct) =>
+        ApiResponse<string>.Ok(await rentals.TermsTemplateAsync(Actor, ct));
 
     [HttpGet("terms/history")]
     public async Task<ApiResponse<ElectronicRentalRepository.TermsHistoryItem[]>> TermsHistory(CancellationToken ct) =>

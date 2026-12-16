@@ -13,7 +13,8 @@ public sealed record InstallationGeometryInput(int FarmId, InstallationBoundaryI
     InstallationZoneBoundaryInput[] Zones, string? Discrepancy = null, bool ChangesAgreedScope = false,
     InstallationScopeDiscrepancy[]? ScopeDiscrepancies = null);
 public sealed record InstallationBoundary(BoundaryPolygon? Boundary, string Method, bool ConfirmedOnSite,
-    FieldBoundaryPoint[]? Points, double? AreaM2, decimal? Latitude, decimal? Longitude, int? ConfirmedBy, DateTimeOffset? ConfirmedAt);
+    FieldBoundaryPoint[]? Points, double? AreaM2, decimal? Latitude, decimal? Longitude, int? ConfirmedBy, DateTimeOffset? ConfirmedAt,
+    BoundaryComparisonResult? Comparison = null);
 public sealed record InstallationZoneBoundary(int ZoneId, InstallationBoundary Shape);
 public sealed record InstallationGeometry(int FarmId, InstallationBoundary? Farm, InstallationZoneBoundary[] Zones,
     string? Discrepancy, bool ChangesAgreedScope, InstallationScopeDiscrepancy[]? ScopeDiscrepancies = null)
@@ -21,6 +22,23 @@ public sealed record InstallationGeometry(int FarmId, InstallationBoundary? Farm
     public bool CompleteFor(IEnumerable<int> zoneIds) => Farm?.Boundary is not null && (Farm.ConfirmedOnSite || Farm.Method == "OFFICIAL") &&
         Zones.All(x => x.Shape is { Boundary: not null, ConfirmedOnSite: true }) &&
         Zones.Select(x => x.ZoneId).Order().SequenceEqual(zoneIds.Order());
+
+    public void ValidateBoundaryNotes()
+    {
+        void Check(InstallationBoundary? shape, int? zoneId)
+        {
+            if (shape?.Comparison?.Tolerance is not ("REVIEW" or "LARGE")) return;
+            var note = ScopeDiscrepancies is null && zoneId is null ? Discrepancy :
+                ScopeDiscrepancies?.FirstOrDefault(item => item.ZoneId == zoneId)?.Discrepancy;
+            if (string.IsNullOrWhiteSpace(note))
+            {
+                var scope = zoneId is null ? "trang trại" : $"Zone #{zoneId}";
+                throw new ValidationException($"Ranh giới {scope} vượt 3 m hoặc chênh diện tích trên 5%. Hãy đo lại hoặc lưu giải trình cho phạm vi này trước khi gửi báo cáo.");
+            }
+        }
+        Check(Farm, null);
+        foreach (var zone in Zones) Check(zone.Shape, zone.ZoneId);
+    }
 
     public bool ReadyFor(IEnumerable<int> zoneIds) => !ChangesAgreedScope && CompleteFor(zoneIds);
 }
@@ -121,6 +139,7 @@ public static class InstallationGeometryValidation
             JsonSerializer.Serialize(previous.Points) == JsonSerializer.Serialize(points);
         return new(boundary, input.Method, input.ConfirmedOnSite, points, BoundaryGeometry.AreaSquareMeters(boundary),
             center?.Latitude, center?.Longitude, input.ConfirmedOnSite ? unchanged ? previous!.ConfirmedBy : technician : null,
-            input.ConfirmedOnSite ? unchanged ? previous!.ConfirmedAt : now : null);
+            input.ConfirmedOnSite ? unchanged ? previous!.ConfirmedAt : now : null,
+            BoundaryComparison.Calculate(reference, input.ConfirmedOnSite ? boundary : null, now, previous?.Comparison));
     }
 }

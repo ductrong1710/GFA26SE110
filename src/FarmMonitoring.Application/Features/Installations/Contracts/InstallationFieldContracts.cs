@@ -5,7 +5,8 @@ namespace FarmMonitoring.Application.Features.Installations;
 
 public sealed record FieldVersion(int ExpectedRevision, EvidenceImageData[]? Images = null, FieldStockReturn[]? StockReturns = null);
 public sealed record FieldStockReturn(int SerialId, string Condition, string? Reason = null);
-public sealed record FieldStockReturnCandidate(int SerialId, string Serial, string Name, string? Sku, string Condition, bool CanReturnGood = false);
+public sealed record FieldStockReturnCandidate(int SerialId, string Serial, string Name, string? Sku, string Condition, bool CanReturnGood = false, string? Reason = null, bool RequiresMissingReason = false);
+public sealed record FieldStockSummary(int Received, int Installed, int SpareUsed, int SpareUnused, int Damaged, int Missing, int Pending);
 public sealed record FieldChannel(string MeasurementCode, string ChannelCode);
 public sealed record FieldSetup(int ExpectedRevision, string Kind, string? HardwareCode, decimal? Latitude, decimal? Longitude,
     FieldChannel[]? Channels, bool FunctionalCheck, string? Notes, int? UavGatewayId = null, int? SensorGatewayId = null,
@@ -17,8 +18,10 @@ public sealed record CropFieldRequirement(int SetupId, string Action, string Ser
 public sealed record FieldWiring(int GatewaySerialId, int SensorSerialId, string Pin);
 public sealed record FieldReportInput(int ExpectedRevision, bool Complete, string? Notes, string? Reason,
     DateTimeOffset? ProposedReturnVisitAt, EvidenceImageData[]? Images, InstallationGeometryInput? Geometry = null,
-    VerificationInput[]? Verification = null, CropFieldAction[]? CropActions = null, FieldWiring[]? Wiring = null);
-public sealed record StoredFieldReportDraft(FieldReportInput Report, InstallationGeometry? Geometry, VerificationResult[]? Verification = null);
+    VerificationInput[]? Verification = null, CropFieldAction[]? CropActions = null, FieldWiring[]? Wiring = null,
+    bool RetryAutomaticSetup = false);
+public sealed record StoredFieldReportDraft(FieldReportInput Report, InstallationGeometry? Geometry, VerificationResult[]? Verification = null,
+    Dictionary<int, string>? SetupIssues = null);
 public sealed record FieldDecision(int ExpectedRevision, int ReportId, bool Accept, string? Reason);
 public sealed record FieldTripView(int Id, int Number, InstallationTripPlan Plan, DateTimeOffset? DepartedAt, DateTimeOffset? ArrivedAt,
     DateTimeOffset? InstallationStartedAt, DateTimeOffset? InstallationCompletedAt, DateTimeOffset? ReturnStartedAt, DateTimeOffset? ReturnedAt);
@@ -29,7 +32,8 @@ public sealed record FieldDevice(int SerialId, int? LineId, int? ZoneId, int Typ
     decimal? RawGpsLatitude = null, decimal? RawGpsLongitude = null, string? PositionAdjustmentReason = null, string? DeploymentRole = null,
     int? GatewayId = null, string? GatewayType = null, int? UavGatewayId = null, int? SensorGatewayId = null, Guid? ProposedPointKey = null,
     string EquipmentScope = "ZONE", int? ConfirmedByUserId = null, DateTimeOffset? ConfirmedAt = null, bool PositionConfirmed = false,
-    bool HasImage = false, bool IsSupplementReplacement = false, int? SetupId = null, IReadOnlyList<FieldReading>? LatestReadings = null);
+    bool HasImage = false, bool IsSupplementReplacement = false, int? SetupId = null, IReadOnlyList<FieldReading>? LatestReadings = null,
+    string? DriverCode = null, string? SensorBoardCode = null);
 public sealed record FieldZone(int Id, string Name, string? Crop, BoundaryPolygon? Boundary, decimal? DeclaredAreaHa = null, double? SurveyAreaM2 = null, double? ActualAreaM2 = null);
 public sealed record FieldRequirement(int LineId, int? ZoneId, int Quantity, string Name, string? Sku,
     string EquipmentScope = "ZONE", int TypeId = 0);
@@ -51,7 +55,9 @@ public sealed record FieldWorkView(int Revision, string Status, bool CanWork, bo
     SurveyVerificationView? Verification = null, bool CanConfigureFarm = false, FieldReportReadiness? ReportReadiness = null,
     FieldStockReturnCandidate[]? StockReturns = null, int StockRetainedAtFarm = 0, CropFieldRequirement[]? CropRequirements = null,
     FieldStockReturnCandidate[]? CropWarehouseReturns = null, bool CanReturnFromException = false,
-    FieldShortage[]? SupplementScope = null, FieldWiring[]? Wiring = null);
+    FieldShortage[]? SupplementScope = null, FieldWiring[]? Wiring = null, FieldStockReturnCandidate[]? WarehousePending = null,
+    FieldStockSummary? StockSummary = null, Dictionary<int, string>? SetupIssues = null, bool CanLinkFarm = false,
+    bool FarmLinked = false);
 public sealed record FieldReportDetail(FieldReportView Report, FieldTripView Trip, IReadOnlyList<FieldZone> Zones,
     IReadOnlyList<FieldRequirement> Requirements, IReadOnlyList<FieldDevice> Devices, IReadOnlyList<FieldFaultView> Faults,
     EvidenceImageData[] Images, EvidenceImageData[] ArrivalImages, BoundaryPolygon? FarmBoundary = null,
@@ -94,6 +100,7 @@ public interface IInstallationFieldRepository
     Task ResolveAcceptanceAsync(int jobId, int actor, AcceptanceResolution request, DateTimeOffset now, CancellationToken ct);
     Task<FieldWorkView> GetAsync(int jobId, int actor, DateTimeOffset now, CancellationToken ct);
     Task<FieldReturnVisitSuggestion> ReturnVisitSuggestionAsync(int jobId, int actor, DateTimeOffset now, CancellationToken ct);
+    Task<EvidenceImageData[]> ArrivalImagesAsync(int jobId, int tripId, int actor, CancellationToken ct);
     Task<FieldReportDetail> ReportAsync(int jobId, int reportId, int actor, CancellationToken ct);
     Task<StockPreparationPhoto> DevicePhotoAsync(int jobId, int serialId, int actor, CancellationToken ct);
     Task TransitionAsync(int jobId, int actor, string action, FieldVersion request, DateTimeOffset now, CancellationToken ct);
@@ -102,6 +109,7 @@ public interface IInstallationFieldRepository
     Task SaveReportAsync(int jobId, int actor, FieldReportInput request, bool submit, DateTimeOffset now, CancellationToken ct);
     Task ReviewAsync(int jobId, int actor, FieldDecision request, DateTimeOffset now, CancellationToken ct);
     Task ReturnSupplementScheduleAsync(int jobId, int actor, FieldDecision request, DateTimeOffset now, CancellationToken ct);
+    Task ReceiveBatchAsync(int jobId, int actor, FieldVersion request, DateTimeOffset now, CancellationToken ct);
     Task ReceiveStockAsync(int jobId, int serialId, int actor, FieldVersion request, DateTimeOffset now, CancellationToken ct);
     Task ScheduleAsync(int jobId, int actor, FieldSchedule request, DateTimeOffset now, CancellationToken ct);
     Task WarnOverrunsAsync(DateTimeOffset now, CancellationToken ct);

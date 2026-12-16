@@ -557,7 +557,9 @@ public sealed class SiteVisitTests : IAsyncLifetime
 
             Assert.Equal("SUCCEEDED", (await Reconcile(paid, "Paid", 100_000)).GetProperty("status").GetString());
             await Expect(HttpStatusCode.OK, visitor.PostAsJsonAsync(webhook, payOs.Verified(paid, 100_000)));
-            var scheduled = (await Data(Schedule(operatorClient, path, 1))).GetProperty("current");
+            var scheduled = (await Data(operatorClient.GetAsync(path))).GetProperty("current");
+            Assert.Equal("WAITING_DEPARTURE", scheduled.GetProperty("workStatus").GetString());
+            await Expect(HttpStatusCode.Conflict, Schedule(operatorClient, path, 1));
             Assert.Equal(100_000, scheduled.GetProperty("amountVnd").GetInt64());
             Assert.Equal(snapshot.GetRawText(), scheduled.GetProperty("route").GetRawText());
             Assert.Equal(1, scheduled.GetProperty("revision").GetInt32());
@@ -1257,8 +1259,7 @@ public sealed class SiteVisitTests : IAsyncLifetime
         var visit = await Data(engineer.GetAsync(lead + "/site-visit"));
         Assert.Equal("ONLINE", visit.GetProperty("processingChannel").GetString());
         Assert.Equal(0, visit.GetProperty("processingVersion").GetInt32());
-        var policy = await engineer.GetAsync(lead + "/crop-flex-policy");
-        Assert.Equal(HttpStatusCode.OK, policy.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await engineer.GetAsync(lead + "/crop-flex-policy")).StatusCode);
         await Expect(HttpStatusCode.Conflict, engineer.PostAsJsonAsync(lead + "/site-visit/proposals",
             new { channel = "ON_SITE", expectedRevision = 0 }));
         await Data(ChangeChannel(engineer, lead, "ON_SITE", 0, 0));
@@ -1315,7 +1316,6 @@ public sealed class SiteVisitTests : IAsyncLifetime
         await Expect(HttpStatusCode.Conflict, Review(admin, path, 1, true));
         await Expect(HttpStatusCode.Conflict, Depart(engineer, path, 1));
         await Expect(HttpStatusCode.Conflict, ChangeChannel(engineer, lead, "ONLINE", 1));
-        Assert.Equal(HttpStatusCode.OK, (await engineer.GetAsync(lead + "/crop-flex-policy")).StatusCode);
         if (phase == "APPROVED_FREE")
         {
             var next = await Lead("ON_SITE") + "/site-visit";
@@ -1458,7 +1458,6 @@ public sealed class SiteVisitTests : IAsyncLifetime
         var switched = await Data(ChangeChannel(engineer, lead, "ONLINE", 0));
         Assert.Equal("ONLINE", switched.GetProperty("channel").GetString());
         Assert.Equal(JsonValueKind.Null, switched.GetProperty("current").ValueKind);
-        await Expect(HttpStatusCode.OK, engineer.GetAsync(lead + "/crop-flex-policy"));
         await Expect(HttpStatusCode.Conflict, Survey(engineer, lead));
     }
 
@@ -1697,7 +1696,6 @@ public sealed class SiteVisitTests : IAsyncLifetime
         Assert.Equal("Offer remote consultation first", original.GetProperty("reviewReason").GetString());
         Assert.Equal(165m, original.GetProperty("distanceKm").GetDecimal());
         await Expect(HttpStatusCode.Conflict, Review(admin, path, 1, true));
-        await Expect(HttpStatusCode.OK, engineer.GetAsync(lead + "/crop-flex-policy"));
         await Expect(HttpStatusCode.Conflict, Survey(engineer, lead));
     }
 
@@ -1747,7 +1745,7 @@ public sealed class SiteVisitTests : IAsyncLifetime
         original.WorkStartAt = now.AddMinutes(-1);
         original.Payment = new()
         {
-            Source = "PAYOS", PaidAmountVnd = 100000, PaidAt = now.AddHours(-1),
+            Source = "PAYOS", PaidAmountVnd = original.AmountVnd, PaidAt = now.AddHours(-1),
             VerifiedAt = now.AddHours(-1), Reference = "PAID-RESCHEDULE"
         };
         await db.SaveChangesAsync();
@@ -1765,8 +1763,10 @@ public sealed class SiteVisitTests : IAsyncLifetime
         Assert.Equal("CONFIRMED", next.GetProperty("paymentStatus").GetString());
         Assert.Equal("PAID-RESCHEDULE", next.GetProperty("payment").GetProperty("reference").GetString());
         Assert.Equal(proposedAt.AddHours(-5.5), next.GetProperty("paymentDeadlineAt").GetDateTimeOffset());
-        await Data(Review(admin, path, 2, true));
-        await Data(Schedule(admin, path, 2));
+        var reviewed = (await Data(Review(admin, path, 2, true))).GetProperty("current");
+        Assert.Equal("WAITING_DEPARTURE", reviewed.GetProperty("workStatus").GetString());
+        Assert.NotNull(reviewed.GetProperty("scheduledAt").GetString());
+        await Expect(HttpStatusCode.Conflict, Schedule(admin, path, 2));
         Assert.Equal(1, await db.Set<FarmMonitoring.Domain.Entities.SiteVisitPayment>().CountAsync(p => p.Reference == "PAID-RESCHEDULE"));
     }
 

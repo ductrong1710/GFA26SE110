@@ -1,7 +1,6 @@
 using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Features.Auth;
 using FarmMonitoring.Application.Features.TechnicalFees;
-using FarmMonitoring.Application.Features.CropFlex;
 using FarmMonitoring.Application.Features.PublicInformation;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Application.Features.CropSeasons;
@@ -23,7 +22,8 @@ namespace FarmMonitoring.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration, bool development = false)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration, bool development = false,
+        bool demonstrationEnvironment = false)
     {
         services.AddOptions<DatabaseOptions>()
             .Configure(options => options.ConnectionString = configuration.GetConnectionString("DefaultConnection") ?? "")
@@ -65,12 +65,11 @@ public static class DependencyInjection
         services.AddScoped<ITravelFeePolicies, TravelFeePolicyRepository>();
         services.AddScoped<ITechnicalFeePolicies, TechnicalFeePolicyRepository>();
         services.AddScoped<IRentalDepositPolicies, RentalDepositPolicyRepository>();
-        services.AddScoped<CropFlexPolicyRepository>();
-        services.AddScoped<ICropFlexPolicies>(provider => provider.GetRequiredService<CropFlexPolicyRepository>());
         services.AddScoped<IConsultationRepository>(provider => provider.GetRequiredService<ConsultationRepository>());
         services.AddHostedService<ConsultationAssignmentWorker>();
         services.AddScoped<IProposalRepository, ProposalRepository>();
-        services.AddScoped<IInstallationDossierRepository, InstallationDossierRepository>();
+        services.AddScoped<InstallationDossierRepository>();
+        services.AddScoped<IInstallationDossierRepository>(provider => provider.GetRequiredService<InstallationDossierRepository>());
         services.AddScoped<DossierCustomerProvisioner>();
         services.AddScoped<FarmMonitoring.Application.Features.Consultations.InstallationDossierService>();
         services.AddScoped<IInstallationRepository, InstallationRepository>();
@@ -79,9 +78,15 @@ public static class DependencyInjection
         services.AddScoped<IInstallationDeviceRepository, InstallationDeviceRepository>();
         services.AddScoped<FarmMonitoring.Application.Features.Installations.IInstallationStockRepository, InstallationStockRepository>();
         services.AddScoped<FarmMonitoring.Application.Features.Installations.IInstallationFieldRepository, InstallationFieldRepository>();
+        services.AddScoped<FarmMonitoring.Application.Features.Installations.IInstallationGroundTests, InstallationFieldRepository>();
         services.AddScoped<IRentalRepository, RentalRepository>();
         services.AddScoped<IRentalEntitlementRepository, RentalEntitlementRepository>();
         services.AddScoped<IRentalEntitlementService, RentalEntitlementService>();
+        var allowDemonstration = development || demonstrationEnvironment;
+        services.AddOptions<RentalDocumentSettings>()
+            .Configure(options => options.Demonstration = allowDemonstration)
+            .Bind(configuration.GetSection("RentalDocuments"))
+            .PostConfigure(options => options.Demonstration &= allowDemonstration);
         services.AddScoped<ElectronicRentalRepository>();
         services.AddScoped<RentalRenewalRepository>();
         services.AddScoped<RentalRetrievalRepository>();

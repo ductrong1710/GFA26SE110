@@ -22,7 +22,7 @@ public static class CropConversionPricing
         if (lines.Where(x => x.CurrentSerialId.HasValue).GroupBy(x => x.CurrentSerialId).Any(x => x.Count() > 1) ||
             lines.Any(x => !Valid(x)))
             throw new BusinessRuleException("Thiết bị hoặc thao tác chuyển đổi không hợp lệ.");
-        if (roadFee is < 0 or > CropFlexCalculator.MaximumAmountVnd ||
+        if (roadFee is < 0 or > VndAmount.Maximum ||
             availableLimit < 0 || availableLimit > (enrollment?.SupportLimitVnd ?? 0))
             throw new BusinessRuleException("Phí di chuyển hoặc hạn mức CropFlex không hợp lệ.");
 
@@ -40,7 +40,7 @@ public static class CropConversionPricing
             configureZone ? 1 : 0);
         var difference = Math.Max(0, newRent - oldRent);
         var total = difference + roadFee + technical;
-        if (total > CropFlexCalculator.MaximumAmountVnd)
+        if (total > VndAmount.Maximum)
             throw new BusinessRuleException("Tổng chi phí chuyển đổi vượt giới hạn hệ thống.");
         var cost = enrollment is { SupportRateBps: > 0 } && availableLimit > 0
             ? CropFlexCalculator.Support(newRent, oldRent, roadFee, technical, enrollment.SupportRateBps, availableLimit)

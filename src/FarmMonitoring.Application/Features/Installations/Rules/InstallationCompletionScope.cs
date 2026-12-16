@@ -8,7 +8,7 @@ public static class InstallationCompletionScope
             var passed = devices.Where(device => device.LineId == line.LineId && device.ZoneId == line.ZoneId &&
                     device.TypeId == line.TypeId && device.Sku == line.Sku && device.EquipmentScope == line.EquipmentScope &&
                     device.Passed && device.PositionConfirmed)
-                .DistinctBy(device => (Point: device.ProposedPointKey, Serial: device.ProposedPointKey is null ? device.SerialId : 0))
+                .DistinctBy(device => device.SerialId)
                 .Count();
             var count = Math.Min(line.Quantity, passed);
             return new FieldShortage(line.LineId, line.ZoneId, line.TypeId, line.Name, line.Sku, line.Quantity, count,

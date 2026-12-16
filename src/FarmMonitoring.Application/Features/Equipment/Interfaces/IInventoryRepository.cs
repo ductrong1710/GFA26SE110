@@ -12,13 +12,23 @@ public sealed record StockEntry(string Sku, string? DeviceCode, decimal? Purchas
 public sealed record StockImportRow(int Row, StockEntry? Entry, string? Error);
 public sealed record StockImportRequest(StockEntry[] Entries, bool NewType = false, int? Quantity = null,
     string[]? Serials = null, Guid? RequestId = null);
-public sealed record StockCategory(int Id, string Code, string Name);
+public sealed record StockCategory(int Id, string Code, string Name, int SkuCount);
+public sealed record SaveCategoryRequest(string? Code, string? Name);
+public static class InventoryCategoryRules
+{
+    public static string Name(string? value) =>
+        string.Join(" ", (value ?? "").Normalize().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    public static string Code(string? value) => Name(value).ToUpperInvariant();
+    public static bool ValidName(string name) => name.Length is > 0 and <= 200 && !name.Any(char.IsControl);
+}
 public sealed record StockBatch(int ProductId, string? Sku, string? BatchKey, int Quantity, int Receipts,
     DateOnly FirstDate, DateOnly LastDate, int OnShelf, int Issued, int Damaged, int WaitingRepair, int Retired);
 public sealed record StockStatusRequest(InventoryDeviceStatus Status, InventoryDeviceStatus ExpectedStatus, string Reason,
     bool InspectionPassed = false);
 public sealed record UpdateInventoryTypeRequest(string Title, string[] Measurements, EvidenceImageData? Image, string? TechnicalSpecifications = null,
-    string? DeploymentRole = null, string? DriverCode = null, string? SensorBoardCode = null, int? FirmwareDriverId = null);
+    string? DeploymentRole = null, string? DriverCode = null, string? SensorBoardCode = null, int? FirmwareDriverId = null, bool RemoveImage = false,
+    int? CategoryId = null, bool RemoveCategory = false);
 public sealed record InventoryFirmwareDriver(int Id, string DriverCode, string DriverVersion, string BoardType,
     string FirmwareVersion, string DisplayName, string InterfaceType, string Status);
 public sealed record StockProduct(int Id, string? Sku, string Title, string? Model, decimal? EstimatedMonthlyRentVnd,
@@ -26,7 +36,8 @@ public sealed record StockProduct(int Id, string? Sku, string Title, string? Mod
     decimal? PurchaseTotal = null, int? PublicContentId = null, bool? Published = null, string? TechnicalSpecifications = null,
     int? InventoryDeviceTypeId = null, int HeldQuantity = 0, string? DeploymentRole = null,
     string? DriverCode = null, string? SensorBoardCode = null, int? FirmwareDriverId = null,
-    InventoryFirmwareDriver? FirmwareDriver = null, int OnShelf = 0, int Issued = 0, int WaitingRepair = 0, int? CategoryId = null)
+    InventoryFirmwareDriver? FirmwareDriver = null, int OnShelf = 0, int Issued = 0, int WaitingRepair = 0, int? CategoryId = null,
+    string? PublicDescription = null)
 {
     public string? PurchaseTotalVnd => PurchaseTotal?.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
 }
@@ -62,6 +73,7 @@ public interface IInventoryRepository
     Task<int> ImportAsync(StockEntry[] entries, int actorId, CancellationToken ct, string? sourceFile = null, bool newType = false, int? quantity = null,
         string[]? serials = null, Guid? requestId = null);
     Task<StockCategory[]> CategoriesAsync(CancellationToken ct);
+    Task<StockCategory> SaveCategoryAsync(int? id, SaveCategoryRequest request, CancellationToken ct);
     Task<PagedResult<StockBatch>> BatchesAsync(int? productId, PageQuery page, CancellationToken ct);
     Task<InventoryWorkbookPreview> PreviewWorkbookAsync(InventoryWorkbookInput workbook, CancellationToken ct);
     Task<InventoryWorkbookResult> ImportWorkbookAsync(InventoryWorkbookInput workbook, int actorId, string sourceFile, string workbookHash, CancellationToken ct);

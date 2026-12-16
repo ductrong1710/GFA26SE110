@@ -62,6 +62,10 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
     }
     public async Task EnsureRentalAsync(Mission mission, DateTimeOffset now, CancellationToken ct)
     {
+        if (mission.ExecutionMode == MissionExecutionMode.UAV_FLIGHT && mission.Status == MissionStatus.SCHEDULED &&
+            !await db.Gateways.AnyAsync(g => g.Id == mission.GatewayId && g.IsActive && g.GatewayType == GatewayTypes.Uav &&
+                g.Uav != null && g.Uav.IsActive && g.UavId == mission.UavId, ct))
+            throw new BusinessRuleException("Cần xác nhận bộ thu đã gắn đúng UAV trước khi bay.");
         if (mission.UavId is null && mission.GatewayId is null) return;
         var start = mission.ScheduledStartAt is { } scheduledStart && scheduledStart > now ? scheduledStart : now;
         var end = mission.ScheduledEndAt is { } scheduledEnd && scheduledEnd > now ? scheduledEnd : now;
@@ -150,7 +154,7 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
             .AsSplitQuery().FirstOrDefaultAsync(ct);
         if (mission is not null)
         {
-            if (mission.ExecutionMode == MissionExecutionMode.UAV_FLIGHT && (mission.Uav is not { IsActive: true } || mission.Gateway?.UavId is int assigned && assigned != mission.UavId))
+            if (mission.ExecutionMode == MissionExecutionMode.UAV_FLIGHT && (mission.Uav is not { IsActive: true } || mission.Gateway?.UavId != mission.UavId))
                 throw new BusinessRuleException("Thiết bị bay theo lịch đã ngừng hoạt động hoặc được phân công lại.");
             await EnsureRentalAsync(mission, (clock ?? TimeProvider.System).GetUtcNow(), ct);
         }

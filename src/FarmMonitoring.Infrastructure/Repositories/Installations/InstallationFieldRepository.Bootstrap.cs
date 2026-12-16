@@ -20,11 +20,11 @@ public sealed partial class InstallationFieldRepository
             ?? throw new ConflictException("Serial không thuộc thiết bị đã cấp và xác nhận của công việc, hoặc đã thu hồi.");
         var product = await db.Set<InventoryDeviceType>().AsNoTracking().SingleAsync(x => x.Id == setup.StockSerial.Device.ProductId, ct);
         if (!product.Active || product.DeploymentRole != GatewayTypes.Sensor ||
-            InstallationHardwareCatalog.Board(product.SensorBoardCode)?.BoardType != "ESP8266")
+            InstallationHardwareCatalog.Board(BoardCode(product))?.BoardType != "ESP8266")
             throw new ConflictException("Thiết bị không có hardware profile ESP8266 tương thích.");
         if (setup.Latitude is null || setup.Longitude is null || setup.ZoneId is not int zoneId)
             throw new ConflictException("Cần xác nhận vị trí Sensor Gateway trong Zone trước khi thiết lập ESP8266.");
-        if (!await db.Zones.AnyAsync(x => x.Id == zoneId && x.FarmId == scope.Request.FarmId && x.Farm.IsActive, ct))
+        if (!await db.Zones.AnyAsync(x => x.Id == zoneId && x.FarmId == scope.Request.FarmId, ct))
             throw AccessDeniedException.OutsideScope();
         var registration = await db.GatewaySensorRegistrations.AsNoTracking().Include(x => x.SensorNode)
             .Include(x => x.SensorGateway).Include(x => x.UavGateway)
@@ -49,6 +49,9 @@ public sealed partial class InstallationFieldRepository
                 x.UavGatewaySetupId == piSetup.Id && x.RegistrationId == registration.Id && x.SupersededAt == null, ct);
         if (configuration is null || !await ConfigurationCurrentAsync(configuration, now, ct))
             throw new ConflictException("Cần lưu Cấu hình cảm biến hiện hành cho đúng serial, Node và cặp Gateway trước khi publish bootstrap.");
+        if (!scope.Request.Farm.IsActive &&
+            !await PendingFarmTargetAsync(scope, configuration, setup, zoneId, registration.UavGatewayId, ct))
+            throw AccessDeniedException.OutsideScope();
         var snapshot = Read<FieldClusterConfiguration>(configuration.PayloadJson);
         if (snapshot.SetupSensors is not null && configuration.SavedByUserId != scope.Job.TechnicianId)
             throw new ConflictException("Phân công đã đổi. KTV hiện tại cần xác nhận lại thiết lập.");
@@ -95,7 +98,7 @@ public sealed partial class InstallationFieldRepository
                 (serial, type) => new { serial.Id, type.DeploymentRole, type.SensorBoardCode }).ToArrayAsync(ct);
         var result = new List<FieldBootstrapAvailability>();
         foreach (var candidate in candidates.Where(x => x.DeploymentRole == GatewayTypes.Sensor &&
-            InstallationHardwareCatalog.Board(x.SensorBoardCode)?.BoardType == "ESP8266"))
+            InstallationHardwareCatalog.Board(x.SensorBoardCode ?? InstallationHardwareCatalog.NodeMcu)?.BoardType == "ESP8266"))
         {
             string? blocked = !scope.Technician ? "Chỉ kỹ thuật viên đang được phân công công việc được sao chép cấu hình tại đây." : null;
             if (blocked is null)

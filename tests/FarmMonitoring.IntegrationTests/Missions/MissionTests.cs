@@ -46,6 +46,27 @@ public class MissionTests(ApiFactory factory)
         waypoints = new[] { new { sequenceNo = 1, latitude = 10.1m, longitude = 106.2m, altitudeM = 10m } }
     };
     [Fact]
+    public async Task Unmounted_receiver_cannot_download_or_schedule_a_flight()
+    {
+        var setup = await Setup();
+        using var owner = await Login();
+        var id = (await Data(await owner.PostAsJsonAsync("/api/missions", Plan(setup)))).GetProperty("id").GetInt32();
+        var start = DateTimeOffset.UtcNow.AddHours(1);
+        var schedule = new { scheduledStartAt = start, scheduledEndAt = start.AddHours(1) };
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var receiver = db.Gateways.Where(x => x.Id == setup.gateway);
+        await receiver.ExecuteUpdateAsync(u => u.SetProperty(g => g.UavId, (int?)null));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await owner.PostAsJsonAsync($"/api/missions/{id}/schedule", schedule)).StatusCode);
+        await receiver.ExecuteUpdateAsync(u => u.SetProperty(g => g.UavId, setup.uav));
+        (await owner.PostAsJsonAsync($"/api/missions/{id}/schedule", schedule)).EnsureSuccessStatusCode();
+        await receiver.ExecuteUpdateAsync(u => u.SetProperty(g => g.UavId, (int?)null));
+        var repository = scope.ServiceProvider.GetRequiredService<FarmMonitoring.Application.Interfaces.IMissionRepository>();
+        await Assert.ThrowsAsync<FarmMonitoring.Application.Common.BusinessRuleException>(() =>
+            repository.GetNextScheduledForGatewayAsync(setup.gateway, default));
+    }
+
+    [Fact]
     public async Task Farm_membership_does_not_allow_a_second_owner_to_use_the_renters_equipment()
     {
         var setup = await Setup();

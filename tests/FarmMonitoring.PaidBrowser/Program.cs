@@ -150,8 +150,6 @@ if (returnSetup is { } visit)
     runner.Environment["MF03_RETURN_JOB"] = visit.JobId.ToString(CultureInfo.InvariantCulture);
     runner.Environment["MF03_RETURN_TECHNICIAN"] = visit.TechnicianEmail;
 }
-if (publicConsultation)
-    runner.Environment["E2E_PUBLIC_INVENTORY_WORKBOOK"] = await PreparePublicInventoryWorkbookAsync(mailbox!, adminEmail, adminPassword);
 if (farmContract is int activatedId)
     runner.Environment["B942_FARM_CONTRACT"] = activatedId.ToString(CultureInfo.InvariantCulture);
 if (farmTechnician is not null)
@@ -177,6 +175,8 @@ if (monitoringSetup is not null)
 if (upgradeBaseline is not null)
     return await UpgradeRehearsal.RunAsync(factory, runner, upgradeBaseline, () => app.StartServer());
 app.StartServer();
+if (publicConsultation)
+    runner.Environment["E2E_PUBLIC_INVENTORY_WORKBOOK"] = await PreparePublicInventoryWorkbookAsync(mailbox!, adminEmail, adminPassword);
 using var browser = Process.Start(runner)!;
 await browser.WaitForExitAsync();
 if (browser.ExitCode != 0 || serviceClosure || returnVisit || notificationScroll || staffNotices || monitoring || balance || deposit || siteVisitUi || farmScenario is not null)
@@ -196,7 +196,9 @@ if (publicConsultation)
         checkout.VerifiedAt is null || checkout.RentalProposalId != request.ProposalId ||
         await db.Set<SiteVisitProposal>().AnyAsync() ||
         !await db.Set<InstallationStockSerial>().AnyAsync(x => x.Report.Job.InstallationRequestId == request.Id &&
-            x.Device.DeviceCode == "REPORT-PUBLIC-MF01-01" && x.Report.Status == InstallationStockReportStatus.Approved) ||
+            x.Report.Status == InstallationStockReportStatus.Approved && x.ProposalLineId != null &&
+            x.Device.BatchCode == "LOT" && (x.Device.DeviceCode == "REPORT-PUBLIC-MF01-LOT-0001" ||
+                x.Device.DeviceCode == "REPORT-PUBLIC-MF01-LOT-0002")) ||
         !await db.Set<ElectronicRental>().AnyAsync(x => x.RequestId == request.Id && x.ActivatedAt != null &&
             x.Documents.Any(d => d.AcceptedAt != null && d.RevokedAt == null) &&
             db.Set<PayOsTransaction>().Any(payment => payment.ElectronicRentalId == x.Id &&
@@ -274,16 +276,14 @@ static async Task<string> PreparePublicInventoryWorkbookAsync(string directory, 
     category.Cell("A2").Value = "PUBLIC-SENSORS";
     category.Cell("B2").Value = "Cảm biến lắp đặt kiểm thử";
     var products = workbook.Worksheet("San_Pham");
-    var serials = workbook.Worksheet("Nhap_Kho_Serial");
-    const string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=";
-    var serialRow = 2;
-    var fixtures = new (string Suffix, string Title, string Role, string? Driver, string? Board)[]
+    var serials = workbook.Worksheet("Nhap_Kho");
+    var fixtures = new (string Suffix, string Title, string Role, string? Driver)[]
     {
-        ("PUBLIC-MF01", "DHT11 kiểm thử PUBLIC-MF01", "SENSOR", "DHT11", null),
-        ("PUBLIC-MF01-SECOND", "DHT11 kiểm thử PUBLIC-MF01-SECOND", "SENSOR", "DHT11", null),
-        ("PUBLIC-MF01-GATEWAY", "Sensor Gateway kiểm thử PUBLIC-MF01-GATEWAY", "SENSOR_GATEWAY", null, "NODEMCU_V2_ESP12E"),
-        ("PUBLIC-MF01-UAV", "UAV kiểm thử PUBLIC-MF01", "UAV", null, null),
-        ("PUBLIC-MF01-UAV-GATEWAY", "UAV Gateway kiểm thử PUBLIC-MF01", "UAV_GATEWAY", null, null)
+        ("PUBLIC-MF01", "DHT11 kiểm thử PUBLIC-MF01", "SENSOR", "DHT11"),
+        ("PUBLIC-MF01-SECOND", "DHT11 kiểm thử PUBLIC-MF01-SECOND", "SENSOR", "DHT11"),
+        ("PUBLIC-MF01-GATEWAY", "Sensor Gateway kiểm thử PUBLIC-MF01-GATEWAY", "SENSOR_GATEWAY", null),
+        ("PUBLIC-MF01-UAV", "UAV kiểm thử PUBLIC-MF01", "UAV", null),
+        ("PUBLIC-MF01-UAV-GATEWAY", "UAV Gateway kiểm thử PUBLIC-MF01", "UAV_GATEWAY", null)
     };
     for (var index = 0; index < fixtures.Length; index++)
     {
@@ -293,20 +293,14 @@ static async Task<string> PreparePublicInventoryWorkbookAsync(string directory, 
         products.Cell(row, 1).Value = sku;
         products.Cell(row, 2).Value = "PUBLIC-SENSORS";
         products.Cell(row, 3).Value = fixture.Title;
-        using var image = new MemoryStream(Convert.FromBase64String(png));
-        products.AddPicture(image).MoveTo(products.Cell(row, 4));
         products.Cell(row, 8).Value = "Fixture " + fixture.Role;
         products.Cell(row, 9).Value = fixture.Role;
         if (fixture.Driver is not null) products.Cell(row, 6).Value = fixture.Driver;
-        if (fixture.Board is not null) products.Cell(row, 10).Value = fixture.Board;
-        for (var unit = 1; unit <= 2; unit++, serialRow++)
-        {
-            serials.Cell(serialRow, 1).Value = "PUBLIC-RENTAL-XLSX";
-            serials.Cell(serialRow, 2).Value = "2026-01-01";
-            serials.Cell(serialRow, 3).Value = sku;
-            serials.Cell(serialRow, 4).Value = sku + $"-{unit:D2}";
-            serials.Cell(serialRow, 5).Value = 25_000;
-        }
+        serials.Cell(row, 1).Value = sku;
+        serials.Cell(row, 2).Value = "LOT";
+        serials.Cell(row, 3).Value = 2;
+        serials.Cell(row, 4).Value = 25_000;
+        serials.Cell(row, 5).Value = "2026-01-01";
     }
     var file = Path.Combine(directory, "public-rental-inventory.xlsx");
     workbook.SaveAs(file);

@@ -111,10 +111,7 @@ public sealed class InventoryQuantityTests(ApiFactory factory)
     {
         using var admin = await Admin();
         var sku = NewSku();
-        await Data(await admin.PostAsJsonAsync(Root + "/imports", new
-        {
-            newType = true, entries = new[] { Entry(sku, "LOT", serial: sku + "-LOT-9999") }
-        }));
+        await SeedLegacy(admin, sku, "LOT", sku + "-LOT-9999");
         var receipt = await Import(admin, sku, "LOT", 1);
         Assert.Equal(new[] { sku + "-LOT-10000" }, Codes(receipt));
         var device = receipt.GetProperty("devices")[0].GetProperty("id").GetInt32();
@@ -123,10 +120,7 @@ public sealed class InventoryQuantityTests(ApiFactory factory)
             status = InventoryDeviceStatus.Retired, expectedStatus = InventoryDeviceStatus.Available,
             reason = "Retirement regression test"
         })).EnsureSuccessStatusCode();
-        await Data(await admin.PostAsJsonAsync(Root + "/imports", new
-        {
-            entries = new[] { Entry(sku, null, serial: sku + "-LOT-12000") }
-        }));
+        await SeedLegacy(admin, sku, null, sku + "-LOT-12000");
         Assert.Equal(new[] { sku + "-LOT-12001" }, Codes(await Import(admin, sku, "LOT", 1)));
     }
 
@@ -156,16 +150,29 @@ public sealed class InventoryQuantityTests(ApiFactory factory)
         });
         Assert.Equal(HttpStatusCode.BadRequest, longResponse.StatusCode);
         Assert.Equal(JsonValueKind.Undefined, (await Product(admin, sku)).ValueKind);
-        await Data(await admin.PostAsJsonAsync(Root + "/imports", new
-        {
-            newType = true, entries = new[] { Entry(sku, "LOT", serial: sku + "-LOT-9223372036854775808") }
-        }));
+        await SeedLegacy(admin, sku, "LOT", sku + "-LOT-9223372036854775808");
         using var overflow = await admin.PostAsJsonAsync(Root + "/imports", new
         {
             quantity = 1, entries = new[] { Entry(sku, "LOT") }
         });
         Assert.Equal(HttpStatusCode.Conflict, overflow.StatusCode);
         Assert.Equal(1, (await Product(admin, sku)).GetProperty("total").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("-SKU", "LOT")]
+    [InlineData("SKU", "LÔ")]
+    [InlineData("SKU", "A B")]
+    public async Task RejectsCodesOutsideDeviceAlphabet(string prefix, string batch)
+    {
+        using var admin = await Admin();
+        var sku = prefix + NewSku();
+        using var result = await admin.PostAsJsonAsync(Root + "/imports", new
+        {
+            quantity = 1, newType = true, entries = new[] { Entry(sku, batch) }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
+        Assert.Equal(JsonValueKind.Undefined, (await Product(admin, sku)).ValueKind);
     }
 
     [Fact]
@@ -187,18 +194,18 @@ public sealed class InventoryQuantityTests(ApiFactory factory)
     }
 
     [Fact]
-    public async Task ExcelLegacyAndManualConcurrentImportsPreserveSerialAndReplayProtection()
+    public async Task ExcelQuantityAndManualConcurrentImportsPreserveSerialAndReplayProtection()
     {
         using var admin = await Admin();
         var sku = NewSku();
         await Import(admin, sku, "LOT", 1, true);
         using var workbook = new XLWorkbook(new MemoryStream(await admin.GetByteArrayAsync(Root + "/imports/template")));
-        var sheet = workbook.Worksheet("Nhap_Kho_Serial");
-        sheet.Cell("A2").Value = sku + "-RECEIPT";
-        sheet.Cell("B2").Value = "2026-01-01";
-        sheet.Cell("C2").Value = sku;
-        sheet.Cell("D2").Value = sku + "-LOT-0050";
-        sheet.Cell("F2").Value = "lot";
+        var sheet = workbook.Worksheet("Nhap_Kho");
+        sheet.Cell("A2").Value = sku;
+        sheet.Cell("B2").Value = "lot";
+        sheet.Cell("C2").Value = 2;
+        sheet.Cell("D2").Value = 5000;
+        sheet.Cell("E2").Value = "2026-01-01";
         using var stream = new MemoryStream(); workbook.SaveAs(stream);
         var bytes = stream.ToArray();
         async Task<JsonElement> Upload(bool preview = false)
@@ -215,8 +222,8 @@ public sealed class InventoryQuantityTests(ApiFactory factory)
         Assert.False((await excel).GetProperty("alreadyImported").GetBoolean());
         Assert.True((await Upload()).GetProperty("alreadyImported").GetBoolean());
         var next = Codes(await Import(admin, sku, "LOT", 1));
-        Assert.Contains(next[0], new[] { sku + "-LOT-0051", sku + "-LOT-0053" });
-        Assert.Equal(6, (await Product(admin, sku)).GetProperty("total").GetInt32());
+        Assert.Equal(sku + "-LOT-0007", Assert.Single(next));
+        Assert.Equal(7, (await Product(admin, sku)).GetProperty("total").GetInt32());
     }
 
     [Fact]
@@ -258,13 +265,10 @@ public sealed class InventoryQuantityTests(ApiFactory factory)
     {
         using var admin = await Admin();
         var sku = NewSku();
-        var batch = new string('B', 114 - sku.Length);
+        var batch = new string('B', 58 - sku.Length);
         var prefix = sku + "-" + batch + "-";
-        Assert.Equal(116, prefix.Length);
-        await Data(await admin.PostAsJsonAsync(Root + "/imports", new
-        {
-            newType = true, entries = new[] { Entry(sku, batch, serial: prefix + "9998") }
-        }));
+        Assert.Equal(60, prefix.Length);
+        await SeedLegacy(admin, sku, batch, prefix + "9998");
         using var response = await admin.PostAsJsonAsync(Root + "/imports", new
         {
             quantity = 2, entries = new[] { Entry(sku, batch) }
@@ -278,10 +282,7 @@ public sealed class InventoryQuantityTests(ApiFactory factory)
     {
         using var admin = await Admin();
         var sku = NewSku();
-        await Data(await admin.PostAsJsonAsync(Root + "/imports", new
-        {
-            newType = true, entries = new[] { Entry(sku + "-A", " b ", serial: "OLD-" + sku) }
-        }));
+        await SeedLegacy(admin, sku + "-A", " b ", "OLD-" + sku);
         using var response = await admin.PostAsJsonAsync(Root + "/imports", new
         {
             quantity = 1, newType = true, entries = new[] { Entry(sku, "A-B") }
@@ -329,26 +330,65 @@ public sealed class InventoryQuantityTests(ApiFactory factory)
     }
 
     [Fact]
-    public async Task ScannedCodesAreAtomicAndPreserveInternalIdentities()
+    public async Task ExplicitSerialListsAreRejectedEvenWithValidQuantity()
     {
         using var client = await Admin();
         var sku = NewSku();
         var codes = new[] { sku + "-A", sku + "-B" };
         var body = new { newType = true, requestId = Guid.NewGuid(), serials = codes, quantity = 2,
-            entries = new[] { Entry(sku, null, 999999999999999999m) } };
+            entries = new[] { Entry(sku, "LOT", 999999999999999999m) } };
         foreach (var invalid in new[] { new[] { codes[0], "" }, new[] { codes[1], codes[1] }, new[] { codes[1] } })
         {
             using var rejected = await client.PostAsJsonAsync(Root + "/imports", body with { serials = invalid });
             Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
         }
-        var id = (await Data(await client.PostAsJsonAsync(Root + "/imports", body))).GetInt32();
-        var receipt = await Data(await client.GetAsync(Root + "/imports/" + id));
-        Assert.Equal(codes, Codes(receipt));
-        Assert.Equal("1999999999999999998", receipt.GetProperty("purchaseTotalVnd").GetString());
-        using var duplicate = await client.PostAsJsonAsync(Root + "/imports", body with {
-            newType = false, requestId = Guid.NewGuid(), serials = new[] { sku + "-C", codes[1] } });
-        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
-        Assert.Equal(2, (await Product(client, sku)).GetProperty("total").GetInt32());
+        using var explicitCodes = await client.PostAsJsonAsync(Root + "/imports", body);
+        Assert.Equal(HttpStatusCode.BadRequest, explicitCodes.StatusCode);
+        Assert.Equal(JsonValueKind.Undefined, (await Product(client, sku)).ValueKind);
+    }
+
+    [Fact]
+    public async Task LegacyWorkbookIsReadableButCannotSupplySerials()
+    {
+        using var admin = await Admin();
+        using var book = new XLWorkbook();
+        book.AddWorksheet("Danh_Muc").Cell(1, 1).InsertData(new[] { new[] { "Mã danh mục", "Tên danh mục" } });
+        book.AddWorksheet("San_Pham").Cell(1, 1).InsertData(new[] { new[] { "SKU", "Mã danh mục", "Tên sản phẩm",
+            "Hình ảnh", "Mô tả", "DriverCode", "Chức năng đo", "Thông số kỹ thuật", "Loại thiết bị", "BoardProfile" } });
+        var sku = NewSku();
+        await Import(admin, sku, "LOT", 1, true);
+        book.AddWorksheet("Nhap_Kho_Serial").Cell(1, 1).InsertData(new[]
+        {
+            new[] { "Mã phiếu nhập", "Ngày nhập", "SKU", "Serial", "Giá nhập", "Lô hàng", "Nhà cung cấp", "Ghi chú" },
+            new[] { "OLD", "2026-01-01", sku, "EXTERNAL", "30000", "LOT", "", "" }
+        });
+        using var stream = new MemoryStream();
+        book.SaveAs(stream);
+        async Task<HttpResponseMessage> Upload(string suffix)
+        {
+            using var form = new MultipartFormDataContent();
+            form.Add(new ByteArrayContent(stream.ToArray()), "file", "old.xlsx");
+            return await admin.PostAsync(Root + "/imports/excel" + suffix, form);
+        }
+        var preview = await Data(await Upload("/preview"));
+        Assert.Equal("EXTERNAL", preview.GetProperty("serials")[0].GetProperty("serial").GetString());
+        Assert.Equal("Mẫu cũ", Assert.Single(preview.GetProperty("issues").EnumerateArray()).GetProperty("column").GetString());
+        using var rejected = await Upload("");
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Equal(sku + "-LOT-0002", Assert.Single(Codes(await Import(admin, sku, "LOT", 1))));
+    }
+
+    private async Task SeedLegacy(HttpClient admin, string sku, string? batch, string serial)
+    {
+        // Legacy serials cannot be supplied by any live receiving endpoint.
+        var receipt = await Import(admin, sku, "SEED", 1);
+        var id = receipt.GetProperty("devices")[0].GetProperty("id").GetInt32();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var device = await db.Set<InventoryDevice>().SingleAsync(x => x.Id == id);
+        device.DeviceCode = serial;
+        device.BatchCode = batch;
+        await db.SaveChangesAsync();
     }
 
     private async Task<HttpClient> Admin()

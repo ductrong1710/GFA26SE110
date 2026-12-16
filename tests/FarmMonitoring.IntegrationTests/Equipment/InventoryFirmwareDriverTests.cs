@@ -20,19 +20,35 @@ public sealed class InventoryFirmwareDriverTests(ApiFactory factory)
     private const string Png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
 
     [Fact]
+    public async Task Sensor_requires_a_driver_and_gateway_defaults_to_esp8266()
+    {
+        using var admin = await Login();
+        var sku = Guid.NewGuid().ToString("N");
+        Task<HttpResponseMessage> Import(string deploymentRole) => admin.PostAsJsonAsync(Root + "/imports",
+            new { newType = true, quantity = 1, entries = new[] { new { sku, title = "Gateway", batchCode = "LOT", deploymentRole } } });
+        Assert.Equal(HttpStatusCode.BadRequest, (await Import("SENSOR")).StatusCode);
+        await Data(await Import("SENSOR_GATEWAY"));
+        var product = await Product(admin, sku);
+        Assert.Equal("NODEMCU_V2_ESP12E", product.GetProperty("sensorBoardCode").GetString());
+        var path = Root + "/products/" + product.GetProperty("id").GetInt32();
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(path,
+            new { title = "Sensor", measurements = Array.Empty<string>(), deploymentRole = "SENSOR", sensorBoardCode = "" })).StatusCode);
+    }
+
+    [Fact]
     public async Task Published_binding_is_sku_scoped_and_deprecated_history_survives_serial_imports()
     {
         using var admin = await Login();
         var (id, board) = await Publish(admin);
         var sku = Guid.NewGuid().ToString("N");
-        await Data(await admin.PostAsJsonAsync(Root + "/imports", new { newType = true, entries = new[] { Entry(sku, id) } }));
+        await Data(await admin.PostAsJsonAsync(Root + "/imports", new { newType = true, quantity = 1, entries = new[] { Entry(sku, id) } }));
         var product = await Product(admin, sku);
         Assert.Equal(id, product.GetProperty("firmwareDriverId").GetInt32());
         Assert.Equal(board, product.GetProperty("firmwareDriver").GetProperty("boardType").GetString());
         Assert.Equal("1.1.0", product.GetProperty("firmwareDriver").GetProperty("firmwareVersion").GetString());
-        Assert.Equal(JsonValueKind.Null, product.GetProperty("driverCode").ValueKind);
+        Assert.Equal("DHT11", product.GetProperty("driverCode").GetString());
         await Deprecate(admin, board);
-        await Data(await admin.PostAsJsonAsync(Root + "/imports", new { entries = new[] { new { sku, deviceCode = sku + "-2" } } }));
+        await Data(await admin.PostAsJsonAsync(Root + "/imports", new { quantity = 1, entries = new[] { new { sku, batchCode = "LOT" } } }));
         product = await Product(admin, sku);
         Assert.Equal(2, product.GetProperty("total").GetInt32());
         Assert.Equal("DEPRECATED", product.GetProperty("firmwareDriver").GetProperty("status").GetString());
@@ -55,17 +71,17 @@ public sealed class InventoryFirmwareDriverTests(ApiFactory factory)
             Entry(Guid.NewGuid().ToString("N"), id) with { sensorBoardCode = "NODEMCU_V2_ESP12E" },
             Entry(Guid.NewGuid().ToString("N"), -1) })
         {
-            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(Root + "/imports", new { entries = new[] { entry } })).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(Root + "/imports", new { quantity = 1, entries = new[] { entry } })).StatusCode);
             Assert.DoesNotContain((await Data(await admin.GetAsync(Root + "/products"))).EnumerateArray(),
                 product => product.GetProperty("sku").GetString() == entry.sku.ToUpperInvariant());
         }
         await Deprecate(admin, board);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(Root + "/imports",
-            new { entries = new[] { Entry(Guid.NewGuid().ToString("N"), id) } })).StatusCode);
+            new { quantity = 1, entries = new[] { Entry(Guid.NewGuid().ToString("N"), id) } })).StatusCode);
     }
 
     [Fact]
-    public async Task Excel_preview_and_confirmation_revalidate_driver_and_accept_previous_headers()
+    public async Task Excel_preview_and_confirmation_revalidate_driver_and_accept_optional_firmware()
     {
         using var admin = await Login();
         var (id, board) = await Publish(admin);
@@ -77,21 +93,20 @@ public sealed class InventoryFirmwareDriverTests(ApiFactory factory)
             var categories = book.Worksheet("Danh_Muc");
             categories.Cell("A2").Value = "SENSORS"; categories.Cell("B2").Value = "Sensors";
             var sheet = book.Worksheet("San_Pham");
-            Assert.Equal("FirmwareDriverId", sheet.Cell("K1").GetString());
-            using var picture = new MemoryStream(Convert.FromBase64String(Png));
-            sheet.AddPicture(picture).MoveTo(sheet.Cell("D2"));
+            Assert.True(sheet.Cell("K1").IsEmpty());
+            // Simulate a previously downloaded template with the optional technical column.
+            sheet.Cell("J1").Value = "BoardProfile";
+            sheet.Cell("K1").Value = "FirmwareDriverId";
             sheet.Cell("A2").Value = sku; sheet.Cell("B2").Value = "SENSORS";
             sheet.Cell("C2").Value = "Excel sensor"; sheet.Cell("F2").Value = "DHT11";
             sheet.Cell("I2").Value = "SENSOR"; sheet.Cell("K2").Value = mismatch ? int.MaxValue : id;
-            var serials = book.Worksheet("Nhap_Kho_Serial");
-            for (var row = 2; row <= 3; row++)
-            {
-                serials.Cell(row,1).Value = "R-" + sku;
-                serials.Cell(row,2).Value = DateTime.UtcNow.Date;
-                serials.Cell(row,3).Value = sku; serials.Cell(row,4).Value = sku + "-" + (row-1);
-                serials.Cell(row,5).Value = 1000;
-            }
-            if (previous) { sheet.Cell("K1").Clear(); sheet.Cell("K2").Clear(); }
+            var stock = book.Worksheet("Nhap_Kho");
+            stock.Cell("A2").Value = sku;
+            stock.Cell("B2").Value = "L1";
+            stock.Cell("C2").Value = 2;
+            stock.Cell("D2").Value = 1000;
+            stock.Cell("E2").Value = DateTime.UtcNow.Date;
+            if (previous) sheet.Cell("K2").Clear();
             using var output = new MemoryStream(); book.SaveAs(output); return output.ToArray();
         }
         async Task<HttpResponseMessage> Upload(byte[] bytes, bool preview)
@@ -126,9 +141,9 @@ public sealed class InventoryFirmwareDriverTests(ApiFactory factory)
         var (id, _) = await Publish(admin);
         var (other, _) = await Publish(admin);
         var sku = Guid.NewGuid().ToString("N");
-        await Data(await admin.PostAsJsonAsync(Root + "/imports", new { entries = new[] { Entry(sku, id) } }));
+        await Data(await admin.PostAsJsonAsync(Root + "/imports", new { quantity = 1, entries = new[] { Entry(sku, id) } }));
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(Root + "/imports",
-            new { entries = new[] { new { sku, deviceCode = sku + "-new", firmwareDriverId = other } } })).StatusCode);
+            new { quantity = 1, entries = new[] { new { sku, batchCode = "LOT", firmwareDriverId = other } } })).StatusCode);
         var product = await Product(admin, sku);
         Assert.Equal(id, product.GetProperty("firmwareDriverId").GetInt32());
         Assert.Equal(1, product.GetProperty("total").GetInt32());
@@ -147,7 +162,7 @@ public sealed class InventoryFirmwareDriverTests(ApiFactory factory)
         var (id, board) = await Publish(admin);
         var sku = Guid.NewGuid().ToString("N");
         var requests = Enumerable.Range(0, 2).Select(_ => admin.PostAsJsonAsync(Root + "/imports",
-            new { newType = true, entries = new[] { Entry(sku, id) } })).ToArray();
+            new { newType = true, quantity = 1, entries = new[] { Entry(sku, id) } })).ToArray();
         var deprecation = Deprecate(admin, board);
         var responses = await Task.WhenAll(requests);
         await deprecation;
@@ -156,9 +171,9 @@ public sealed class InventoryFirmwareDriverTests(ApiFactory factory)
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.Equal(responses.Count(x => x.IsSuccessStatusCode), await db.Set<InventoryDeviceType>().CountAsync(x => x.Sku == sku.ToUpperInvariant()));
-        Assert.Equal(responses.Count(x => x.IsSuccessStatusCode), await db.Set<InventoryDevice>().CountAsync(x => x.DeviceCode == sku + "-1"));
+        Assert.Equal(responses.Count(x => x.IsSuccessStatusCode), await db.Set<InventoryDevice>().CountAsync(x => x.DeviceCode == sku.ToUpper() + "-LOT-0001"));
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(Root + "/imports",
-            new { entries = new[] { Entry(Guid.NewGuid().ToString("N"), id) } })).StatusCode);
+            new { quantity = 1, entries = new[] { Entry(Guid.NewGuid().ToString("N"), id) } })).StatusCode);
     }
 
     [Fact]
@@ -179,8 +194,9 @@ public sealed class InventoryFirmwareDriverTests(ApiFactory factory)
         Assert.Null(sku.FirmwareDriverId);
         Assert.False(db.Database.HasPendingModelChanges());
     }
-    private static EntryData Entry(string sku, int? id) => new(sku, sku + "-1", "Firmware sensor", Image(), id);
-    private sealed record EntryData(string sku, string deviceCode, string title, object image, int? firmwareDriverId, string? sensorBoardCode = null);
+    private static EntryData Entry(string sku, int? id) => new(sku, "LOT", "Firmware sensor", Image(), id);
+    private sealed record EntryData(string sku, string batchCode, string title, object image, int? firmwareDriverId, string? sensorBoardCode = null,
+        string? driverCode = "DHT11");
     private async Task<HttpClient> Login()
     {
         var client = factory.CreateApiClient();

@@ -7,6 +7,7 @@ using FarmMonitoring.Application.Features.Installations;
 using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
+using FarmMonitoring.Infrastructure.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -14,6 +15,22 @@ namespace FarmMonitoring.IntegrationTests;
 
 public partial class DeviceIncidentTests
 {
+    [Theory]
+    [InlineData(null, null, null, true)]
+    [InlineData("SENSOR_GATEWAY", null, null, true)]
+    [InlineData("SENSOR_GATEWAY", null, "NODEMCU_V2_ESP12E", true)]
+    [InlineData(null, null, "NODEMCU_V2_ESP12E", false)]
+    [InlineData("SENSOR_GATEWAY", "NODEMCU_V2_ESP12E", "NODEMCU_V2_ESP12E", true)]
+    [InlineData("SENSOR_GATEWAY", "OTHER_BOARD", "NODEMCU_V2_ESP12E", false)]
+    [InlineData("SENSOR_GATEWAY", "NODEMCU_V2_ESP12E", null, false)]
+    [InlineData("SENSOR_GATEWAY", null, "OTHER_BOARD", false)]
+    public void Board_profile_respects_legacy_metadata_and_explicit_mismatches(
+        string? role, string? stored, string? configured, bool expected)
+    {
+        var profile = new InstallationFieldRepository.ConfigurationProfile(null, stored, role);
+        Assert.Equal(expected, profile.MatchesBoard(configured));
+    }
+
     [Theory]
     [InlineData("follow-up")]
     [InlineData("sensor")]

@@ -19,7 +19,7 @@ public sealed record ManagedEntry(int Id, string Kind, string Title, string Body
 public sealed record PublicContentRequest(int ExpectedRevision, string Kind, string Title, string Body, decimal? EstimatedMonthlyRentVnd,
     EvidenceImageData? Image, bool RemoveImage, decimal? ReplacementPriceVnd = null, string? Sku = null, string? Model = null,
     string? MeasurementsJson = null, string? TechnicalSpecifications = null, bool AllowRental = false, bool Available = true,
-    int? InventoryDeviceTypeId = null);
+    int? InventoryDeviceTypeId = null, bool PublishOnSave = false, bool ConfirmSpecifications = false);
 public sealed record PublicationRequest(int ExpectedRevision, bool ConfirmSpecifications = false);
 
 public interface IPublicContentRepository
@@ -67,6 +67,8 @@ public sealed class PublicContentService(IPublicContentRepository repository, IV
     {
         if (!Enum.TryParse<PublicContentKind>(request.Kind, out var kind) || kind.ToString() != request.Kind || !Enum.IsDefined(kind))
             throw new ValidationException("Chọn danh mục thông tin công khai được hỗ trợ.");
+        if (request.PublishOnSave && (kind != PublicContentKind.DEVICE || request.InventoryDeviceTypeId is null))
+            throw new ValidationException("Chỉ lưu và công khai trực tiếp sản phẩm đã liên kết với kho.");
         if (request.ReplacementPriceVnd is decimal price &&
             (kind != PublicContentKind.COMPONENT || price < 0 || price >= 10000000000000000m || decimal.Round(price,2) != price))
             throw new ValidationException("Chỉ được đặt giá thay thế cho linh kiện. Giá phải là số tiền không âm bằng đồng Việt Nam, có tối đa hai chữ số thập phân.");
@@ -79,7 +81,7 @@ public sealed class PublicContentService(IPublicContentRepository repository, IV
             throw new ValidationException("Chỉ thiết bị mới có giá thuê tháng dự kiến. Giá có tối đa hai chữ số thập phân.");
         if (kind == PublicContentKind.DEVICE)
         {
-            if (request.Image is not null || request.RemoveImage)
+            if (request.Image is not null && !request.PublishOnSave || request.RemoveImage)
                 throw new ValidationException("Chỉnh sửa ảnh thiết bị trong Quản lý kho.");
             if (request.InventoryDeviceTypeId is null && (string.IsNullOrWhiteSpace(request.Sku) || request.Sku.Trim().Length > 64 ||
                 string.IsNullOrWhiteSpace(request.Model) || request.Model.Trim().Length > 120))

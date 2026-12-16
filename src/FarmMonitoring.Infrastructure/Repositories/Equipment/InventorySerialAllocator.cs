@@ -20,13 +20,24 @@ internal static class InventorySerialAllocator
             SELECT UPPER(BTRIM({batch})) AS "Value"
             """).SingleAsync(ct);
 
+    internal static string? PrefixError(string sku, string batch)
+    {
+        if (string.IsNullOrEmpty(sku) || !char.IsAsciiLetterOrDigit(sku[0]))
+            return "SKU phải bắt đầu bằng chữ cái không dấu hoặc chữ số để thiết bị nhận được mã.";
+        if (string.IsNullOrWhiteSpace(batch) || sku.Length + batch.Length + 6 > 64)
+            return "Nhập mã lô để serial gồm SKU, mã lô và số thứ tự không vượt 64 ký tự.";
+        if ((sku + batch).Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.')))
+            return "SKU và mã lô chỉ dùng chữ cái không dấu, chữ số, dấu chấm, gạch ngang hoặc gạch dưới.";
+        return null;
+    }
+
     internal static async Task<string[]> AllocateAsync(AppDbContext db, InventoryDeviceType product, string batch,
         int quantity, CancellationToken ct)
     {
         RequireTransaction(db);
         var prefix = product.Sku + "-" + batch + "-";
-        if (batch.Length is 0 or > 120 || prefix.Length > 116)
-            throw new ValidationException([new("batchCode", "SKU và mã lô quá dài để cấp serial tối đa 120 ký tự.")]);
+        if (PrefixError(product.Sku!, batch) is { } error)
+            throw new ValidationException([new("batchCode", error)]);
         var counters = db.Set<InventorySerialCounter>();
         // A-B + C and A + B-C produce the same prefix. Legacy metadata remains authoritative.
         var ambiguous = await (from device in db.Set<InventoryDevice>()
@@ -41,18 +52,14 @@ internal static class InventorySerialAllocator
         if (counter is null)
         {
             counter = new() { ProductId = product.Id, BatchKey = batch, Prefix = prefix,
-                LastSequence = await ExistingHighWaterAsync(db, prefix, ct) };
+                LastSequence = 0 };
             counters.Add(counter);
         }
         if (counter.Prefix != prefix)
             throw new ConflictException("SKU của lô đã thay đổi. Cần kiểm tra lịch sử serial trước khi nhập tiếp.");
+        // Imported legacy records can have a higher suffix even when the next block is free.
+        counter.LastSequence = Math.Max(counter.LastSequence, await ExistingHighWaterAsync(db, prefix, ct));
         var codes = NextCodes(counter, quantity);
-        if (await db.Set<InventoryDevice>().AnyAsync(x => codes.Contains(x.DeviceCode), ct))
-        {
-            // Protect against legacy serials inserted outside the normal import paths.
-            counter.LastSequence = Math.Max(counter.LastSequence, await ExistingHighWaterAsync(db, prefix, ct));
-            codes = NextCodes(counter, quantity);
-        }
         counter.LastSequence += quantity;
         return codes;
     }
@@ -62,8 +69,8 @@ internal static class InventorySerialAllocator
         if (counter.LastSequence > long.MaxValue - quantity)
             throw new ConflictException("Dãy serial của lô đã vượt giới hạn. Chọn mã lô mới.");
         var last = (counter.LastSequence + quantity).ToString("D4", CultureInfo.InvariantCulture);
-        if (counter.Prefix.Length + last.Length > 120)
-            throw new ValidationException([new("batchCode", "Serial tiếp theo vượt 120 ký tự. Chọn mã lô ngắn hơn.")]);
+        if (counter.Prefix.Length + last.Length > 64)
+            throw new ValidationException([new("batchCode", "Serial tiếp theo vượt 64 ký tự. Chọn mã lô ngắn hơn.")]);
         return Enumerable.Range(1, quantity).Select(offset => counter.Prefix +
             (counter.LastSequence + offset).ToString("D4", CultureInfo.InvariantCulture)).ToArray();
     }
@@ -75,20 +82,6 @@ internal static class InventorySerialAllocator
             FROM (SELECT substring("DeviceCode" FROM char_length({prefix}) + 1) AS suffix
                 FROM inventory_devices WHERE starts_with("DeviceCode", {prefix})) existing
             """).SingleAsync(ct);
-
-    internal static Task ObserveLegacyAsync(AppDbContext db, string[] serials, CancellationToken ct)
-    {
-        RequireTransaction(db);
-        // Even a legacy serial with missing/wrong batch metadata occupies the global serial namespace.
-        return db.Database.ExecuteSqlInterpolatedAsync($"""
-            UPDATE inventory_serial_counters c SET last_sequence = GREATEST(c.last_sequence,
-                (SELECT LEAST(COALESCE(MAX(CASE WHEN suffix ~ '^[0-9]+$' THEN suffix::numeric END), 0),
-                    9223372036854775807)::bigint
-                 FROM (SELECT substring(s.serial FROM char_length(c.prefix) + 1) AS suffix
-                       FROM unnest({serials}) AS s(serial) WHERE starts_with(s.serial, c.prefix)) matches))
-            WHERE EXISTS (SELECT 1 FROM unnest({serials}) AS s(serial) WHERE starts_with(s.serial, c.prefix))
-            """, ct);
-    }
 
     private static void RequireTransaction(AppDbContext db)
     {

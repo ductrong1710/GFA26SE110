@@ -11,8 +11,8 @@ public interface IEquipmentRepository
     Task<EquipmentRental?> ReadRentalAsync(int deviceId, bool uav, int actorId, DateTimeOffset now, CancellationToken ct);
     Task<Uav?> FindUavAsync(int id, CancellationToken ct);
     Task<Gateway?> FindGatewayAsync(int id, CancellationToken ct);
-    void AddUav(Uav uav);
-    void AddGateway(Gateway gateway);
+    Task<PagedResult<RegistrationCandidate>> RegistrationCandidatesAsync(string role, PageQuery query, CancellationToken ct);
+    Task<int> RegisterAsync(AssetHistory registration, int? inventoryDeviceId, CancellationToken ct);
     void AddHistory(AssetHistory history);
     Task<IReadOnlyList<FarmMonitoring.Application.Features.Equipment.AssetHistoryResponse>> ReadHistoryAsync(int id, string kind, CancellationToken ct);
     Task SaveAsync(CancellationToken ct);

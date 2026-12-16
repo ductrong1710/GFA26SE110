@@ -52,9 +52,6 @@ internal static class OnlineReportSubmissionValidation
                 prefix + "devices", "Kiểm tra thiết bị trùng hoặc số lượng đề xuất không hợp lệ.");
             if (!report.IsZoneExpansion && items.Length > 0 && report.RentalPlanVersion > 0)
                 Check(zone.RentalMonths is >= 1 and <= 12, prefix + "rentalMonths", "Chọn thời hạn thuê là số nguyên từ 1 đến 12 tháng.");
-            Check(zone.CropFlex is null || zone.CropFlex.PackageCode == "NONE" ||
-                (zone.CropFlex.PackageCode is "BASIC" or "STANDARD" or "PREMIUM" && items.Length > 0 &&
-                    zone.CropFlex.PolicyVersionId > 0), prefix + "cropFlex", "Kiểm tra gói CropFlex và xác nhận chính sách.");
         }
 
         if (errors.Count > 0) throw new ValidationException(errors);

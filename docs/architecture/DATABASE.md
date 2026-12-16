@@ -1143,6 +1143,8 @@ Migration `20261126053721_SiteVisitPaymentTiming` thêm năm cột nullable cho 
 **SiteVisitPreparationDuration.** Migration bổ sung hai cột nullable vào site_visit_proposals: PreparationDurationSeconds (numeric) và PreparationReason (varchar 1000). Dữ liệu lịch sử và hạn giao dịch payos_transactions không đổi. Hẹn lại sau thanh toán tiếp tục sử dụng biên nhận từ revision cũ và không tạo thêm biên nhận.
 # Chính sách đặt cọc thuê thiết bị — 2026-11-30
 
+CropFlex sales retirement changes application behavior only. The `crop_flex_policy_versions` table, its seed and references, historical quote JSON, `rental_deposits.crop_flex_fee_vnd`, rental entitlements and `crop_flex_allocations` stay in place for previously issued payments, contracts and benefits. No DDL or backfill is required. New rent snapshots store zero package fee and new Zones have no purchased support limit. Rental terms are append-only. Admin approval adds a row in rental_terms_versions. Issued documents and original Zone quotes retain their version reference. No stored terms or PDF hashes are updated by deployment.
+
 Migration `20261130070409_RentalDepositPolicies` bổ sung lịch sử `rental_deposit_policy_versions` và snapshot duy nhất theo hold trong `rental_deposits`; seed phiên bản đầu 30% (3000 bps). Cọc giữ phiên bản/tỷ lệ, tổng tiền thuê theo snapshot DeviceProposal đã duyệt, tổng phí CropFlex, tiền cọc, thanh toán lần đầu và phần còn lại. Không lưu hoặc thu hạn mức hỗ trợ CropFlex. Downgrade chặn khi đã có snapshot cọc. Migration cộng thêm từ schema 75; chưa áp dụng lên database dùng chung/UAV.
 
 Migration `20261130073609_RentalDepositPayOs` mở rộng `payos_transactions` với loại `SITE_VISIT` mặc định hoặc `RENTAL_DEPOSIT`, và FK tùy chọn tới phương án thuê/hold. Giao dịch lịch sử giữ loại SiteVisit khi migrate. Chỉ một giao dịch đang tạo/chờ/đối soát tồn tại trên mỗi proposal thuê. Downgrade chặn nếu đã có giao dịch đặt cọc.
@@ -1225,6 +1227,8 @@ Published metadata is immutable; lifecycle is per release entry, reports remain 
 # Phase 7 — Inventory firmware binding (05/12/2026)
 
 Migration `20261205115333_InventoryFirmwareDriver` thêm nullable `inventory_device_types."FirmwareDriverId"`, index và FK đến `sensor_driver_definitions.id` với ON DELETE RESTRICT. Đây là liên kết ở SKU; bảng serial `inventory_devices` giữ nguyên và kế thừa qua ProductId. Dữ liệu cũ giữ NULL, không seed/backfill/đổi DriverCode. Mã driver, board và phiên bản được đọc qua bản định nghĩa/release đã phát hành; không sao chép sang serial. Migration chỉ được chạy trong PostgreSQL test cô lập khi triển khai Phase 7, chưa áp dụng DB ứng dụng.
+
+Migration `20261215043350_MobileFarmUav` nới `ck_installation_setup_coordinates` cho cặp di động cấp Farm. Giữ nguyên dữ liệu và ràng buộc tọa độ Zone. Trước khi rollback phải kiểm tra các setup UAV không có tọa độ vì ràng buộc cũ không chấp nhận chúng.
 
 ## IoT Phase 9 — Desired configuration history
 

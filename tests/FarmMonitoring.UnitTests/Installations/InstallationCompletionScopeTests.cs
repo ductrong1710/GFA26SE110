@@ -7,7 +7,7 @@ public sealed class InstallationCompletionScopeTests
     private static readonly FieldRequirement Requirement = new(7, 12, 5, "Cảm biến đất", "SOIL-A", TypeId: 31);
 
     [Fact]
-    public void CountsOnlyInstalledPassingDevicesOnTheApprovedLineAndCountsOneReplacementPerPosition()
+    public void CountsPassingSerialsOnceRegardlessOfLegacyPoint()
     {
         var position = Guid.NewGuid();
         var devices = new[]
@@ -27,7 +27,7 @@ public sealed class InstallationCompletionScopeTests
         };
 
         var row = Assert.Single(InstallationCompletionScope.CalculateShortages([Requirement], devices));
-        Assert.Equal(new FieldShortage(7, 12, 31, "Cảm biến đất", "SOIL-A", 5, 4, 1), row);
+        Assert.Equal(new FieldShortage(7, 12, 31, "Cảm biến đất", "SOIL-A", 5, 5, 0), row);
     }
 
     [Fact]

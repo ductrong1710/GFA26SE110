@@ -34,6 +34,14 @@ public sealed class InstallationStockController(IInstallationStockRepository sto
     public async Task<ApiResponse<StockPreparationView>> Quantities(int jobId, RequestStockQuantities request, CancellationToken ct) =>
         ApiResponse<StockPreparationView>.Ok(await stock.RequestQuantitiesAsync(jobId, Actor, request, clock.GetUtcNow(), ct));
 
+    [HttpPost("/api/installation-jobs/{jobId:int}/stock-preparation/receive")]
+    public async Task<ApiResponse<StockPreparationView>> Receive(int jobId, ConfirmStockPickup request, CancellationToken ct) =>
+        ApiResponse<StockPreparationView>.Ok(await stock.ReceiveAsync(jobId, Actor, request, clock.GetUtcNow(), ct));
+
+    [HttpPost("/api/installation-jobs/{jobId:int}/stock-preparation/discrepancy")]
+    public async Task<ApiResponse<StockPreparationView>> Discrepancy(int jobId, StockDiscrepancy request, CancellationToken ct) =>
+        ApiResponse<StockPreparationView>.Ok(await stock.FlagAsync(jobId, Actor, request, clock.GetUtcNow(), ct));
+
     [HttpPut("/api/installation-jobs/{jobId:int}/stock-preparation")]
     [RequestSizeLimit(256000)]
     public async Task<ApiResponse<StockPreparationView>> Save(int jobId, SaveStockPreparation request, CancellationToken ct) =>

@@ -1,4 +1,3 @@
-using FarmMonitoring.Application.Features.CropFlex;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Domain.Entities;
 
@@ -50,29 +49,27 @@ public static class RentalDepositCalculator
         if (policy.RateBps is < 1 or > 10000) throw new ArgumentOutOfRangeException(nameof(policy));
         var rental = farm?.RentalTotalVnd ?? 0;
         CheckMoney(rental);
-        decimal cropFlex = 0;
         foreach (var zone in zones)
         {
             CheckMoney(zone.RentalTotalVnd);
-            CheckMoney(zone.CropFlexFeeVnd);
+            if (zone.CropFlex is { PackageCode: not "NONE" } || zone.CropFlexFeeVnd != 0)
+                throw new ConflictException("CropFlex đã ngừng bán. Hãy lập phương án chỉ gồm tiền thuê trước khi tạo khoản đặt cọc.");
             rental += zone.RentalTotalVnd;
-            cropFlex += zone.CropFlexFeeVnd;
-            CheckMoney(rental + cropFlex);
+            CheckMoney(rental);
         }
 
         var deposit = decimal.Round(rental * policy.RateBps / 10000, 0, MidpointRounding.AwayFromZero);
-        CheckMoney(deposit + cropFlex);
         return new RentalDeposit
         {
             PolicyVersionId = policy.Id, RateBps = policy.RateBps, CreatedAt = now,
-            RentalVnd = (long)rental, CropFlexFeeVnd = (long)cropFlex, DepositVnd = (long)deposit,
-            InitialPaymentVnd = (long)(deposit + cropFlex), RemainingVnd = (long)(rental - deposit)
+            RentalVnd = (long)rental, DepositVnd = (long)deposit,
+            InitialPaymentVnd = (long)deposit, RemainingVnd = (long)(rental - deposit)
         };
     }
 
     private static void CheckMoney(decimal amount)
     {
-        if (amount < 0 || amount > CropFlexCalculator.MaximumAmountVnd || decimal.Truncate(amount) != amount)
+        if (amount < 0 || amount > VndAmount.Maximum || decimal.Truncate(amount) != amount)
             throw new ArgumentOutOfRangeException(nameof(amount));
     }
 }

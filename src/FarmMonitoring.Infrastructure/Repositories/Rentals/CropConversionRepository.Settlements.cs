@@ -232,8 +232,9 @@ public sealed partial class CropConversionRepository
         var body = new StringBuilder().AppendLine($"Yêu cầu #{row.Id}, bản quyết toán v{settlement.Version}, hợp đồng HĐ-{term.ElectronicRentalId}")
             .AppendLine($"{site.Farm} · {site.Zone} · {row.PreviousCrop} → {row.RequestedCrop}")
             .AppendLine($"Hiệu lực ngày {now.AddHours(7):dd/MM/yyyy HH:mm} · Đến {EndOfTerm(term).AddHours(7):dd/MM/yyyy HH:mm}")
-            .AppendLine($"Phải trả {result.CustomerPayableVnd:N0} VNĐ · CropFlex đã dùng {result.SupportUsedVnd:N0} VNĐ")
-            .AppendLine($"Chênh lệch thuê giảm cần đối chiếu {result.RentalDecreaseVnd:N0} VNĐ")
+            .AppendLine($"Phải trả {result.CustomerPayableVnd:N0} VNĐ");
+        if (result.SupportUsedVnd > 0) body.AppendLine($"CropFlex đã dùng {result.SupportUsedVnd:N0} VNĐ");
+        body.AppendLine($"Chênh lệch thuê giảm cần đối chiếu {result.RentalDecreaseVnd:N0} VNĐ")
             .AppendLine($"Chủ thuê #{row.OwnerId}, xác nhận {settlement.AcceptedAt?.AddHours(7):dd/MM/yyyy HH:mm}")
             .AppendLine(settlement.Consent).AppendLine($"SHA-256 {settlement.Sha256}").AppendLine(result.Note);
         foreach (var device in result.Devices ?? [])

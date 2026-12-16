@@ -284,7 +284,7 @@ Các thành phần chính: `GatewayOfflineSyncController`; `OfflineCollectionSer
 
 - **IMPLEMENTED** — `GET /api/installation-jobs/{jobId}/field-work` trả lớp điểm AE bất biến trong `surveyGeometry.proposedDevicePoints` và dữ liệu lắp đặt theo serial trong `devices`. Mỗi điểm mang `key`, `proposalLineId`, `name`, `sku`, `equipmentScope`, `zoneId` và tọa độ nếu có. `devices` trả `proposedPointKey`, tọa độ thực tế, GPS gốc, lý do, `positionConfirmed`, `confirmedByUserId` và `confirmedAt`. Frontend vẽ ranh giới khảo sát/thực tế và hai lớp điểm, có bộ lọc Toàn Farm/từng Zone.
 - **IMPLEMENTED** — `PUT /api/installation-jobs/{jobId}/field-work/devices/{serialId}` xác nhận serial đã xuất theo công việc. Backend đòi khóa điểm đúng dòng SKU và phạm vi khi phương án có điểm. Tọa độ thực tế phải trong ranh giới đã xác nhận. GPS gốc lưu riêng, sai khác với GPS gốc hoặc điểm AE cần lý do. Khi dùng spare đúng SKU, lỗi giữ khóa điểm để chuyển sang serial mới; setup cũ được giữ lịch sử. Hồ sơ legacy chưa có điểm vẫn tiếp tục cấu hình.
-- **IMPLEMENTED trong fixture Farm** — UAV cấp Farm xác nhận tọa độ cất/hạ cánh. UAV Gateway xác nhận một lượt gắn đã duyệt qua `proposedPointKey`. Lượt gắn có `uavLandingPointKey` để tìm điểm đề xuất của UAV, tọa độ của gateway để null. `installation_device_setups` dùng `EquipmentScope=FARM`, `FarmId` và `ZoneId=null`. Hai thiết bị dùng chung được hiển thị một lần. Cấu hình này chưa gán `Gateway.UavId`; quyền cấu hình Farm vẫn do fixture cung cấp và guard duyệt, checkout, kho vẫn giữ.
+- **Fixture cũ** dùng điểm hạ cánh và `proposedPointKey`. MF01 hiện xác nhận cặp di động bằng `confirmFarm` như phần dưới. Không gửi tọa độ giả.
 - **PENDING** — Kiểm chứng liên kết UAV ↔ UAV Gateway ↔ Sensor Gateway ↔ Sensor Node, ghi InstallationTest và thử bay trên phần cứng thật ở B10/MF02. Mission nhiều Zone chưa triển khai; luồng kích hoạt có thiết bị cấp Farm vẫn chịu guard. Các serial cảm biến cùng Node giữ vị trí riêng trong hiện trường. Công bố tọa độ Node dùng vị trí Sensor Gateway theo quy tắc dưới đây.
 
 ### Kết nối và nhận cấu hình hiện trường MF01
@@ -760,7 +760,9 @@ Backend kiểm tra thiết bị chịu tác động theo Zone và đối chiếu
 
 **Phạm vi.** Giữ cả catalog lắp đặt và catalog firmware động theo quyết định C4–C5/K1–K7. Pi tại `Code/RaspberryPi`, ESP6288 và FrontEnd đã đối chiếu với Backend `03b0c70` cộng các Phase IoT. Người dùng đã cho phép push các nhánh sau khi ghép; chưa triển khai lên database nghiệp vụ hoặc phần cứng.
 
-**Nhập kho — IMPLEMENTED, TESTED bằng PostgreSQL và UI fixture.** Mẫu MF01 ba sheet giữ nguyên luồng danh mục/SKU/serial; bổ sung cột K `FirmwareDriverId` trong `San_Pham`. Admin tra cứu catalog đã phát hành, điền ID đúng board/version, xem trước rồi xác nhận. Backend kiểm lại ACTIVE dưới khóa catalog trước khi ghi SKU mới. SKU cũ để trống giữ binding, nhập serial không thay binding. Hai mã firmware và installation không tự ánh xạ. Sai ID, vai trò không phù hợp hoặc deprecation giữa preview và confirm làm giao dịch không ghi dữ liệu; form giữ file để sửa/thử lại. Xem [MF01-UC-006](../business/MF01_BUSINESS_WORKFLOWS.md#uc-006).
+**Nhập kho — IMPLEMENTED.** Web và Excel dùng DriverCode từ `GET /api/installations/hardware-catalog`. Mẫu mới bỏ cột K, tệp cũ có FirmwareDriverId vẫn được kiểm tra. Không yêu cầu Admin chọn ID firmware. Danh mục nghiệp vụ không tự phát hành manifest hay tạo ACK. Luồng provisioning hiện vẫn cần định nghĩa ACTIVE khớp capability.
+
+**PENDING · Trọng (MF02).** `ESP6288` tại `7f18f77`, `ConfigurationManager.cpp` giới hạn hai cảm biến và từ chối DHT11 thứ hai. Cần quản lý từng instance theo serial và GPIO. Kiểm tra ba DHT11 trên D1, D2, D5 cùng một ESP8266, đổi chân qua cấu hình động không nạp lại firmware, khởi động lại, đối chiếu từng cặp kênh nhiệt độ và độ ẩm theo serial cùng ACK đúng version/hash. SOIL_MOISTURE dùng A0. HARDWARE VERIFICATION REQUIRED.
 
 **Video — IMPLEMENTED, TESTED bằng fixture/FFmpeg và PostgreSQL.** Pi dọn cả hai tiến trình capture/encoder khi một bên đã thoát hoặc ghi trạng thái FINALIZING lỗi; clip được giữ/quarantine, không ảnh hưởng queue cảm biến. Backend kiểm rental tại thời điểm bắt đầu và toàn khoảng quay trên Create/Append/Complete, vì chỉ kiểm GET policy không đủ chặn gọi trực tiếp API. Clip hợp lệ gửi muộn sau hết hạn tự nhiên vẫn được nhận; quyền tài nguyên bị thu hồi vẫn chặn. Khoản thu/lịch/nhiệm vụ không tự thay đổi. Xem [device media](DEVICE_MEDIA.md).
 
@@ -790,6 +792,123 @@ Local chạy lại restore/Release build (0warning/error,85,80s),399unit và EF 
 **HARDWARE NOT VERIFIED.** Các giới hạn phần cứng/controller/rollout bên trên giữ nguyên. Roadmap dừng tại Phase14, không có Phase15. Lượt xác minh bổ sung chỉ cập nhật tài liệu, không commit/push/merge. Báo cáo đầy đủ tại workspace `docs/development/PHASE_14_POST_MERGE_VERIFICATION.md`, bằng chứng `.iot-phase14-final/`.
 
 
+## Dynamic Configuration — MF01 bàn giao MF02 ngày 15/12/2026
+
+Phần này thay thế hướng dẫn yêu cầu KTV mở wizard cho mỗi lần lắp đặt mới có khảo sát. Các API kỹ thuật và Quick Setup bên dưới vẫn phục vụ khởi tạo, bảo trì và đối soát. IMPLEMENTED chỉ xác nhận đã có mã trong phạm vi ghi rõ. PARTIAL là có một phần đường truyền. PENDING là phần tích hợp chưa thấy trong các phiên bản đã đọc. HARDWARE VERIFICATION REQUIRED cần thiết bị thật và biên bản thử.
+
+### IMPLEMENTED — Backend và giao diện MF01
+
+#### Liên kết từ kho và vòng đời thiết bị
+
+**IMPLEMENTED trong MF01.** Nhập kho một lần. `InventoryDevice.Id` là ID ổn định của thiết bị vật lý. `InventoryDevice.DeviceCode` là serial duy nhất. Mỗi lần cấp phát tạo phạm vi riêng qua `InstallationStockSerial.Id` → `InventoryDeviceId`. Setup lưu `StockSerialId` và `UavId` hoặc `GatewayId`. Không dùng ID cấp phát của hợp đồng cũ để điều khiển thiết bị vừa cấp lại.
+
+1. GET `/api/installation-jobs/{jobId}/field-work` trả `canLinkFarm` và `devices`. KTV chọn thiết bị chính còn hiệu lực thuộc Farm, đúng vai trò UAV và UAV_GATEWAY. Một ứng viên được điền sẵn. Nếu có nhiều ứng viên, KTV chọn một cặp cho chuyến kiểm thử. Thiết bị dự phòng chỉ thay thế sau khi xử lý sự cố. Không cần nhập lại serial hay chọn Pi cho từng Zone.
+2. PUT `/api/installation-jobs/{jobId}/field-work/connections/assign-uav` dùng ID của hai dòng cấp phát, `confirmFarm=true` và `expectedRevision` mới đọc. Không cần tọa độ UAV hoặc Pi. `farmLinked` phản ánh liên kết đã lưu. Ví dụ dùng ID công việc #2, chỉ gửi sau khi KTV xác nhận.
+
+```json
+{"expectedRevision":49,"uavSerialId":6,"uavGatewaySerialId":7,"confirmFarm":true}
+```
+
+3. Backend kiểm tra quyền, chuyến, trạng thái cấp phát, SKU, thiết bị đang sử dụng và khóa bay. Backend tìm theo serial, tái sử dụng bản ghi phù hợp hoặc tạo UAV và bộ thu ở trạng thái OFFLINE. Mã nội bộ mới dùng MF01-UAV-{InventoryDeviceId} và MF01-PI-{InventoryDeviceId}. Không suy ra mã từ serial khi tích hợp. Hãy lấy mã Gateway thực và credential được cấp cho chính identity đó. `Gateway.UavId` lưu quan hệ gắn Pi trên UAV, AssetHistory lưu thay đổi. Pi không có tọa độ riêng. API cũ không kèm tọa độ vẫn phục vụ các setup có sẵn.
+4. Pi phụ trách các Sensor Gateway thông qua GatewaySensorRegistration (UavGatewayId, SensorGatewayId, SensorNodeId). Mỗi Sensor Gateway thuộc Zone và có nhiều serial cảm biến, mỗi serial dùng chân riêng. Không gắn trực tiếp Sensor Gateway vào UAV. Nếu đã có FieldWiring, Backend xử lý lại từ bản nháp trong giao dịch xác nhận cặp, giữ nguyên tọa độ và chân đã lưu.
+5. Khi SKU có DriverCode và BoardProfile hợp lệ nhưng còn thiếu định nghĩa driver firmware đã phát hành, cụm chỉ ghi nhận đấu nối vật lý. setupIssues cho biết cần bổ sung catalog và dùng Thử lại. Chưa có setupSensors thì chưa có cấu hình firmware sẵn sàng cho luồng tự động. Thiếu credential không ngăn lưu liên kết. Kiểm tra piCredential, credential và ACK trước khi vận hành. Việc KTV lưu ngoại tuyến ở đây nghĩa là phần cứng có thể chưa online, ứng dụng KTV vẫn phải gọi được Backend.
+
+   **IMPLEMENTED ở Backend.** Mặc định Sensor Gateway dùng NodeMCU ESP8266 khi SKU chưa có board. Từ `DriverCode` của SKU, tra `GET /api/installations/hardware-catalog` để đối chiếu tín hiệu. Backend chọn đúng một định nghĩa ACTIVE khớp mã và giao diện trên ESP8266. Khi đã có báo cáo qua Pi liên kết, phải khớp cả firmware và manifest hash, loại báo cáo demo. Khi thiếu hoặc mơ hồ, bổ sung bản phát hành và báo cáo thật rồi thử lại. `FirmwareDriverId` chỉ dùng cho SKU cũ thiếu mã. Không yêu cầu chọn driver trong kho.
+
+   **PARTIAL trên firmware, HARDWARE VERIFICATION REQUIRED.** Trọng xác minh Raspberry Pi Zero 2 W và revision ESP8266 thực tế. Tên Pi 4 trên SKU không xác nhận model. Mỗi DHT11 trên D1, D2, D5 cần instance và serial riêng theo BoardProfile. **PENDING** kiểm chứng nhận cấu hình, lưu sau mất nguồn, ACK đúng phiên bản/hash, thu thập và đồng bộ từng serial qua Pi. Trạng thái liên kết, xác thực, ACK nhận cụm, ACK áp dụng và kiểm thử đạt là các bước riêng.
+6. Khi thay UAV hoặc Pi đã liên kết do lỗi, gỡ liên kết đang dùng, lưu lịch sử và đánh dấu cụm cũ hết hiệu lực. Xác nhận cặp với serial thay thế hợp lệ để tạo lại cấu hình cho các Zone. Giữ nguyên FieldWiring khi chỉ thay thiết bị cấp Farm. Khi thu hồi, hoàn tất quy trình thu hồi, giải phóng setup, liên kết và quyền cũ trước khi cấp lại. Khi sửa chữa cùng thiết bị, giữ ID kho và serial. Nếu thay phần cứng, dùng ID kho và serial của thiết bị thay thế. Kiểm tra lại quyền, khóa, cấu hình, ACK và dữ liệu đo trước nghiệm thu. Không sao chép bí mật của thiết bị cũ. Khi thay Sensor Gateway, thu hồi đăng ký cũ của công việc. Xác nhận serial thay thế và đấu nối thực tế trước khi đăng ký lại với Pi. Không đăng ký spare chưa dùng.
+
+#### Từ FieldWiring đến cấu hình động
+
+1. KTV được phân công xác nhận vị trí, chọn serial Sensor Gateway, serial cảm biến cùng Zone và chân một lần. Có thể lưu đấu nối trước khi ghép Pi.
+2. PUT `/api/installation-jobs/{jobId}/field-work/reports/draft` lưu danh sách đấu nối hiện hành. Ví dụ tối giản cho một cặp dùng ID serial kho, không phải ID IoT.
+
+```json
+{"expectedRevision":7,"complete":false,"wiring":[{"gatewaySerialId":11,"sensorSerialId":21,"pin":"GPIO5"}]}
+```
+
+3. `InstallationFieldRepository.Reports.cs` và `.Automatic.cs` chuyển FieldWiring thành FieldClusterInput. `SaveClusterAsync` lưu InstallationGatewayConfiguration cho từng Sensor Gateway, gồm Farm, Zone, UAV, Pi, vị trí, danh sách sensor, signalPin và setupSensors. Backend kiểm tra BoardProfile, driver ACTIVE của SKU, chân, các kênh đo và phạm vi. Lỗi chuẩn bị từng gateway được tách bằng savepoint. Xem setupIssues theo gatewaySerialId. Sau khi khắc phục, PUT cùng route với `{"expectedRevision":8,"complete":false,"retryAutomaticSetup":true}` dùng lại bản đấu nối đã lưu.
+4. Khi có registration và capability thật phù hợp, `SaveDynamicSensorsCoreAsync` sinh SensorConfigurationRevision. Nếu ESP chưa báo capability, Pi nhận cấu hình cụm trước và gọi reconcile sau. Không tạo manifest, credential, ACK hay dữ liệu đo giả. GET `/api/installation-jobs/{jobId}/device-setup/{serialId}` cho biết trạng thái cụm, revision, lỗi và các bước đang chờ. BootstrapReady chỉ phản ánh khả năng đọc bootstrap đúng mapping.
+5. Cùng nội dung trong cùng bản lắp đặt được dùng lại. Khi đổi cảm biến, chuyển gateway hoặc đổi GPIO, cụm bị ảnh hưởng hết hiệu lực, các kênh không còn sử dụng được giải phóng. Khi thay thiết bị hỏng, xác nhận serial mới, vị trí và chân mới trước khi tạo lại cấu hình. Kiểm tra lại cả gateway nguồn và đích. Lịch sử vẫn còn nhưng snapshot cũ không chứng minh kết quả cho cấu hình mới. Kể cả khi byte firmware giống nhau, bản lắp đặt mới cần xác nhận lại sau khi cụm cũ hết hiệu lực.
+
+### Hai lớp cấu hình và ACK
+
+Dùng DeviceAuthentication với `X-Gateway-Code` và `X-Api-Key` của đúng thiết bị cho các API /api/device. Ví dụ bên dưới minh họa dữ liệu, bỏ lớp ApiResponse khi có. ID, serial, thời gian và chuỗi giữ chỗ phải lấy từ phản hồi thật. Không dùng hash minh họa để gửi ACK.
+
+| Lớp | Tải và xác nhận | Ý nghĩa |
+| --- | --- | --- |
+| InstallationGatewayConfiguration | GET `/api/device/installation-configurations`, POST `/api/device/installation-configurations/{configurationId}/acknowledge` với `{"version":3,"hash":"<cluster-sha256>"}` | Mỗi identity xác nhận đúng phiên bản cụm. Backend ghi uavGatewayAcknowledgedAt cho Pi và sensorGatewayAcknowledgedAt cho Sensor Gateway. Pi không thể xác nhận hộ ESP bằng credential Pi. |
+| SensorConfigurationRevision | GET `/api/device/gateways/{gatewayId}/sensor-configurations?afterId=0`, POST `/api/device/gateways/{gatewayId}/sensor-configurations/{configurationId}/ack` | Pi được liên kết chuyển kết quả áp dụng của ESP. SensorProvisioningReceipt ghi APPLIED hoặc ERROR cho revision, Sensor Gateway và Node cụ thể. Không thay thế ACK cụm. |
+
+Ví dụ một phần tử cấu hình cụm. ConfigVersion và ConfigHash ở lớp này là version và hash. configurationId trong InstallationTest là id của cụm.
+
+```json
+{
+  "id": 31, "jobId": 2, "version": 3, "hash": "<cluster-sha256>",
+  "configuration": {
+    "farmId": 1, "zoneId": 3, "mountedUavId": 4, "uavGatewaySerialId": 10, "uavGatewaySerial": "PI-01",
+    "sensorGatewaySerialId": 11, "sensorGatewaySerial": "SG-01", "sensorGatewaySku": "PILOT-SENSOR-GW-01",
+    "nodeCode": "MF01-SG-8", "latitude": 10.8784, "longitude": 106.6860, "wiringValidated": true,
+    "sensorBoardCode": "NODEMCU_V2_ESP12E",
+    "sensors": [{"setupId":41,"serialId":21,"serial":"DHT-01","sku":"PILOT-DHT11-01","driverCode":"DHT11",
+      "latitude":10.87841,"longitude":106.68601,"signalPin":"GPIO5",
+      "channels":[{"measurementCode":"air_temperature","channelCode":"mf01_21_air_temperature"},{"measurementCode":"air_humidity","channelCode":"mf01_21_air_humidity"}]}],
+    "setupSensors": [{"serialId":21,"pins":{"data":"5"},"channels":{"TEMPERATURE":"mf01_21_air_temperature","HUMIDITY":"mf01_21_air_humidity"},"samplingIntervalMs":60000,"configuration":{"enabled":true,"pin":5}}]
+  },
+  "savedAt":"2026-12-15T01:00:00Z","uavGatewayAcknowledgedAt":null,"sensorGatewayAcknowledgedAt":null,"requiresReview":false,"servicePlanId":null
+}
+```
+
+Lớp động có configurationId, jobId, version, payloadHash, payloadJson, status, errorCode, acknowledgedAt. ConfigVersion và ConfigHash của firmware là version và payloadHash riêng. Kiểm tra SHA-256 trên byte UTF-8 của chuỗi payloadJson nguyên gốc. Không parse rồi serialize lại để tính hash. Ví dụ nội dung **sau khi giải mã** payloadJson, trình bày lại cho dễ đọc.
+
+```json
+{
+  "schemaVersion":1,"measurementSchemaVersion":2,"farmId":1,"zoneId":3,
+  "sensorGatewayId":8,"sensorGatewayCode":"MF01-GW-11","sensorNodeId":9,"sensorNodeCode":"MF01-SG-8",
+  "boardType":"ESP8266","firmwareVersion":"1.1.0","manifestHash":"<manifest-sha256>",
+  "sensors":[{"serialId":21,"setupId":41,"serial":"DHT-01","driverId":6,"driverCode":"DHT11","driverVersion":"1.0.0",
+    "pins":{"data":"5"},"channels":{"TEMPERATURE":"mf01_21_air_temperature","HUMIDITY":"mf01_21_air_humidity"},
+    "samplingIntervalMs":60000,"configuration":{"enabled":true,"pin":5}}]
+}
+```
+
+Đối chiếu `InstallationConnectionContracts.cs`, `DynamicSensorContracts.cs`, `AutomaticWiring.cs` và fixture `tests/FarmMonitoring.IntegrationTests/Fixtures/esp8266-driver-manifest.json`. Dùng mapping do Backend trả về. Profile NodeMCU nêu trên dùng D1/GPIO5, D2/GPIO4, D5/GPIO14, D6/GPIO12, D7/GPIO13 cho DHT11 theo manifest mẫu. SOIL_MOISTURE dùng `"pins":{"adc":"A0"}`, pin cấu hình là chuỗi A0, kèm enabled, dryAdc, wetAdc, disconnectedLow và disconnectedHigh từ schema. Không trùng chân trong cùng gateway. Kiểm tra lại trên board thật trước khi đấu.
+
+### PARTIAL — Pi, bootstrap, truyền cục bộ và offline
+
+Đối chiếu mã tại `origin/pi` (18d7f5f) và `origin/ESP6288` (7f18f77). Các nhận xét dưới đây giới hạn ở hai phiên bản đó.
+
+- `gateway/backend/managed_setup.py` đọc GET `/api/device/gateways/{gatewayId}/installation-setup-targets`, publish PUT `/api/device/gateways/{gatewayId}/installation-jobs/{jobId}/sensor-bootstrap/{sensorGatewayId}`, POST `/api/device/gateways/{gatewayId}/installation-jobs/{jobId}/sensor-bootstrap/{serialId}/reconcile` với `{}` sau khi có capability. Phân biệt sensorGatewayId IoT với serialId kho. Khi 409, tải lại mapping và điều kiện hiện hành.
+- Quản trị viên có ManageDevices dùng GET `/api/sensor-nodes/{nodeId}/bootstrap`. GET `/api/installation-jobs/{jobId}/field-work/sensor-gateways/{serialId}/bootstrap` và POST `/api/installation-jobs/{jobId}/device-setup/{serialId}/prepare` vẫn chịu quyền hiện có. Đề xuất nhân sự kỹ thuật được cấp quyền thực hiện Quick Setup lần đầu hoặc sau đổi identity/secret. Không đưa secret vào log, bảng trạng thái hay tài liệu.
+- `gateway/backend/provisioning.py` kiểm tra đích và hash, trao đổi trực tiếp với ESP qua GET/PUT `/config` có nonce và X-Provisioning-Signature. Envelope PUT là `{"schemaVersion":1,"configurationId":52,"version":2,"payloadHash":"<revision-sha256>","payloadJson":"<chuỗi JSON nguyên gốc>"}`. ESP nhận qua Pi. Giới hạn envelope phía Pi 6144 byte có thể nhỏ hơn payload 65536 byte phía Backend.
+- `src/provisioning/ConfigurationManager.cpp` có kiểm tra cấu hình, lưu và phục hồi bản cục bộ. Pi chuyển kết quả qua outbox SQLite provisioning-ack. Ví dụ body cho revision 52 sau khi ESP thực sự áp dụng là `{"version":2,"payloadHash":"<revision-sha256>","sensorGatewayId":8,"sensorNodeId":9,"status":"APPLIED","errorCode":null}`. Nếu thất bại, gửi ERROR với mã thực tế như APPLY_FAILED. Không coi HTTP tải thành công là đã áp dụng.
+- Pi hiện yêu cầu offer online mới để tránh phát cấu hình bị thu hồi. Outbox ACK và lưu cấu hình trên ESP chưa bảo đảm chuyến bay mất mạng có thể cấp cấu hình mới. Cần thống nhất cơ chế tải trước, lưu an toàn, thời hạn, thu hồi và kiểm tra đúng target trước khi dùng offline.
+
+### InstallationTest — điều kiện và đồng bộ
+
+**IMPLEMENTED ở Backend.** KTV GET/POST `/api/installation-jobs/{jobId}/field-work/tests`, POST với executionId UUID và expectedRevision. Chỉ chuẩn bị bay MF01 sau khi xác nhận đủ vị trí, đấu nối khớp cấu hình cụm hợp lệ, Pi được khởi tạo và liên kết, có credential hoạt động và ACK đúng cụm. Giữ điều kiện quyền, trạng thái công việc, chuyến thực địa và khóa UAV. ESP có thể báo capability, nhận revision và ACK sau khi bắt đầu bay. Không áp dụng ngoại lệ này cho cấu hình cũ không có setupSensors hoặc luồng vụ mùa.
+
+Pi GET `/api/device/installation-tests` lấy attempt, executionId, snapshot.configurations, channels và requests. POST `/api/device/installation-tests/{attemptId}/events` theo trạng thái flight-start, flight-end, sync-start, records, sync-complete hoặc sync-failed. Ví dụ một bản ghi trong lô, chưa đủ để kết luận DHT11 đạt.
+
+```json
+{"executionId":"de6d9050-66ef-4c93-b248-7cd54d12a71b","action":"records","requestId":"569d952e-8118-451b-8076-d35cd7aaf9e6",
+ "records":[{"key":"k1","configurationId":31,"configurationHash":"<cluster-sha256>","serialId":21,"channelCode":"mf01_21_air_temperature","sampleKey":"s1","value":27.4,"measuredAt":"2026-12-15T01:15:00Z"}]}
+```
+
+Giữ executionId, requestId thật của lượt đồng bộ, khóa bản ghi ổn định khi gửi lại, cùng sampleKey cho các kênh của một mẫu. Lưu dữ liệu đến khi Backend trả receiptKeys. Đối chiếu đủ khóa khi sync-complete. KTV POST `/api/installation-jobs/{jobId}/field-work/tests/{attemptId}/retry` với requestId UUID khi trạng thái cho phép. Xem `InstallationTestContracts.cs` và `InstallationFieldRepository.Testing.cs`.
+
+**Công nhận đạt** cần cả ACK cụm của hai identity, APPLIED đúng Pi, ESP, Node, revision, version và hash hiện hành khớp đấu nối, dữ liệu đo thật hợp lệ đúng kênh, mẫu và thời gian, đồng bộ hoàn tất và đủ các điều kiện kiểm thử hiện hành. Đẩy ACK trước khi chốt đồng bộ. Synchronized riêng lẻ chưa xác nhận mọi cảm biến Passed. Không dùng kết quả đã hết hiệu lực cho nghiệm thu.
+
+### Việc Trọng cần thực hiện
+
+| Trạng thái | Công việc và bằng chứng cần bàn giao |
+| --- | --- |
+| PENDING | Chưa thấy client đầy đủ cho installation-configurations và installation-tests trong mã Pi đã đọc. Hoàn thiện tải cụm, ACK Pi, đường ACK cụm xác thực của ESP, thực thi attempt, gửi sự kiện, đồng bộ sau bay và retry không nhân bản. Không dùng credential Pi thay ESP. |
+| PARTIAL | Kiểm tra bật managed setup, tải, lưu, truyền offer, phát lại outbox khi nối mạng. Đối chiếu `gateway/sensors/collection.py`, `gateway/storage/migrations/003_offline_collection.sql` với snapshot và receiptKeys. Thử thu hồi cấu hình khi Pi mất mạng. |
+| PARTIAL | Firmware ESP8266 **phải hỗ trợ nhiều cảm biến cùng loại trên một Sensor Gateway** trong giới hạn phần cứng, BoardProfile, driver và GPIO. Thay giới hạn dhtSeen/soilSeen bằng quản lý instance riêng theo serial, GPIO và channel mapping. Kiểm tra hai DHT11 trên GPIO5 và GPIO4 cùng lúc, mỗi cảm biến trả đúng hai kênh riêng. Profile chỉ có một A0 nên chỉ một đầu đo analog trên A0. Lưu bền, khôi phục sau mất nguồn, chỉ ACK APPLIED khi áp dụng đầy đủ. Nếu cấu hình vượt khả năng phần cứng, trả ERROR. |
+| PENDING | Tích hợp Pixhawk trong MF02 với vòng đời InstallationTest. Đối chiếu `gateway/missions/engine.py` và `gateway/missions/ground.py`, kiểm tra điều kiện an toàn, thời điểm bay thật, hủy và kết thúc chuyến. |
+| HARDWARE VERIFICATION REQUIRED | Xác minh model và revision ESP8266, model Raspberry Pi, BoardProfile, GPIO, điện áp A0, hiệu chuẩn đất, phiên bản firmware và manifest thực. Ghi bằng chứng Pi tải, ESP áp dụng, mất nguồn, đổi sensor, đổi chân, ACK sai bị từ chối, đo nhiều kênh và đồng bộ sau bay. Chưa xác nhận phần cứng hay chuyến bay thật. |
+
 ## One-click ESP8266 bootstrap
 IMPLEMENTED: Pi publish trusted credential hiện có qua device-authenticated PUT sensor-bootstrap; Admin GET bootstrap để Copy; ESP Preview/Save dùng DeviceSettings. Contract và cấu hình kho: [API](../api/API.md#esp8266-bootstrap-schemaversion-1). Luồng đầy đủ: [MF01](../business/MF01_BUSINESS_WORKFLOWS.md#one-click-esp8266-bootstrap--implemented-hardware-unverified).
 PENDING (người vận hành Pi/Backend): cấp AP profile thật, publish sau mọi rotation, persist/bảo vệ Data Protection key ring và volume bootstrap; không commit secrets. UNVERIFIED: AP/registration/signed ACK/measurement trên phần cứng thật và restart nhiều Backend instance. Không có quyền tự động cấp phát hoặc bỏ rental guard cho thiết bị chưa được lắp đặt. Cấu hình driver/GPIO tiếp tục theo signed runtime provisioning, không nằm trong bootstrap.
@@ -806,3 +925,69 @@ TESTED: Backend build; unit bootstrap/store; Pi bootstrap tests; frontend target
 
 ### Wizard / managed enrollment handover
 IMPLEMENTED: metadata/prepare/managed targets/reconcile, Pi opt-in managed credential store + lease, Wizard ba bước. Không EF/SQLite migration. Cần cập nhật Pi nhánh pi, không thay bằng RaspberryPi cũ. PENDING: executor installation ground test và telemetry lỗi enrollment cụ thể tới UI. UNVERIFIED: SQL integration và hardware. Checklist nâng cấp/cấu hình và phạm vi còn thiếu: [Device Setup Workflow](../DEVICE_SETUP_WORKFLOW.md). Không tuyên bố E2E đã đạt.
+
+## MF01 · Thiết lập trước ghép UAV
+
+Đã tách xác nhận Pi khỏi ghép UAV. Giữ API key, managed setup, bootstrap và provisioning ký số hiện hành. Không dùng installation-setup-targets thay collection-targets. Khi đổi sang cấu hình bay, lấy lại phiên bản cụm và ACK theo hash mới.
+
+**IMPLEMENTED Giai đoạn 3–5 trên Pi** — Worker kiểm tra quyền online theo phiên, lưu mẫu trước ACK ESP và giữ payload qua restart trong outbox riêng. Đối soát theo receipt bản ghi, dừng khi mất phạm vi. Không chuyển bản ghi sang dữ liệu vận hành, không suy ra cảm biến đạt từ ACK.
+
+### Giai đoạn 2 — Installation Ground Test
+
+**IMPLEMENTED** trên Backend Testing. Xem [hợp đồng đầy đủ](../api/API.md#mf01-installation-ground-test). Thêm migration InstallationGroundTests cho sessions, batches và records. Worker dùng installation-ground-tests/next, kiểm tra phạm vi online, start, records và complete hoặc failure. Gửi endCollection=true cùng lô cuối. Không gửi flight event. Không chuyển các mẫu sang outbox vận hành.
+
+**UNVERIFIED** thiết bị thật, mất nguồn thực, chuyển mạng, độ lệch đồng hồ và tương thích qua mạng thật giữa Pi và Backend. Không mở trên hệ thống thật.
+
+**TESTED Giai đoạn 2 (trước thay đổi 2.1)** 16/12/2026 trên Release. 17 ca unit về lifecycle, bằng chứng, hash và kiểm thử bay. Một kịch bản OnlineConsultationReportTests (groundTest=true) trên PostgreSQL 18 dùng một lần xác nhận Farm chờ kích hoạt bị chặn, sau đó dùng Farm hoạt động trong fixture để kiểm tra Pi chưa ghép, sai Zone/Farm, hai ACK, tranh chấp phiên, rollback lô lỗi, replay, niêm phong, thử lại, hết hạn và thu hồi. Chưa kiểm tra giới hạn HTTP 256 KiB trên Kestrel vì TestServer không hỗ trợ tính năng này.
+
+### Giai đoạn 2.1 — Farm mới chưa kích hoạt
+
+**IMPLEMENTED** trong Testing. Thay thế giới hạn Farm chờ kích hoạt của Giai đoạn 2 với [phạm vi cấp cấu hình theo hồ sơ lắp mới](../api/API.md#mf01-21--provisioning-trước-kích-hoạt). Khi mất phân công, kết thúc chuyến, hủy hồ sơ, thay thiết bị, thu hồi registration/credential hoặc đổi cấu hình, dừng tải và ACK phiên bản cũ. Không suy từ setup-targets ra quyền thu, sync, bay hay quyền thuê. HTTP 403 ở collection-targets và sync online khi chưa có quyền thuê là điều kiện dự kiến. Không chuyển sang offline grant hoặc thử lại bằng danh tính khác.
+
+Áp dụng migration ReleaseSealedGroundGateway sau InstallationGroundTests trong database kiểm thử. Worker phải lưu sessionId, executionId và requestId trước khi gọi complete. Khi mất phản hồi, replay hoặc GET theo ID dù /next trả null hay phiên khác. Phiên đã niêm phong nhả Pi và không hết hạn theo expiresAt. Từ Giai đoạn 6, kiểm tra receipt ngay cả khi complete trả FAILED. Dùng expiresAt từ Backend, không hardcode 15 phút. Không thay đổi hash, sample key, receipt hoặc nonce.
+
+**TESTED 2.1** 16/12/2026. Build Release và EF snapshot đạt. 17 unit đạt. PostgreSQL 18 dùng một lần có 12/13 ca đạt ở lượt đầu, sau khi sửa assertion quyền vận hành thành HTTP 403, riêng ca còn lại groundTest=true đạt 1/1. Kiểm tra Farm chưa kích hoạt xuyên suốt, Pi không ghép UAV, managed targets, tải cấu hình, hai ACK, chặn sai Farm/Zone, hủy hồ sơ, thu hồi credential/registration, chặn sync online và collection-targets, nhả Pi và giữ sealedAt sau hạn thu. Có kiểm thử hồi quy cho Farm hoạt động và hai ca thay thế MF03.
+
+**UNVERIFIED** chữ ký và nonce trên thiết bị thật, đua thu hồi đồng thời với ACK, toàn bộ MF03, rollback chỉ mục sau khi một Pi đã có nhiều phiên niêm phong. Trước khi hạ migration, kiểm tra dữ liệu vì chỉ mục cũ không cho phép nhiều phiên SYNCING trên cùng Pi.
+
+### Giai đoạn 6 — Backend đánh giá từng cảm biến
+
+**IMPLEMENTED trong Testing.** POST complete niêm phong, kiểm tra tập khóa và chốt VERIFIED hoặc FAILED trong một giao dịch. Không cần migration mới. Đọc [kết quả từng cảm biến](../api/API.md#mf01-installation-ground-test) từ GET chi tiết phiên của KTV. Backend lưu kết luận phiên và dựng lại kết quả theo snapshot, bản ghi đã khóa cùng receipt gốc. Khi bổ sung quy tắc mới cần bảo toàn cách đánh giá dữ liệu lịch sử.
+
+**TESTED 16/12/2026.** Build Release, 28 kiểm thử đơn vị có liên quan và một kịch bản HTTP groundTest=true trên PostgreSQL 18 dùng một lần đạt. Kịch bản xác nhận chốt thành công, thiếu kênh, SENSOR_ERROR, replay, mất ACK và đổi cấu hình sau khi nhận mẫu, hết hạn, thu hồi registration và giữ lịch sử. Trong lúc khởi tạo database tạm, ConsultationAssignmentWorker và InstallationTestDeadlineWorker ghi SQLSTATE 42P01 trước khi các bảng tương ứng sẵn sàng. Không sửa fixture khởi động host trong giai đoạn này. Kiểm tra riêng Pi với SQLite tạm và transport giả lập cho cả VERIFIED và FAILED khi nhận phản hồi ngay hoặc mất phản hồi rồi khởi động lại.
+
+### Giai đoạn 7 — Màn hình của KTV
+
+**IMPLEMENTED** trong tab Kiểm thử của công việc lắp mới. Frontend hiển thị tiến độ và kết quả theo serial, kênh, giá trị, lý do lỗi và phạm vi còn hiệu lực. Không dùng kết quả này để hoàn tất kiểm thử bay. Điều kiện kết nối là của toàn nhóm đã chọn. Khi cần khoanh vùng, KTV chọn một bộ thu và xem lại trạng thái trước khi mở phiên. Web chỉ dùng quyền theo công việc. Không cấp cho trình duyệt khóa hoặc quyền của Pi.
+
+**TESTED** bằng API giả lập. Xem [luồng MF01](../business/MF01_BUSINESS_WORKFLOWS.md) và `e2e/installation-ground-tests.spec.js` ở Frontend. **UNVERIFIED** liên thông Pi–Backend qua HTTP thật, phần cứng, chạy đồng thời và dữ liệu SYNCING đã niêm phong từ bản Testing cũ.
+
+### Giai đoạn 8 — Đối chiếu giữa các thành phần
+
+**TESTED trong môi trường cách ly.** Ca HTTP `OnlineConsultationReportTests` với `groundTest: True` dùng TestServer, PostgreSQL 18 tạm và thiết bị thử nghiệm. Kịch bản kiểm tra Farm chờ kích hoạt, Pi chưa ghép, PUT driver catalog, lỗi phạm vi, hash, thời gian, hai ACK, replay, đối soát và đánh giá từng kênh. Khi thu hồi đăng ký lúc RUNNING, phiên mất hiệu lực, ghi thêm bị từ chối, kết quả đã chốt giữ nguyên. Không có thêm bản ghi SensorReadings hoặc lượt kiểm thử bay.
+
+**Cách tái lập** với các checkout Backend, Frontend và Pi cùng cấp. Dùng Release đã build từ đúng mã nguồn hiện tại, test dependencies của từng checkout và PostgreSQL 18 riêng qua harness. Chạy từ thư mục Backend bằng PowerShell. Thay đường dẫn các checkout và thư mục chứa initdb theo máy. Chỉ dùng file mới của một lượt đạt đúng một ca, không dùng lại file còn sót từ lần chạy trước.
+
+```powershell
+$env:SMARTFARM_EXPORT_GROUND_FIXTURE = '1'
+$since = [DateTime]::UtcNow
+./scripts/Test-Postgres.ps1 -PostgresBin D:/IDECode/PostgreSQL/18/bin -Configuration Release -NoRestore -NoBuild -TestProject FarmMonitoring.IntegrationTests -Filter 'FullyQualifiedName~OnlineConsultationReportTests.AssignedEngineerCan&DisplayName~groundTest: True' -LogName mf01-phase8.log
+if (!$?) { throw 'Backend scenario failed' }
+Remove-Item Env:SMARTFARM_EXPORT_GROUND_FIXTURE
+$file = Get-Item tests/FarmMonitoring.IntegrationTests/bin/Release/net10.0/ground-wire.json -ErrorAction Stop
+if ($file.LastWriteTimeUtc -lt $since) { throw 'Stale fixture' }
+$env:SMARTFARM_GROUND_FIXTURE = $file.FullName
+Push-Location ../RaspberryPi
+try {
+    .venv/Scripts/python.exe -B -m tests.verify_ground_contract $file.FullName
+    if ($LASTEXITCODE) { throw 'Pi replay failed' }
+} finally { Pop-Location }
+$env:E2E_BUILD_PREVIEW = '1'
+$env:E2E_SUITE = 'mock'
+$env:E2E_BROWSER = 'msedge'
+./scripts/Test-Postgres.ps1 -PostgresBin D:/IDECode/PostgreSQL/18/bin -Configuration Release -NoRestore -NoBuild -BrowserTests -FrontendPath ../PR51-FrontEnd -BrowserSpec installation-ground-tests.spec.js
+```
+
+Tệp JSON chỉ chứa dữ liệu fixture được chọn, không chứa thông tin xác thực HTTP. Dùng cửa sổ shell riêng và không đưa tệp vào Git. Worker Pi tính hash, ghi SQLite tạm, so receipt và phục hồi sau mất phản hồi complete. Ca lịch sử trên Edge dùng trực tiếp hai phản hồi KTV từ tệp. Khi không đặt `SMARTFARM_GROUND_FIXTURE`, ca này dùng fixture nội bộ của Frontend. Đường dẫn được chỉ định nhưng không hợp lệ sẽ làm ca thất bại.
+
+**UNVERIFIED** trên phần cứng, truyền HTTP trực tiếp từ Pi, giới hạn request Kestrel, tính bền vững khi mất nguồn và tải đồng thời. Thực hiện [phiếu kiểm thử phòng lab](MF01_GROUND_TEST_CHECKLIST.md) trước khi xác nhận. Việc chạy lại bằng dữ liệu ghi sẵn không thay thế bước này.

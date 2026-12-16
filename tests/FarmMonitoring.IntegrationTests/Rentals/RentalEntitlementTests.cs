@@ -572,7 +572,7 @@ public sealed class RentalEntitlementTests(ApiFactory factory)
         var channelA = new SensorChannel { SensorNode = nodeA, SensorType = sensorType, ChannelCode = "A", CreatedAt = now };
         var channelB = new SensorChannel { SensorNode = nodeB, SensorType = sensorType, ChannelCode = "B", CreatedAt = now };
         var uav = new Uav { Code = "MF01-UAV-" + Guid.NewGuid().ToString("N")[..8], Name = "Farm UAV", Status = "READY", IsActive = true, CreatedAt = now };
-        var gateway = new Gateway { Code = "MF01-GW-" + Guid.NewGuid().ToString("N")[..8], Name = "UAV Gateway", GatewayType = "UAV_GATEWAY", Status = "READY", IsActive = true, CreatedAt = now };
+        var gateway = new Gateway { Uav = uav, Code = "MF01-GW-" + Guid.NewGuid().ToString("N")[..8], Name = "UAV Gateway", GatewayType = "UAV_GATEWAY", Status = "READY", IsActive = true, CreatedAt = now };
         db.SensorNodes.AddRange(nodeA, nodeB);
         db.SensorChannels.AddRange(channelA, channelB);
         db.Uavs.Add(uav);

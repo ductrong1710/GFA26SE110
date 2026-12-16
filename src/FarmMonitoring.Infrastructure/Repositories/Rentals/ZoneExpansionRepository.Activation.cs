@@ -102,16 +102,18 @@ public sealed partial class ZoneExpansionRepository
                     CreatedById = contract.OwnerId, UpdatedById = contract.OwnerId, CreatedAt = now, UpdatedAt = now,
                     NextDueAt = firstMaintenance.AddDays(-7), Policy = "Nhắc bảo dưỡng định kỳ Zone mới"
                 });
-            var body = new StringBuilder()
-                .AppendLine($"Phụ lục B13-{row.Id} · Hợp đồng HĐ-{row.ElectronicRentalId}")
-                .AppendLine($"{terms.Company} · MST {terms.TaxId} · {terms.Address} · {terms.Representative} · {terms.Contact}")
+            var body = new StringBuilder(await ElectronicRentalFlow.AppendixDemonstrationPrefixAsync(store, row.ElectronicRentalId, ct))
+                .AppendLine($"Phụ lục số {row.Id} · Hợp đồng HĐ-{row.ElectronicRentalId}")
+                .AppendLine($"{terms.Company} · {terms.Address} · {terms.Representative} · {terms.Contact}" +
+                    (RentalDocumentSettings.TaxIdForDisplay(terms.TaxId) is { } tax ? $" · Mã số thuế {tax}" : ""))
                 .AppendLine($"Khách hàng: {row.Consultation.CustomerName} · {row.Consultation.Email}")
-                .AppendLine($"Trang trại: {row.Consultation.Farm!.Name} · Zone: {zone.Name} · Cây trồng: {crop}")
+                .AppendLine($"Trang trại: {row.Consultation.Farm!.Name} · Khu vực: {zone.Name} · Cây trồng: {crop}")
                 .AppendLine($"Diện tích đã nghiệm thu: {shape.AreaM2:N2} m²")
                 .AppendLine($"Kỳ thuê: {snapshot.Term.Start:dd/MM/yyyy} đến {snapshot.Term.End:dd/MM/yyyy}")
-                .AppendLine($"Tiền thuê: {Money(snapshot.Term.Price.AmountVnd)} · Gói CropFlex: {snapshot.CropFlex?.PackageCode ?? "Không mua"}")
-                .AppendLine($"Phí CropFlex: {Money(snapshot.CropFlex?.EnrollmentFeeVnd ?? 0)} · Hạn mức: {Money(snapshot.CropFlex?.SupportLimitVnd ?? 0)}")
-                .AppendLine($"Tổng thanh toán: {Money(quote.AmountVnd)}")
+                .AppendLine($"Tiền thuê: {Money(snapshot.Term.Price.AmountVnd)}");
+            if (snapshot.CropFlex is { PackageCode: not "NONE", EnrollmentFeeVnd: > 0 } cropFlex)
+                body.AppendLine($"CropFlex {cropFlex.PackageCode}: {Money(cropFlex.EnrollmentFeeVnd)} · Hạn mức {Money(cropFlex.SupportLimitVnd)}");
+            body.AppendLine($"Tổng thanh toán: {Money(quote.AmountVnd)}")
                 .AppendLine($"Nghiệm thu #{acceptance.Id}, báo cáo #{acceptance.ReportId} phiên bản {acceptance.ReportRevision}")
                 .AppendLine($"Xác nhận: tài khoản #{quote.AcceptedById}, {quote.AcceptedAt:O}, SHA-256 {quote.Sha256}")
                 .AppendLine(quote.Consent)

@@ -138,8 +138,8 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         Assert.Equal("",survey.GetProperty("zones")[0].GetProperty("installationLocation").GetString());Assert.Equal(JsonValueKind.Null,survey.GetProperty("zones")[0].GetProperty("cropAgeDays").ValueKind);
         var ownerId=(await Data(await owner.GetAsync("/api/auth/me"))).GetProperty("id").GetInt32();await Data(await admin.PutAsJsonAsync($"/api/consultations/{lead}/customer-farm",new{ownerId,farmId=farm.Id}));
         var sku = Guid.NewGuid().ToString("N").ToUpperInvariant();
-        await Data(await admin.PostAsJsonAsync("/api/admin/inventory/imports", new { entries = new[] {
-            new { sku, deviceCode = sku, title = "Rental UAV", measurements = new[] { "Ảnh vùng trồng" },
+        await Data(await admin.PostAsJsonAsync("/api/admin/inventory/imports", new { quantity = 1, entries = new[] {
+            new { sku, batchCode = "LOT", title = "Rental UAV", measurements = new[] { "Ảnh vùng trồng" },
                 technicalSpecifications = "Thông số UAV kiểm thử", image = new { contentType = "image/png",
                 dataBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=" } }
         } }));

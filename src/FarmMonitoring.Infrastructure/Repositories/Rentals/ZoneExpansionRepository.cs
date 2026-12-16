@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.Json;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Consultations;
-using FarmMonitoring.Application.Features.CropFlex;
 using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Application.Interfaces;
@@ -139,7 +138,8 @@ public sealed partial class ZoneExpansionRepository(AppDbContext db, TimeProvide
             .ToArrayAsync(ct);
         ZoneExpansionQuoteView? View(ZoneExpansionQuoteKind kind) => latest.SingleOrDefault(q => q.Kind == kind) is { } q
             ? new(q.Version, q.Sha256, q.ExpiresAt, q.AmountVnd, q.AcceptedAt, q.PublishedAt,
-                JsonSerializer.Deserialize<ZoneExpansionQuoteSnapshot>(q.SnapshotJson, Json)!, q.Terms) : null;
+                JsonSerializer.Deserialize<ZoneExpansionQuoteSnapshot>(q.SnapshotJson, Json)!, q.Terms,
+                q.Terms is not null && RentalTermsContent.RequiresReview(q.Terms)) : null;
         return new(id, x.ConsultationId, x.ElectronicRentalId, x.ProposalId, job?.JobId, job?.RequestId,
             farm.Id, farm.Name, farm.Description, x.Rental.RentalContract!.EndAt, BoundaryGeometry.Deserialize(farm.BoundaryGeoJson), zones, x.ZoneName,
             x.Consultation.CropType, x.Consultation.FarmArea, x.RequestedMonths, x.RequestedDays, x.Status.ToString(), x.Note,

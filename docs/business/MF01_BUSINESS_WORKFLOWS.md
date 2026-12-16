@@ -14,6 +14,19 @@ Baseline của bản đặc tả trước đợt rà soát này là Backend `da5
 
 **Vai trò và thuật ngữ.** Admin điều phối và duyệt hồ sơ. AE là kỹ sư nông nghiệp. KTV thực hiện công tác kỹ thuật. FarmOwner là chủ vườn có tài khoản. Farm là vườn, Zone là vùng trong vườn. SKU là mã loại thiết bị, serial nhận diện từng thiết bị. Giữ kho dành trước số lượng, còn xuất kho chỉ định serial. Snapshot là dữ liệu được chốt tại một thời điểm và giữ để đối chiếu.
 
+
+### Ngừng bán CropFlex
+
+1. AE mở báo cáo đang xử lý, chọn thiết bị theo SKU, số lượng, Zone và kỳ thuê. Hệ thống bỏ lựa chọn gói cũ khi lưu hoặc gửi nháp, gồm cả Zone chỉnh sửa dở.
+2. Admin duyệt báo cáo để giữ kho và thu cọc theo tỷ lệ hiện hành. Với báo cáo đã gửi trước đây có gói, Admin trả về để AE gửi lại. Nếu phương án đã duyệt chưa có giao dịch, Admin đối soát và yêu cầu điều chỉnh theo luồng thuê hiện có. Hệ thống giữ bản cũ và chặn tạo link mới theo phí gói.
+3. FarmOwner tiếp tục lắp đặt và nghiệm thu theo phạm vi thuê. Đối với mở Zone, Owner từ chối báo giá dự kiến cũ có gói để Admin lập lại. Nếu Zone đã lắp, Owner lập báo giá chính thức chỉ gồm tiền thuê rồi xác nhận đúng phiên bản mới. Báo giá có giao dịch đang xử lý phải đối soát trước khi lập lại.
+4. Giao dịch PayOS đã phát hành và hồ sơ đã thu tiền tiếp tục theo snapshot gốc. Hợp đồng, quyền mua trước đây và lịch sử hỗ trợ được giữ. Hợp đồng phát hành mới dùng phiên bản điều khoản hiện hành đã được Admin duyệt. Bản mặc định dùng số tiền và lịch thanh toán chốt theo từng hợp đồng.
+
+5. Admin vào **Điều khoản hợp đồng → Tạo phiên bản mới** để sao chép bản hiện hành vào bản nháp. Admin chỉnh nội dung, đánh số các điều liên tục từ Điều 1 và chọn **Lưu phiên bản mới**. Khi chưa có phiên bản nào, Admin nhập nội dung trực tiếp cùng thông tin doanh nghiệp. Giao diện không gọi API mẫu. Mã số thuế là trường bắt buộc. Ở môi trường mô phỏng, Admin có thể nhập 0000000000. Lỗi dữ liệu trả theo từng trường và bản nháp được giữ để chỉnh sửa. Nếu người khác đã lưu trước, tải lại để xem bản hiện hành trước khi lưu. PDF và xác nhận đã phát hành giữ phiên bản gốc.
+6. Báo giá chính thức mở Zone chưa có giao dịch cần lập lại nếu còn điều khoản cũ. Nếu báo giá dự kiến ghim điều khoản cũ, báo giá chính thức mới chờ Admin lưu bản sạch. Giao dịch đang chờ, đã thu hoặc cần đối soát dùng báo giá đã chốt.
+
+**TESTED trên PostgreSQL cô lập và PayOS mock.** Hai nhánh B13 kiểm tra mở Zone, lắp đặt, nghiệm thu và thanh toán chỉ tiền thuê. `CropFlexPolicyTests` kiểm tra endpoint đã rút. `OnlineConsultationReportTests` kiểm tra báo cáo có dữ liệu gói cũ vẫn gửi với phạm vi thuê. `PayOsRentalDepositTests` kiểm tra chặn tạo link mới có phí gói. `CropConversionMigrationTests` bao phủ chuyển đổi cây với và không có quyền đã mua. Giao dịch PayOS và thiết bị trên môi trường vận hành vẫn UNVERIFIED.
+
 ## Hành trình vận hành từ nhu cầu thuê đến thu hồi
 
 Các liên kết dưới đây theo thứ tự bàn giao giữa khách hàng, Admin, AE, KTV và hệ thống. Bước 06–07 là một quyết định duyệt và giữ kho nguyên tử, còn gọi PayOS ở bước 08 diễn ra sau commit. Bước 19 và 20 độc lập về nghiệp vụ. Báo cáo có thể được duyệt khi KTV đang về, còn tồn khả dụng chỉ cập nhật khi xác nhận về trụ sở. Các bước 24–27 là những nhánh có thể phát sinh trong kỳ thuê, mỗi nhánh có điều kiện riêng.
@@ -45,7 +58,7 @@ Danh sách dưới đây dẫn đến quy trình chi tiết nằm trong từng U
 - [Bước 23 · Vận hành trong kỳ thuê](#buoc-23)
 - [Bước 24 · Thuê thêm thiết bị](#buoc-24)
 - [Bước 25 · Bổ sung Zone](#buoc-25)
-- [Bước 26 · Chuyển cây và CropFlex](#buoc-26)
+- [Bước 26 · Chuyển đổi cây trồng](#buoc-26)
 - [Bước 27 · Gia hạn](#buoc-27)
 - [Bước 28 · Kết thúc hoặc hủy](#buoc-28)
 - [Bước 29 · Thu hồi, kiểm tra và nhập lại](#buoc-29)
@@ -57,7 +70,7 @@ Danh sách dưới đây dẫn đến quy trình chi tiết nằm trong từng U
 |---|---|---|
 | Danh mục, SKU, DriverCode, board profile, serial | Admin quản lý catalog/kho, AE chọn SKU ở bước 05, KTV chọn serial ở 14 và xác nhận chân/channel ở 16 | Giá nhập tách giá thuê. Driver thuộc SKU, chân thuộc board, channel là phép đo, serial là thiết bị vật lý. Thêm serial không tự tạo sản phẩm công khai. Excel ba sheet có tải mẫu, xem trước và xác nhận. |
 | Số khả dụng, hold và cấp serial | Kiểm nguyên tử ở bước 07, dùng lại hold khi duyệt lượng bước 13, di chuyển serial khi xuất bước 14 | Không trừ hai lần khi xuất hoặc kích hoạt. Trả chỉ theo mốc thực thu ở 19 hoặc thu hồi thực tế ở 29 |
-| Bảng giá, chính sách và báo giá | AE dùng tuyến OSRM một chiều và giá/chi phí phù hợp, Backend chụp giá và tỷ lệ khi chốt | Lịch dùng cả hai chiều. Tiền cọc tính trên thuê, phí CropFlex thanh toán đủ trong đợt đầu. Phiên bản báo giá cũ và PDF đã ký giữ nguyên |
+| Bảng giá, chính sách và báo giá | AE dùng tuyến OSRM một chiều và giá/chi phí phù hợp, Backend chụp giá và tỷ lệ khi chốt | Lịch dùng cả hai chiều. Tiền cọc phương án mới chỉ tính trên tiền thuê. Phiên bản báo giá cũ và PDF đã ký giữ nguyên |
 | Tài khoản và scope | Lead công khai hoặc của Owner, Admin liên kết chủ ở bước 09, AE/KTV theo nhiệm vụ được giao | Phân biệt quyền vào hồ sơ và quyền vận hành. Thao tác ngoài hồ sơ không được tiến hành dù đã biết ID hoặc URL |
 | Lịch và mốc thực tế | Admin/AE/KTV dùng thời gian chuẩn bị, đi/về và làm việc; từ bước 03 hoặc 12 tới khi về | Một chuyến onsite một ngày. Chuyến qua đêm vẫn giữ khóa. Báo cáo và kho là hai mốc riêng |
 | PayOS và lịch sử checkout | Tách phí khảo sát, cọc và số dư. Mỗi giao dịch lưu order, kết quả, mốc hết hạn và chứng từ | Đối soát trước cấp lại hoặc hủy. Không nhầm redirect với thanh toán. Webhook lặp không lặp giao dịch |
@@ -116,7 +129,7 @@ Xem [MF01-UC-029](#uc-029) để kiểm quyền đọc, cursor và retry fronten
 
 - [MF01-UC-021 · Đợt 2, kích hoạt và hủy trước kích hoạt](#uc-021) · FarmOwner/Admin/PayOS/Worker · IMPLEMENTED
 - [MF01-UC-022 · Quyền thuê và quyền lợi UAV/video](#uc-022) · FarmOwner/MF02 · PARTIALLY_IMPLEMENTED
-- [MF01-UC-023 · CropFlex và chuyển đổi cây](#uc-023) · FarmOwner/AE/Admin/KTV · IMPLEMENTED / TESTED (phần mềm)
+- [MF01-UC-023 · Chuyển đổi cây trồng](#uc-023) · FarmOwner/AE/Admin/KTV · IMPLEMENTED / TESTED (phần mềm)
 - [MF01-UC-024 · Thuê bổ sung trong Zone](#uc-024) · FarmOwner/Admin/KTV · PARTIALLY_IMPLEMENTED
 - [MF01-UC-025 · Mở rộng Zone](#uc-025) · FarmOwner/AE/Admin/KTV · PARTIALLY_IMPLEMENTED
 - [MF01-UC-026 · Gia hạn hợp đồng điện tử](#uc-026) · FarmOwner/Admin · IMPLEMENTED
@@ -260,7 +273,7 @@ Hồ sơ NEW chuyển đến Admin để giao AE. Tại mốc này chưa tạo F
 
 #### MF01-UC-001-A01 · Luồng thay thế
 
-Owner sửa số gợi ý trước khi gửi; thuê bổ sung, mở Zone và CropFlex đi luồng riêng.
+Owner sửa số gợi ý trước khi gửi. Thuê bổ sung, mở Zone và chuyển đổi cây đi luồng riêng.
 
 #### MF01-UC-001-E01 · Luồng ngoại lệ
 
@@ -453,7 +466,7 @@ Trước khi đi khảo sát, xác nhận lịch và thanh toán thuộc cùng p
 
 **Điểm vào và thao tác.** AE mở nhiệm vụ của mình và phản hồi trong 5 giờ tính từ lần giao. Online miễn phí. Tại vườn AE lập revision lịch và phí cho Admin duyệt.
 
-**Dữ liệu, trạng thái và bàn giao.** Lưu phản hồi và lịch sử. Phí khảo sát bằng 0 chốt khi duyệt. Phí dương cần chứng từ hợp lệ rồi Admin chốt lịch; lịch và hồ sơ là đích thao tác.
+**Dữ liệu, trạng thái và bàn giao.** Lưu phản hồi và lịch sử. Phí khảo sát bằng 0 chốt khi duyệt. Sau xác minh PayOS, hệ thống chốt lịch đủ điều kiện. Admin có thể chốt thủ công khi cần phục hồi. Lịch và hồ sơ là đích thao tác.
 
 **Lưu ý xử lý.** Quá SLA hoặc từ chối: Admin phân công lại. Đổi lịch sau thanh toán phải giữ lịch sử, giá và biên nhận khi đủ điều kiện. Giao dịch chưa rõ chặn đổi hình thức hoặc thu lại.
 
@@ -463,7 +476,8 @@ Trước khi đi khảo sát, xác nhận lịch và thanh toán thuộc cùng p
 
 1. Online miễn phí.
 2. Tại vườn AE gửi revision lịch/phí; Admin duyệt.
-3. Phí dương dùng PayOS, chỉ chốt lịch sau khi xác minh giao dịch hiện hành và Admin xác nhận.
+3. **B03.1 · IMPLEMENTED**. Sau khi ghi nhận phí PayOS qua webhook hoặc đối soát, hệ thống kiểm tra lại phiên bản, biên nhận, thời gian và lịch AE trong giao dịch riêng. Nếu hợp lệ, ghi `ScheduledAt`, để `ScheduledBy` trống, chuyển `WAITING_DEPARTURE` và thông báo AE. Khi Admin duyệt lịch hẹn lại, dùng biên nhận kế thừa hợp lệ để chốt luôn.
+4. Nếu chưa chốt được, giữ biên nhận. Admin xử lý lịch, chốt thủ công hoặc yêu cầu hẹn lại theo điều kiện hiện có. Quy định luôn cần Admin chốt sau PayOS được thay thế. **TESTED** ngày 14/12/2026 trên PostgreSQL tạm với PayOS giả lập trong PayOsPaymentTests và SiteVisitTests.
 
 #### MF01-UC-003-A01 · Luồng thay thế
 
@@ -594,7 +608,7 @@ Xung đột revision thì tải lại bản khảo sát trước khi lưu. Khi o
 **Phân loại** PARTIALLY_IMPLEMENTED\
 **Tác nhân chính và phối hợp** AE/Admin\
 **Mục đích, trigger và tiền điều kiện** Có dữ liệu khảo sát.\
-**Dữ liệu đầu vào** SKU, số lượng, kỳ thuê theo Zone, phí dịch vụ, CropFlex và tuyến.\
+**Dữ liệu đầu vào** SKU, số lượng, kỳ thuê theo Zone, phí công tác và tuyến.\
 **Kết quả và điều kiện kết thúc** Báo cáo trình duyệt → duyệt tạo phương án hoặc trả sửa.
 
 <a id="buoc-05"></a>
@@ -605,7 +619,7 @@ Xung đột revision thì tải lại bản khảo sát trước khi lưu. Khi o
 
 ##### Thông tin đầu vào
 
-SKU, số lượng, Zone, kỳ thuê và giá snapshot theo từng dòng; tuyến một chiều để tính phí đi và kỳ/gói CropFlex nếu chọn.
+SKU, số lượng, Zone, kỳ thuê và giá snapshot theo từng dòng; tuyến một chiều để tính phí đi và kỳ thuê.
 
 ##### Trình tự thao tác
 
@@ -633,7 +647,7 @@ Phân biệt giá dự kiến và số tiền snapshot được chốt cùng lư
 
 ##### Kết quả và bàn giao
 
-**Điểm vào và thao tác.** AE chọn SKU và lượng theo từng Zone, kỳ thuê, vị trí dự kiến, CropFlex nếu có. Dùng danh mục và năng lực DriverCode để xem khả năng bố trí.
+**Điểm vào và thao tác.** AE chọn SKU và lượng theo từng Zone, kỳ thuê, vị trí dự kiến. Dùng danh mục và năng lực DriverCode để xem khả năng bố trí.
 
 **Dữ liệu, trạng thái và bàn giao.** Tính thành tiền từ giá và kỳ thuê từng dòng, lưu báo cáo/giá theo phiên bản. Hồ sơ nháp chưa giữ kho. Gửi Admin xem ở bước 06.
 
@@ -701,7 +715,7 @@ Sửa theo revision; Farm dùng chung UAV và UAV Gateway theo thiết kế, gat
 
 #### MF01-BR-005 · Quy tắc và chuyển trạng thái
 
-Phí đi tính theo đường một chiều, không cộng đường về; lịch vẫn dùng cả hai chiều. Tổng tiền thuê = tổng thành tiền các dòng; phí ngoài và CropFlex được ghi riêng.
+Phí đi tính theo đường một chiều, không cộng đường về; lịch vẫn dùng cả hai chiều. Tổng tiền thuê = tổng thành tiền các dòng; phí công tác được ghi riêng.
 
 | Trước | Sự kiện và tác nhân | Sau và tác động |
 |---|---|---|
@@ -743,7 +757,7 @@ Admin duyệt đúng revision. Nếu tồn không đủ tại thời điểm duy
 
 **Luồng áp dụng từ Master Phase 1, thay mô tả hai form chỉ tự sinh của Phase 2 cũ**
 
-1. Admin chọn SKU hiện có hoặc tạo mới. SKU mới bắt buộc có tên, ảnh, mã và metadata hợp lệ. Có thể chọn danh mục hiện có, vai trò triển khai, driver, board hoặc firmware phù hợp. Với Pi chọn Bộ thu trên thiết bị bay. Việc nhập kho chưa đăng ký Pi và chưa phân bổ vào công việc.
+1. Admin chọn SKU hiện có hoặc tạo mới với tên, mã và metadata hợp lệ. Có thể bổ sung ảnh sau khi nhập. Với cảm biến chọn loại từ danh mục Backend. Với Pi chọn Bộ thu trên thiết bị bay. Việc nhập kho chưa đăng ký Pi và chưa phân bổ vào công việc.
 2. Chọn tự sinh (mặc định 1, từ 1–500, bắt buộc mã lô) hoặc dán mã thiết bị nội bộ, mỗi dòng một mã, tối đa 500. Mã có sẵn không bắt buộc lô. Giá mỗi thiết bị là VND nguyên không âm tối đa 18 chữ số hoặc trống. Nhà cung cấp tối đa 200, ghi chú 1000, lô 120. Ngày không được sau ngày hiện tại theo giờ Việt Nam. Bỏ trống để dùng ngày hiện tại.
 3. Xem tổng giá và tiền tố minh họa, xác nhận một lần. Backend kiểm quyền, dữ liệu và mã yêu cầu, khóa nhập và ghi nguyên phiếu, biến động, counter và cấp bổ sung theo quy tắc hiện có. Mỗi thiết bị mới bắt đầu ở Available.
 4. Đọc lại phiếu theo ID để xem mã đã cấp, tổng giá và lô. Hoàn tất hoặc mở lịch sử. Xem lô trong SKU hoặc mục Lô hàng. Lịch sử biến động tách khỏi danh sách phiếu.
@@ -761,9 +775,9 @@ Admin duyệt đúng revision. Nếu tồn không đủ tại thời điểm duy
 
 1. Admin mở kho → Nhập Excel → **Tải Excel mẫu**. Mẫu ba sheet thay mẫu một sheet. `Danh_Muc` khai báo mã, tên danh mục. `San_Pham` khai báo SKU, danh mục, tên, ảnh, mô tả, DriverCode, phép đo, thông số, loại thiết bị và BoardProfile. `Nhap_Kho_Serial` khai báo mã phiếu, ngày, SKU, serial, giá nhập, lô, nhà cung cấp và ghi chú.
 2. Admin điền một dòng cho mỗi danh mục hoặc SKU mới và mỗi serial. Có thể dùng mã danh mục đã có, hoặc nhập serial theo SKU đang hoạt động mà không cần lặp lại dòng SKU. Các serial cùng mã phiếu dùng cùng ngày, ngày nhập không ở tương lai theo giờ Việt Nam. Giá nhập là số nguyên VND. Với SKU mới, chèn ảnh PNG/JPEG dạng đặt trên ô, neo vào cột D cùng dòng SKU.
-3. Admin chọn loại thiết bị, sau đó chọn DriverCode cho `SENSOR` hoặc BoardProfile cho `SENSOR_GATEWAY`. Các vai trò khác để trống hai mã. Dropdown lấy từ catalog Backend khi tải mẫu. Công thức trên sheet hiển thị chức năng đo theo driver, còn hệ thống suy ra danh sách đo từ catalog khi xác thực. Nếu nhập tay danh sách đo, giá trị phải khớp driver. Mọi serial của SKU dùng chung driver, board và thông số.
+3. Admin chọn loại thiết bị, bắt buộc chọn DriverCode cho `SENSOR`. Các vai trò khác để trống DriverCode. Backend tự gán ESP8266 cho `SENSOR_GATEWAY`. Dropdown lấy từ catalog Backend khi tải mẫu. Công thức trên sheet hiển thị chức năng đo theo driver, còn hệ thống suy ra danh sách đo từ catalog khi xác thực. Nếu nhập tay danh sách đo, giá trị phải khớp driver. Mọi serial của SKU dùng chung driver, board và thông số.
 4. Với tệp `.xlsx` hợp lệ tối đa 1.500.000 byte và 500 dòng dữ liệu mỗi sheet, Admin bấm **Kiểm tra dữ liệu**. Màn hình hiện ba tab, đánh dấu dữ liệu đã tồn tại, hiện lỗi theo sheet/dòng/cột và đếm số serial hợp lệ cùng tổng giá nhập tương ứng. Preview chỉ đọc và nút xác nhận bị khóa khi có lỗi hoặc không có serial hợp lệ.
-   Với SKU SENSOR cần provisioning động, Admin mở **Tra cứu driver firmware cho Excel**, lấy ID định nghĩa đã phát hành và điền `FirmwareDriverId` vào cột K của `San_Pham`. Chọn trong mục tra cứu chỉ hiển thị ID, không tự sửa workbook hoặc gửi nhập kho. ID này độc lập với `DriverCode` lắp đặt, không tự ánh xạ hai catalog. Preview hiển thị binding; mọi serial kế thừa binding của SKU. Có thể để trống với SKU chưa cấu hình, nhưng nhập kho không cấp quyền vận hành thiết bị.
+   **IMPLEMENTED · 15/12/2026.** Admin chọn loại cảm biến trong Nhập thủ công hoặc Chỉnh sửa SKU từ `GET /api/installations/hardware-catalog`. Web hiển thị phép đo và lưu DriverCode qua API kho. Tệp Excel mới dùng danh sách cùng nguồn ở cột F và tự điền cột G. Khi không tải được danh mục, thử lại trước khi lưu cảm biến. Mã lạ bị từ chối. Cột K của tệp cũ chỉ phục vụ tương thích. Serial kế thừa cấu hình SKU. Đã kiểm thử API, Excel, form và lọc GPIO bằng PostgreSQL tạm và Vitest.
 5. Admin xác nhận đúng tệp đã xem. Backend đọc lại tệp, khóa dữ liệu liên quan, kiểm tra lại theo tồn kho hiện tại và tạo tất cả phiếu trong một giao dịch. Mỗi mã phiếu tạo một phiếu, mỗi serial mới vào `Available` và có biến động nhập kho. Màn hình trả mã phiếu, số lượng và cho phép mở chi tiết để đối chiếu lịch sử.
 6. Admin liên kết nội dung công khai với SKU, nhập mô tả, giá thuê nguyên dương và xác nhận đã đối chiếu thông số kỹ thuật. Công khai cần SKU hoạt động, ảnh kho và ít nhất một serial `Available`. UAV, UAV Gateway và Sensor Gateway được công khai với danh sách đo rỗng nếu đủ điều kiện khác. Cảm biến và các SKU còn lại cần chức năng đo. Giữ hàng, phê duyệt xuất serial, lắp đặt và cấp quyền theo các bước sau. Nhập thủ công legacy nhận một serial; nhánh API Quantity được mô tả riêng ở trên.
 
@@ -793,7 +807,7 @@ InventoryRepository.cs
 **Phân loại** IMPLEMENTED\
 **Tác nhân chính và phối hợp** Admin, khách hàng, hệ thống SmartFarm và PayOS\
 **Mục đích, trigger và tiền điều kiện** Admin duyệt phương án hợp lệ.\
-**Dữ liệu đầu vào** SKU, lượng, tỷ lệ cọc snapshot, phí CropFlex, số tiền PayOS.\
+**Dữ liệu đầu vào** SKU, số lượng, tỷ lệ cọc đã chốt và số tiền PayOS.\
 **Kết quả và điều kiện kết thúc** WAITING_DEPOSIT → DEPOSIT_CONFIRMED; hold CONFIRMED, giao dịch SUCCEEDED.
 
 <a id="buoc-07"></a>
@@ -811,7 +825,7 @@ SKU và lượng theo snapshot là bắt buộc; tỷ lệ lấy từ chính sá
 1. Backend xác định SKU và tổng lượng theo proposal.
 2. Backend kiểm tồn khả dụng khi các lượt cạnh tranh cùng SKU.
 3. Backend ghi hold theo lượng, chưa chọn serial.
-4. Backend lưu snapshot tiền thuê, cọc, CropFlex và số dư.
+4. Backend lưu snapshot tiền thuê, cọc và số dư.
 5. Sau commit mới kích hoạt bước tạo link.
 
 ##### Luồng thay thế 07.1 · Tái sử dụng hold
@@ -830,7 +844,7 @@ Backend chỉ xác nhận các lượt đủ khả dụng sau kiểm tra nguyên
 
 **Điểm vào và thao tác.** Backend kiểm khả dụng theo SKU trong transaction duyệt. Kiểm tổng lượng đã giữ và nhu cầu của phương án.
 
-**Dữ liệu, trạng thái và bàn giao.** Giữ số lượng, chưa chỉ định serial. Chụp tổng thuê, tỷ lệ cọc và phí CropFlex. Commit thành công mới gọi PayOS ở bước 08.
+**Dữ liệu, trạng thái và bàn giao.** Giữ số lượng, chưa chỉ định serial. Chụp tổng thuê và tỷ lệ cọc. Commit thành công mới gọi PayOS ở bước 08.
 
 **Lưu ý xử lý.** Thiếu kho hoặc duyệt cạnh tranh không đủ lượng: chặn giao dịch, chưa tạo link cho phương án thất bại.
 
@@ -935,13 +949,13 @@ Xem từng ngoại lệ ở [bước giữ kho](#buoc-07) và [bước thanh to�
 
 #### MF01-BR-007 · Quy tắc và chuyển trạng thái
 
-Cọc = tiền thuê × tỷ lệ snapshot, làm tròn VNĐ midpoint away from zero; đợt đầu cộng 100% phí CropFlex. Mặc định 30%, cấu hình 0,01–100%; nhắc trước 12 giờ theo hạn thực tế, mặc định 48 giờ.
+Cọc = tiền thuê × tỷ lệ snapshot, làm tròn VNĐ midpoint away from zero; đợt đầu của phương án mới chỉ thu tiền cọc. Mặc định 30%, cấu hình 0,01–100%; nhắc trước 12 giờ theo hạn thực tế, mặc định 48 giờ.
 
 | Trước | Sự kiện và tác nhân | Sau và tác động |
 |---|---|---|
 | Admin duyệt phương án hợp lệ | Admin/PayOS/Worker/Khách thực hiện luồng và thỏa kiểm tra | WAITING_DEPOSIT → DEPOSIT_CONFIRMED; hold CONFIRMED, giao dịch SUCCEEDED |
 
-**Ví dụ** Thuê 10 triệu, cọc 30%, CropFlex 500 nghìn: đợt đầu 3,5 triệu, còn 7 triệu.
+**Ví dụ** Thuê 10 triệu với tỷ lệ cọc 30%, đợt đầu 3 triệu và còn 7 triệu. Giao dịch lịch sử đã phát hành có phí CropFlex tiếp tục được đối soát theo số tiền gốc.
 
 **Tham chiếu** `ConsultationRepository.RentalDepositExpiry.cs`, Frontend `payments/rental-deposits/:consultationId/:proposalId`, [API](../api/API.md), [database](../architecture/DATABASE.md), [quy tắc](BUSINESS_RULES.md), [ma trận kiểm thử](#ma-tran-truy-vet).
 
@@ -1011,16 +1025,16 @@ Giữ revision, giao dịch và ranh giới cũ; điều chỉnh thương mại 
 
 #### Bước 09 · Cấp hoặc liên kết tài khoản
 
-**Bối cảnh, đối tượng và điều kiện bắt đầu.** Tiền cọc đã xác minh và Admin kiểm tra hồ sơ khách.
+**Bối cảnh, đối tượng và điều kiện bắt đầu.** Tiền cọc đã được xác minh. Hệ thống kiểm tra hồ sơ khách.
 
 ##### Thông tin đầu vào
 
-Email và thông tin nhận diện lấy từ hồ sơ; quyết định liên kết/cấp tài khoản thuộc Admin.
+Hệ thống dùng ID chủ hồ sơ hoặc email đã chuẩn hóa để xác định tài khoản.
 
 ##### Trình tự thao tác
 
-1. Admin mở hồ sơ chờ xác nhận. Backend kiểm phương án hiện hành, đúng revision báo cáo đã duyệt và đúng một giao dịch cọc đã xác minh. Giao dịch phải khớp số tiền, có giữ kho `Confirmed` và không còn lượt cần đối soát. Xem [UC-007](#uc-007) về tiền cọc và giữ kho.
-2. Admin đối chiếu tên, email, nông trại và các Zone dự kiến. Màn hình hiển thị khả năng liên kết tài khoản `NEW`, `EXISTING` hoặc `BLOCKED`. Khi xác nhận, Backend kiểm lại khách và điều kiện ở trong giao dịch có khóa hồ sơ.
+1. **B03.1 · IMPLEMENTED**. Sau khi lưu cọc và giữ kho, Backend tự tiếp tục trong giao dịch riêng. Backend kiểm phương án hiện hành, đúng revision báo cáo đã duyệt và đúng một giao dịch cọc đã xác minh. Giao dịch phải khớp số tiền, có giữ kho `Confirmed` và không còn lượt cần đối soát. Xem [UC-007](#uc-007) về tiền cọc và giữ kho. **TESTED** ngày 14/12/2026 với PayOsRentalDepositTests và PaidInstallationWorkflowTests trên PostgreSQL tạm, PayOS giả lập và TestMailbox.
+2. Khi cần phục hồi, Admin đối chiếu tên, email, nông trại và các Zone dự kiến. Màn hình hiển thị khả năng liên kết tài khoản `NEW`, `EXISTING` hoặc `BLOCKED`. Khi xác nhận, Backend kiểm lại khách và điều kiện ở trong giao dịch có khóa hồ sơ.
 3. Backend dùng FarmOwner đang hoạt động có đúng vai trò FarmOwner, hoặc tạo FarmOwner mới theo họ tên/email. Thông tin khởi tạo chỉ tồn tại dưới dạng hash của giá trị ngẫu nhiên. Email không chứa mật khẩu tạm. Backend lưu Farm, liên kết FarmOwner, các Zone theo khảo sát và yêu cầu lắp đặt `APPROVED`. Phương án sang `SUBMITTED`, yêu cầu gắn vào hợp đồng điện tử và hồ sơ hiển thị `CONFIRMED`.
 4. Tài khoản mới có một thông báo email thiết lập `PENDING` được lưu cùng giao dịch. Sau commit, worker gửi email HTML và văn bản thuần có họ tên, email đăng nhập, vai trò tiếng Việt, năm tại thời điểm tạo thư và link một lần có hạn 24 giờ từ lúc cấp. Tài khoản mới và hiện có đều nhận thông báo nghiệp vụ **Bổ sung thông tin bên thuê** khi hồ sơ được xác nhận.
 5. Chủ mới mở link, nhập và xác nhận mật khẩu 6–1024 ký tự, đăng nhập lại rồi tiếp tục bước 10. Tài khoản hiện có đăng nhập bằng mật khẩu của mình. Hồ sơ trước kích hoạt cho phép hoàn thành thông tin và ký hợp đồng, còn quyền vận hành IoT/UAV theo [UC-022](#uc-022).
@@ -1043,7 +1057,7 @@ Chỉ chuyển sang thông tin bên thuê khi đã xác nhận đúng Owner và 
 
 ##### Kết quả và bàn giao
 
-**Điểm vào và thao tác.** Admin xác nhận hồ sơ đã trả và xác minh khách. Chọn dùng tài khoản hiện có hoặc cấp mới.
+**Điểm vào và thao tác.** Hệ thống xác minh khách và liên kết hoặc cấp tài khoản. Admin giữ quyền xác nhận nếu hồ sơ chưa hoàn tất.
 
 **Dữ liệu, trạng thái và bàn giao.** Lưu liên kết chủ hồ sơ, thông báo thiết lập hoặc tiếp tục hồ sơ. Chủ tài khoản vào bước 10; quyền IoT/UAV chính thức chưa phát sinh.
 
@@ -1053,7 +1067,7 @@ Chỉ chuyển sang thông tin bên thuê khi đã xác nhận đúng Owner và 
 
 #### Tóm tắt bàn giao trong Use Case
 
-1. Admin xác nhận hồ sơ đã trả, Backend liên kết tài khoản hiện có hoặc cấp tài khoản mới theo quy trình thiết lập mật khẩu và gửi thông báo.
+1. Sau webhook hoặc đối soát hợp lệ, Backend liên kết tài khoản hiện có hoặc cấp tài khoản mới theo quy trình thiết lập mật khẩu và gửi thông báo.
 2. FarmOwner thấy hồ sơ thuê chờ hoàn thiện.
 
 #### MF01-UC-009-A01 · Luồng thay thế
@@ -1274,7 +1288,10 @@ Bản bị thu hồi quay về Admin phát hành; bản đã ký chuyển sang k
 
 #### Tóm tắt bàn giao trong Use Case
 
-1. Admin phát hành PDF gồm bên thuê, Farm/Zone, bảng thiết bị, giá, lịch trả, CropFlex và điều khoản.
+1. Admin phát hành PDF sau khi duyệt thông tin bên thuê, xác minh cọc và lưu cấu hình điều khoản hợp lệ. PDF có số hợp đồng, phiên bản điều khoản, hai bên, phạm vi và kỳ thuê, các điều khoản đã lưu theo thứ tự, phụ lục thiết bị và tiến độ thanh toán, thông tin xác nhận điện tử. Bảng giá và tỷ lệ cọc lấy từ phương án đã chốt. Khoản phí CropFlex chỉ xuất hiện khi hồ sơ lịch sử thực tế đã phát sinh khoản phí này.
+   - Bản mới có nhãn mô phỏng ở môi trường Development, Demo hoặc Testing khi RentalDocuments__Demonstration được bật. Cấu hình này mặc định bật trong các môi trường đó và bị vô hiệu ngoài các môi trường trên. Mã số thuế được chốt theo bản điều khoản và in trong thông tin Bên A. Xác nhận và phụ lục mới kế thừa nhãn từ hợp đồng đã phát hành.
+   - Khi hủy vì quá hạn đợt hai, chỉ áp dụng giữ cọc sau đối soát, nếu bản đã ký đúng SHA-256, phiên bản gắn với tài liệu đã ghi nhận chính sách và cả hai văn bản có điều kiện rõ ràng. Chấp nhận cách diễn đạt bên thuê không hoàn tất đợt 2 hoặc Bên B không hoàn thành đúng hạn, kèm điều kiện hợp đồng bị hủy theo thỏa thuận và kết quả không hoàn cọc hoặc Bên A được giữ cọc. Câu khác, ngoại lệ hoặc xung đột chuyển rà soát tài chính. Không hoàn tự động. PDF giữ nguyên nội dung Admin lưu.
+   - PostgreSQL cô lập kiểm tra PDF với 19 và 20 điều, số tiền theo tỷ lệ cọc 30% và 40%, tranh chấp phiên bản, xác nhận bằng SHA-256 và đọc lại PDF trước V3.0.
 2. Chủ hồ sơ xem/tải rồi ký bằng tài khoản, checkbox, phiên bản và SHA-256.
 3. Backend bảo toàn tệp đã ký.
 
@@ -1332,6 +1349,7 @@ IMPLEMENTED · Bảng dưới đối chiếu trạng thái với lệnh Backend.
 | Tiếp nhận | KTV được giao, RespondAsync | Đúng revision và trong hạn → ACCEPTED hoặc DECLINED kèm lý do. Worker hết hạn → ACCEPTANCE_EXPIRED. Admin kiểm tra phân công lại. |
 | Chuẩn bị thiết bị | KTV và Admin, InstallationStockRepository | ACCEPTED → cấp phần chính theo lượt giữ đủ điều kiện hoặc chờ duyệt số lượng. Phiếu trả lại được sửa. Gửi serial → STOCK_REVIEW. Duyệt xuất mới ghi Issued và READY_TO_TRAVEL. Trả phiếu → ACCEPTED. |
 | Công tác | KTV, InstallationFieldRepository.TransitionAsync | READY_TO_TRAVEL và đủ điều kiện xuất, lịch và chuyến trước → TRAVELING. Minh chứng đến nơi → AT_FARM. Đến giờ hẹn áp dụng cho chuyến bổ sung → IN_PROGRESS. |
+| Công tác | KTV được giao hoặc Admin có quyền xem nhiệm vụ | 1. Chọn mốc trong checklist để xem lịch và giờ thực tế. 2. Mở xác nhận đến nông trại sau khi đã đến để tải ảnh theo mã nhiệm vụ và chuyến, kể cả trước khi lập báo cáo. 3. Chọn ảnh để phóng to, đóng để quay lại. Chưa có ảnh thì báo trống. Lỗi tải có thể mở lại, sai quyền hoặc sai chuyến không trả ảnh. Chỉ đọc. IMPLEMENTED, đối chiếu ArrivalImagesAsync và TripChecklist. TESTED trên Edge 1440/390 với API giả lập (phóng to, đóng, rỗng, lỗi), Docker trả 401 khi chưa đăng nhập. Ảnh nghiệp vụ UNVERIFIED. |
 | Lắp đặt và kiểm thử | KTV, FieldWorkView, Connections, DeviceSetup, Testing | Kiểm ranh giới, vị trí và serial theo phạm vi. Xem đăng ký, GPIO, phiên bản cấu hình và ACK ở từng cụm. Kết quả đo và kiểm thử theo lần hiện hành. Chặn báo cáo khi lần thử đang chạy. Hoàn thành cần đủ xác minh, thiết bị và bằng chứng theo ReportBlockAsync. |
 | Lắp đặt và kiểm thử | KTV, Reports | Lưu nháp, xử lý lỗi, thay thế và kiểm lại. Gửi báo cáo đủ hoặc chưa đủ theo điều kiện → REPORT_SUBMITTED. |
 | Bàn giao và hoàn tất | Admin, Reports | Trả báo cáo → REWORK. Duyệt chưa hoàn thành → WAITING_SUPPLEMENT. Duyệt hoàn thành → AWAITING_CUSTOMER_ACCEPTANCE. |
@@ -1396,7 +1414,7 @@ Chuyển yêu cầu cấp hàng sau khi giao được KTV và lịch hợp lệ.
 #### Tóm tắt bàn giao trong Use Case
 
 1. Admin chọn KTV, Backend đối chiếu quyền, chuyến hiện tại và lịch; ghi nhiệm vụ, thời gian và thông báo người được giao.
-2. KTV tiếp nhận đúng nhiệm vụ.
+2. KTV tiếp nhận đúng nhiệm vụ. Khi mở chi tiết công việc có hồ sơ khảo sát, KTV phụ trách và Admin xem được email liên hệ từ hồ sơ tư vấn. Nếu thiếu email, giao diện hiển thị “Chưa cung cấp”. Việc xem thông tin không thay đổi dữ liệu, thời hạn hoặc quyền phản hồi. **TESTED** 14/12/2026 bằng PaidInstallationWorkflowTests trên PostgreSQL tạm (Admin, KTV phụ trách và KTV ngoài phạm vi) và paid-installation.test.jsx với dữ liệu giả.
 
 #### MF01-UC-012-A01 · Luồng thay thế
 
@@ -1485,6 +1503,22 @@ Admin không duyệt một phần, KTV chỉnh theo kết quả xử lý thiếu
 <a id="buoc-14"></a>
 
 #### Bước 14 · Duyệt số lượng, chọn serial, bàn giao
+
+**B03 · Cấp phát tự động.** Nhánh này thay quy tắc giờ nhận và chọn serial bên dưới khi `automaticAllocation=true`.
+
+1. Admin duyệt yêu cầu. Hệ thống khóa serial, KTV xem danh sách và giờ nhận dự kiến.
+2. KTV được phân công có thể đối chiếu và xác nhận đủ thiết bị trước hoặc sau giờ dự kiến, kể cả sau giờ về dự kiến. Nếu thiếu hoặc hỏng, KTV báo kho để Admin đối soát trước khi nhận.
+3. Backend kiểm tra phân công, lịch chuyến đã giao, chuyến chưa về, phiên bản phiếu, giữ kho và serial. Khi hợp lệ, hệ thống ghi giờ máy chủ, người nhận, xuất kho một lần và chuyển sang `READY_TO_TRAVEL`. Gửi lại cùng xác nhận giữ nguyên giờ nhận đầu tiên.
+
+**B03 · Báo thiếu hoặc hỏng tại kho (TESTED).**
+
+1. Khi phiếu ở trạng thái Allocated, KTV được phân công mở trang Báo thiếu hoặc hỏng tại kho từ công việc. KTV đánh dấu một hoặc nhiều mã chính hoặc dự phòng, chọn Thiếu hoặc Hỏng và nhập mô tả cho từng mã.
+2. Gửi một lần cho cả phiếu. Nếu mã trùng, không thuộc phiếu, lý do không hợp lệ hoặc phiên bản đã đổi, hệ thống từ chối cả lần gửi. Trang giữ nội dung khi gửi lỗi. Khi thành công, hệ thống ghi lịch sử từng mã, chặn nhận, báo Admin một lần và đưa KTV về công việc.
+3. Admin mở thông báo đối soát và kiểm tra các mã. Khi đủ thiết bị, hệ thống cách ly từng mã cũ và thay bằng các mã khác cùng SKU, giữ phạm vi chính và dự phòng. KTV được thông báo để đối chiếu lại. Nếu thiếu mã thay, phiếu vẫn ở PickupBlocked và không thay một phần.
+
+Kiểm tra trang trên Edge 1440 và 390 px bằng API mô phỏng. Kiểm tra hai mã cùng SKU, thiếu hàng và chặn gửi trùng bằng API trên PostgreSQL tạm.
+
+Kiểm tra bằng `B03_allocate_once_and_issue_only_at_pickup` và `allocation.test.jsx`. Các bước chọn serial thủ công dưới đây chỉ áp dụng cho luồng cũ.
 
 **Bối cảnh, đối tượng và điều kiện bắt đầu.** Với thuê lần đầu, nhiệm vụ đã được KTV tiếp nhận, đã có quyết định cấp lượng hợp lệ từ hệ thống hoặc Admin cho lượt giữ kho hiện tại và KTV không có chuyến lắp đặt chưa về. KTV được chọn serial và nhận thiết bị trước mốc chuẩn bị theo lịch. Luồng cấp bổ sung vẫn kiểm mốc nhận theo chuyến tương ứng.
 
@@ -1694,27 +1728,42 @@ Khi bắt đầu lắp đặt hoặc sửa chữa theo luồng cũ, Backend ki�
 **Dữ liệu đầu vào** Serial, SKU, phạm vi, tọa độ gốc, điểm xác nhận và lý do.\
 **Kết quả và điều kiện kết thúc** Điểm dự kiến → điểm xác nhận → cần xác nhận lại nếu thay thế.
 
+#### MF01-UC-015 · Đối chiếu ranh giới theo phạm vi (v2)
+
+1. KTV được giao mở công việc đang lắp đặt hoặc chỉnh sửa. Dùng ranh giới AE theo đúng Farm và mã Zone trong hồ sơ. Với nhiệm vụ mở rộng, Farm chính thức chỉ để tham chiếu.
+2. KTV xác nhận các điểm theo thứ tự thực tế. Backend kiểm tra phương thức đo, danh sách điểm, polygon và quan hệ Farm/Zone khi lưu nháp báo cáo. Điểm MANUAL giữ nguyên nguồn. Hình chiếu chỉ dùng để đối chiếu.
+3. Khi hình học đã xác nhận có đủ hai polygon, Backend tính khoảng cách từng đỉnh đến cạnh, hai chiều dọc đường biên và độ phủ diện tích. Mỗi phạm vi có kết quả, thời điểm, phiên bản và mã hình học riêng. Sửa hình học làm mất hiệu lực kết quả cũ. Mở lại phạm vi chưa hoàn tất không dùng bộ chỉ số hoàn tất.
+4. KTV đọc lại bản nháp và tiếp tục bố trí thiết bị. Khi gửi, kết quả đi cùng ảnh chụp báo cáo. Admin duyệt theo điều kiện hiện hành trước khi đồng bộ hình học thực tế đủ điều kiện. Không ghi đè báo cáo AE hoặc sửa lịch sử đã duyệt.
+
+**Ngoại lệ.** Sai quyền hoặc phiên bản thì từ chối, KTV có quyền tải lại bản hiện hành. Hình học sai, Zone ngoài Farm hoặc chồng lấn thì sửa điểm rồi lưu lại. Thiếu polygon trả INSUFFICIENT_DATA với metrics null khi có đối tượng ranh giới cần đối chiếu. Hồ sơ cũ có thể thiếu comparison. Sai lệch ảnh hưởng phạm vi thuê vẫn cần xử lý theo quy trình hiện hành.
+
+**Quy tắc v2 · IMPLEMENTED.** Thay thế yêu cầu trùng hình học tuyệt đối khi có kết quả v2. Sau PUT reports/draft, GET field-work trả comparison.tolerance cho từng Farm và Zone, áp dụng cả GPS và nhập tay. WITHIN khi Hausdorff hai chiều ≤ 3 m và chênh lệch diện tích tuyệt đối ≤ 5% diện tích AE. LARGE khi trên 5 m. Các sai lệch còn lại là REVIEW. WITHIN cho VERIFIED trừ khi KTV đánh dấu thay đổi phạm vi thuê. REVIEW và LARGE cho DIFFERENT, cho phép lưu nháp nhưng phải đo lại đạt ngưỡng hoặc lưu giải trình riêng trước khi gửi báo cáo. Thay đổi phạm vi thuê luôn theo quy trình cũ. Thiếu dữ liệu hoặc bản cũ trả tolerance null, giữ cách xác minh cũ. Không sửa hình học hay lịch sử đã duyệt.
+
+**Bằng chứng.** V2 TESTED với BoundaryComparisonTests, B09_scopes_field, B133_saves_verification và installation-boundaries.test.jsx. BoundaryComparisonTests, InstallationGeometryTests, SurveyVerificationTests và PaidInstallationWorkflowTests (B09, B11, B133) kiểm tra bằng dữ liệu kiểm thử, PostgreSQL tạm và TestMailbox. GPS ngoài thực địa UNVERIFIED. Giai đoạn 3 PENDING cho FE, gồm lưu khi bấm Hoàn tất, đọc lại kết quả, hiển thị cạnh và kiểm chứng phép chiếu giữa hai phía. FE hiển thị mức sai lệch sau khi lưu.
+
 <a id="buoc-16"></a>
 
 #### Bước 16 · Xác nhận vị trí và kết nối
 
-**Bổ sung Frontend 08/12/2026 — UNVERIFIED (chỉ rà source).** KTV còn quyền trên job/serial nhập vị trí, điểm AE, GPS gốc, lý do điều chỉnh, ghi chú và cấu hình. Khi dùng Back rồi Forward trong cùng tab, bản nháp theo tài khoản + job + serial khôi phục ngoài component route cùng revision ban đầu. Chỉ lưu API thành công mới xóa nháp; nút Hủy chủ động bỏ nháp, đăng xuất/đổi tài khoản xóa toàn bộ nháp. Tải lại toàn bộ trang làm mất nháp bộ nhớ. Nháp không ghi dữ liệu nghiệp vụ hay lịch sử trước khi lưu. Nếu API báo 409, giữ nháp và lỗi để đối chiếu; KTV có thể Hủy rồi mở lại để lấy trạng thái/revision mới. Quyền, ranh giới, serial và revision vẫn được kiểm. Ba ca 390/768/1440 giữ kiểm tra Back/Forward và thêm bỏ nháp, chưa thực thi sau sửa.
+**IMPLEMENTED · TESTED** Thay thế bước ghép điểm thiết bị AE. AE chọn SKU và số lượng theo Zone. Thực địa chỉ đo ranh giới và xác minh khảo sát. Trong bước Lắp đặt, KTV tự ghi vị trí theo serial. Kiểm thử B913ProposalPlacementTests, InstallationCompletionScopeTests và OnlineConsultationReportTests. GPS thực địa UNVERIFIED.
+
+**Bổ sung Frontend 08/12/2026 — UNVERIFIED (chỉ rà source).** KTV còn quyền trên job/serial nhập vị trí, GPS gốc, lý do điều chỉnh, ghi chú và cấu hình. Khi dùng Back rồi Forward trong cùng tab, bản nháp theo tài khoản + job + serial khôi phục ngoài component route cùng revision ban đầu. Chỉ lưu API thành công mới xóa nháp; nút Hủy chủ động bỏ nháp, đăng xuất/đổi tài khoản xóa toàn bộ nháp. Tải lại toàn bộ trang làm mất nháp bộ nhớ. Nháp không ghi dữ liệu nghiệp vụ hay lịch sử trước khi lưu. Nếu API báo 409, giữ nháp và lỗi để đối chiếu; KTV có thể Hủy rồi mở lại để lấy trạng thái/revision mới. Quyền, ranh giới, serial và revision vẫn được kiểm. Ba ca 390/768/1440 giữ kiểm tra Back/Forward và thêm bỏ nháp, chưa thực thi sau sửa.
 
 **Bối cảnh, đối tượng và điều kiện bắt đầu.** Thiết bị đã đặt vào phạm vi cần xác minh.
 
 ##### Thông tin đầu vào
 
-Serial, tọa độ GPS, điểm AE, điểm thực tế, lý do khác, DriverCode và pin/channel theo board.
+Serial, tọa độ GPS, điểm thực tế, lý do khác, DriverCode và pin/channel theo board.
 
 ##### Trình tự thao tác
 
 1. KTV mở bản đồ và so serial.
-2. KTV xác nhận hoặc ghi chênh vị trí.
+2. KTV chọn vị trí trong phạm vi. Khi chỉnh GPS, chỉ yêu cầu lý do với thiết bị ngoài nhóm cảm biến và Sensor Gateway của Zone.
 3. KTV chọn liên kết UAV/UG/SG.
 4. KTV xem chức năng đo theo SKU và chọn pin tương thích.
 5. Backend lưu phiên bản và tiếp nhận ACK.
 
-##### Luồng thay thế 16.1 · Giữ điểm AE
+##### Luồng thay thế 16.1 · Ghi nhận vị trí tại chỗ
 
 KTV xác nhận tại chỗ, vẫn lưu mốc xác minh riêng.
 
@@ -1734,17 +1783,32 @@ KTV đối chiếu DriverCode từ SKU và pin thực tế. DHT11 cần chân di
 
 Chặn thay thiết bị/cấu hình trong các pha bảo vệ. Hoàn thành hoặc xử lý attempt hiện hành trước khi sửa và xác nhận lại.
 
-##### Điểm xử lý bổ sung · Đối chiếu serial, GPS và điểm AE
+##### Điểm xử lý bổ sung · Đối chiếu serial, GPS và vị trí thực tế
 
 Nếu tọa độ nằm ngoài phạm vi, sửa vị trí hoặc xử lý sai lệch ranh giới trước khi gửi báo cáo. [Chi tiết MF01-UC-015](#uc-015).
 
-KTV mở trang xác nhận vị trí riêng theo số sê-ri từ danh sách thiết bị hoặc không gian thực địa. Bản đồ và kiểm tra tọa độ sử dụng ranh giới đúng Farm hoặc Zone mà KTV đã hoàn tất và lưu. Nếu Zone chưa có ranh giới đã xác nhận, trang đưa KTV về phần đo ranh giới. KTV chọn điểm trên bản đồ, lấy GPS hoặc nhập tọa độ, rồi lưu qua API thiết bị hiện có. Sau khi lưu thành công, giao diện trở về danh sách thiết bị của nhiệm vụ.
+**Xác nhận thiết bị theo Zone (IMPLEMENTED).** Trong lúc lắp đặt MF01 có đo ranh giới, KTV được phân công mở **Tổng quan vị trí lắp đặt** tại `?work=devices`. Tổng quan giữ bản đồ đối chiếu AE và KTV, bộ lọc phạm vi và dữ liệu thiết bị đã lắp. Nút **Xác nhận vị trí lắp đặt thiết bị** mở trang riêng `/app/installation-jobs/:jobId/devices/placement` thay cho biểu mẫu trên tổng quan. Nếu đã lọc Zone, trang mở đúng Zone đó. **Về tổng quan vị trí lắp đặt** giữ Zone đang chọn. Điều hướng không ghi dữ liệu. Trang theo serial vẫn phục vụ trường hợp đặc biệt như chọn gateway dự phòng.
+
+1. Chọn Zone. Bản đồ chỉ dùng ranh giới thực tế đã xác nhận của Farm và Zone, giữ Farm chính thức chỉ đọc khi mở rộng. Nếu thiếu ranh giới Zone, KTV chọn **Đo và xác minh ranh giới** rồi quay lại. Hệ thống chưa ghi vị trí.
+2. KTV chọn Sensor Gateway theo tên và serial rồi xác nhận vị trí. Hai danh sách riêng chỉ gồm thiết bị chính của Zone đang chọn và dự phòng khả dụng cùng loại cho Zone đó hoặc dùng chung. Gateway dự phòng thay dòng chính chưa lắp. Với cảm biến dự phòng, chọn cảm biến cần thay rồi bấm **Báo lỗi và thay cảm biến** để mở biểu mẫu có sẵn. Chỉ chọn dự phòng chưa ghi thay đổi. Sau khi thay thành công, chọn lại serial đã được cấp vào Zone.
+3. Chọn cảm biến chưa nối hoặc đã nối với Gateway đang chọn. KTV nhập riêng vị trí từng thiết bị bằng GPS hoặc thủ công trong Zone, ghi chú tùy chọn tối đa 2.000 ký tự. Nếu GPS lỗi, đo lại hoặc nhập tay. Ngoài Zone thì không lưu được. Chọn chân trống tương thích trên Gateway này (độ ẩm đất dùng A0, DHT11 dùng chân digital trong catalog). Nếu thiếu cấu hình hoặc hết chân, hệ thống hiển thị lý do và khóa lưu kết nối. KTV kiểm tra cấu hình hoặc chọn Gateway khác. Lưu xong vẫn giữ Gateway để chọn tiếp cảm biến. Chuyển Zone xóa lựa chọn tạm.
+4. FE dùng PUT `/devices/{serialId}` trong `field-work` khi cần lưu vị trí, đọc lại phiên bản rồi dùng PUT `/reports/draft` để lưu chân nối theo serial và giữ các kết nối khác. Nếu bước sau lỗi, thông báo **Đã lưu vị trí. Chưa lưu chân nối.** kèm lỗi API. KTV kiểm tra và lưu lại kết nối với vị trí đã có.
+
+TESTED bằng Vitest (`installation-jobs.test.jsx`) và Edge 1440, 768, 390 px với API mô phỏng, gồm mở trang và quay lại đúng Zone, tọa độ sai, chuyển Zone thiếu ranh giới, chân trùng và thử lại khi lưu nháp lỗi. UNVERIFIED với thiết bị và API thật.
 
 Khi xác nhận vị trí Sensor Gateway của Zone, KTV chọn thiết bị vật lý theo tên, SKU và số sê-ri đã xuất kho. Với dòng lắp chính chưa lắp, KTV có thể chọn một thiết bị dự phòng khả dụng cùng SKU. Backend lưu serial được chọn cho vị trí lắp và đưa serial còn lại về nhóm dự phòng trong cùng giao dịch. Thiết bị dư còn tốt được khai báo trả kho khi xác nhận về trụ sở. Hệ thống dùng mã IoT nếu có đúng một liên kết phù hợp. Khi thiếu liên kết, vị trí vật lý vẫn lưu được, còn chức năng kết nối và kiểm thử cần thiết bị IoT được đăng ký.
 
 Trong phần Kết nối thiết bị, KTV chọn **Cấu hình chân nối thực tế** sau khi lưu vị trí Gateway và cảm biến cùng Zone. Hệ thống kiểm tra chân tương thích với driver và board, ngăn trùng chân và lưu theo serial vật lý vào nháp. Khi KTV gửi báo cáo, chân nối được lưu cùng phiên bản báo cáo để Admin xem. Liên kết IoT và cấu hình firmware dùng cho kiểm thử tự động theo quy tắc hiện hành.
 
-Trong tổng quan vị trí lắp đặt, KTV lọc theo Farm hoặc Zone và chọn ghim của thiết bị đã xác nhận vị trí. Popup và bảng cạnh bản đồ hiển thị số đo mới nhất theo kênh, đơn vị, thời điểm và chân nối đã lưu. Giao diện cập nhật theo lần đọc dữ liệu nhiệm vụ. Thiết bị chưa có số đo hiển thị trạng thái chờ dữ liệu.
+Trong tổng quan vị trí lắp đặt, KTV lọc theo Farm hoặc Zone và chọn lớp ranh giới. Ba chế độ thay thế ô bật/tắt lớp AE.
+
+1. **KTV thực tế** là mặc định khi đã có ranh giới xác nhận. Nét liền 5 px dùng màu nông trại và từng Zone.
+2. **AE khảo sát** hiển thị ranh giới khảo sát bằng nét đứt trắng ngà 4 px viền xám. Khi chỉ có dữ liệu AE, hệ thống hiển thị lớp này và khóa hai chế độ cần ranh giới thực tế.
+3. **Đối chiếu** hiển thị cả hai lớp. FE tô cam bán trong suốt phần chỉ thuộc một trong hai đa giác của Farm hoặc từng cặp Zone cùng mã. Phạm vi thiếu một lớp không được tô. Đổi chế độ giữ mức thu phóng và ghim, không ghi dữ liệu, không thay đổi chỉ số xác minh của Backend.
+
+KTV chọn ghim để xem số đo mới nhất theo kênh, đơn vị, thời điểm và chân nối đã lưu. Thiết bị chưa có số đo hiển thị trạng thái chờ dữ liệu. TESTED trên Edge với dữ liệu mô phỏng trùng, lệch, thiếu ranh giới, lọc một Zone và hiển thị tới 100 Zone ở 1440, 768 và 390 px.
+
+**Màu bản đồ dùng chung (IMPLEMENTED, TESTED với dữ liệu mô phỏng).** Admin, AE, KTV và khách xem nông trại màu nâu vàng. Màu Zone dựa trên tên chuẩn hóa để giữ ổn định khi lọc và khi mã nội bộ thay đổi. Nếu chưa có tên, giao diện dùng khóa hoặc mã Zone. Màu nền ghim thể hiện loại thiết bị, viền trên bản đồ giám sát thể hiện trạng thái kết nối. Ghim thiếu thông tin nhận diện loại dùng màu xám. Chọn Zone tăng độ đậm và độ dày nét, không đổi màu hoặc ghi dữ liệu. Đã đối chiếu màu bằng `tests/map-colors.test.js` và Edge ở 1440, 768, 390 px trên bản đồ khảo sát, lắp đặt, giám sát và nghiệm thu. Chưa xác minh toàn bộ hồ sơ thật.
 
 KTV được phân công có thể mở lại bước yêu cầu kho và nhận thiết bị sau khi chuyển sang công tác hoặc lắp đặt nếu nhiệm vụ đã có yêu cầu kho gửi duyệt. Quyền xem lại chỉ áp dụng khi đọc dữ liệu. Các thao tác chuẩn bị và gửi duyệt tiếp tục kiểm tra trạng thái nhiệm vụ.
 
@@ -1772,7 +1836,7 @@ Cấu hình đã lưu và ACK là hai mốc. Lần kiểm thử chỉ dùng cấ
 
 **Điểm vào và thao tác.** KTV đối chiếu bản đồ AE, serial, vị trí, UAV–UG–SG, sensor, driver, board và chân/channel.
 
-**Dữ liệu, trạng thái và bàn giao.** Lưu GPS gốc, vị trí xác nhận, lý do khác biệt và cấu hình có phiên bản. ACK xác nhận phía thiết bị nhận phiên bản. Sau khi đủ điều kiện, chạy test.
+**Dữ liệu, trạng thái và bàn giao.** Lưu GPS gốc, vị trí xác nhận, lý do khác biệt nếu có và cấu hình có phiên bản. ACK xác nhận phía thiết bị nhận phiên bản. Sau khi đủ điều kiện, chạy test.
 
 **Lưu ý xử lý.** A0 bận, chân không tương thích hoặc sai scope thì sửa cấu hình. Sai khác lớn báo Admin. Đổi serial/cấu hình phải kiểm lại basis.
 
@@ -1789,7 +1853,7 @@ Spare kế thừa điểm dự kiến, KTV xác nhận lại và giữ lịch s�
 
 #### MF01-UC-015-E01 · Luồng ngoại lệ
 
-- **GPS lệch.** KTV xác minh tọa độ, lưu lý do điều chỉnh nếu có.
+- **GPS lệch.** Với cảm biến và Sensor Gateway của Zone, KTV kéo ghim vào đúng Zone rồi xác nhận. Quy tắc này thay thế yêu cầu nhập lý do trước đây cho hai loại thiết bị đó. Điểm còn ngoài Zone bị chặn. GPS gốc được giữ riêng. KTV có thể chọn **Dùng lại GPS gốc**. Form bỏ đánh dấu kiểm tra hoạt động tại chỗ và gửi `functionalCheck: false`. Xác nhận vị trí không tạo kết quả kiểm thử. Giữ nguyên bước thu thập dữ liệu bằng UAV và đánh giá báo cáo.
 - **Nằm ngoài phạm vi.** Đối chiếu ranh giới thực tế, sửa vị trí hoặc chuyển Admin nếu ảnh hưởng hợp đồng. KTV không tự sửa giá.
 
 #### MF01-BR-015 · Quy tắc và chuyển trạng thái
@@ -1804,9 +1868,9 @@ Giữ báo cáo AE, GPS gốc và điểm xác nhận riêng. Không lấy đi�
 
 **Tham chiếu** `InstallationFieldRepository.cs`, Frontend `installation-jobs/:jobId`, [API](../api/API.md), [database](../architecture/DATABASE.md), [quy tắc](BUSINESS_RULES.md), [ma trận kiểm thử](#ma-tran-truy-vet).
 
-#### Xử lý và đối chiếu bổ sung · Đối chiếu serial, GPS và điểm AE
+#### Xử lý và đối chiếu bổ sung · Đối chiếu serial, GPS và vị trí thực tế
 
-Serial phải thuộc lượt xuất chính và đúng SKU. Nếu điểm AE đã ghép serial khác, tải lại và đối chiếu serial trước khi xác nhận. Nếu chỉnh từ GPS gốc hoặc khác điểm AE, ghi lý do và giữ dữ liệu gốc. UAV Gateway gắn UAV không có tọa độ lắp riêng. Điểm cất/hạ cánh được kiểm theo ranh giới thực tế.
+Serial phải thuộc lượt xuất chính đang hiệu lực và đúng SKU. Nếu chỉnh từ GPS gốc, ghi lý do và giữ dữ liệu gốc. KTV xác nhận cặp UAV và Pi không cần điểm cất/hạ cánh cố định. Hệ thống dùng lại đấu nối đã lưu, chỉ liên kết Gateway thực tế với bộ thu.
 
 **Căn cứ kiểm tra source.** InstallationFieldRepository.Devices; InstallationDeviceAllocationConfiguration; InstallationDevicesController; InstallationPlacementMap.jsx; SurveyVerificationTests.cs, installation-boundaries.test.jsx.
 
@@ -1822,9 +1886,41 @@ Serial phải thuộc lượt xuất chính và đúng SKU. Nếu điểm AE đ�
 
 #### Luồng chính
 
-1. KTV liên kết UAV–UAV Gateway, UAV Gateway–Sensor Gateway theo phạm vi và cấu hình sensor vào chân tương thích.
+1. Khi lắp mới thông thường, KTV được phân công mở **Lắp đặt → Thiết bị → Thiết bị cấp nông trại**, chọn Raspberry Pi đã cấp và xác nhận riêng hoặc xác nhận cả cặp nếu đã gắn vật lý. Danh sách tự chọn thiết bị chính duy nhất, loại serial lỗi và dự phòng chưa thay thế. Sau đó liên kết Pi với bộ thu cảm biến trong đúng Zone và cấu hình chân tương thích.
 2. Backend dùng driver/SKU suy ra chức năng đo, tạo channel, lưu phiên bản.
 3. Gateway xác thực việc nhận phiên bản qua credential.
+
+4. Trước khi bay, KTV gắn Pi vào đúng UAV đã cấp và xác nhận liên kết. Phiên bản mặt đất hết hiệu lực. Hệ thống dùng lại đấu nối trong bản nháp nếu có, nếu không KTV lưu lại cấu hình. Chờ ACK mới và kiểm thử bay theo hợp đồng.
+
+**Quy tắc được thay thế cho lắp mới** — Không cần ghép UAV trước khi thiết lập IoT. Phạm vi này chỉ áp dụng khi đang lắp đặt, có phương án Farm đã duyệt và serial chính đã xuất. Sai Farm, sai vai trò, trùng danh tính, đang có cấp phát khác hoặc có lượt bay giữ thiết bị đều bị chặn. Không thay đổi quy trình mở rộng, chuyển đổi cây trồng, thay thế hay thu hồi.
+
+**Mức kiểm chứng** — Đã kiểm thử xác nhận Pi và đổi sang cặp UAV bằng PostgreSQL cách ly, giao diện với API fixture. Kiểm tra heartbeat, capability và ACK độc lập với kết quả đo. Worker Pi dùng outbox riêng để đối soát từng mẫu với Backend trong Testing. Chưa kiểm chứng trên thiết bị thật. Nghiệm thu UAV vẫn cần bằng chứng bay riêng.
+
+#### Kiểm thử IoT trước khi ghép UAV (Giai đoạn 2–7, chỉ trong Testing)
+
+1. KTV được phân công mở **Công việc lắp đặt → Chi tiết → Lắp đặt → Kiểm thử → Kiểm thử IoT mặt đất**. Từ mục **Thiết bị**, sau khi xác nhận Pi, có thể chọn **Mở kiểm thử IoT mặt đất**. Chỉ công việc lắp mới có quyền liên kết thiết bị cấp nông trại, đang lắp và chưa ghép UAV mới cho tạo phiên. Người duyệt báo cáo không có thao tác này.
+2. Chọn 1–20 bộ thu cảm biến theo khu vực và số sê-ri kho. Danh sách chỉ xét thiết bị chính đã xác nhận vị trí, không có sự cố. Kiểm tra tín hiệu Pi, thông tin phần cứng, phiên bản phần mềm nhúng và phản hồi áp dụng cấu hình. Điều kiện kết nối là của cả nhóm đã chọn. Khi máy chủ cho phép chuẩn bị đúng tập sê-ri, bấm **Bắt đầu kiểm thử mặt đất**. Web gửi mã thực hiện mới, phiên bản công việc và danh sách ID sê-ri. Không nhập lại ID nút cảm biến.
+3. Backend tạo phiên theo thời hạn cấu hình (mặc định thử nghiệm 15 phút) và lưu phạm vi bất biến. Chờ heartbeat, capability thật, ACK cụm của Pi và APPLIED của ESP đúng phiên bản trước khi cho Pi bắt đầu.
+4. Pi gửi bằng chứng theo [hợp đồng API](../api/API.md#mf01-installation-ground-test). Backend lưu riêng từng bản ghi, trả receipt và niêm phong sau khi đối soát đủ khóa.
+5. Backend kiểm tra lại phạm vi, ACK và bằng chứng. Mỗi serial phải có đủ kênh hợp lệ trong cùng mẫu mới nhất của serial đó. Nếu đạt tất cả, phiên chuyển VERIFIED. Khi một cảm biến thiếu mẫu, thiếu kênh hoặc báo lỗi, phiên đã chốt chuyển FAILED và vẫn giữ kết quả riêng của các cảm biến còn lại.
+6. KTV theo dõi phiên đang mở, số cảm biến có mẫu, số bản ghi máy chủ đã nhận và trạng thái chốt đồng bộ. Xem kết quả, giá trị gần nhất, giờ đo và kênh thiếu hoặc lỗi theo từng sê-ri. Chọn **Lịch sử kiểm thử mặt đất** khi có nhiều phiên. Kết quả mất hiệu lực chỉ dùng để tra cứu.
+7. Sau khi khắc phục, mở **Chuẩn bị lượt tiếp theo**. Giữ cùng tập bộ thu để **Kiểm thử lại** theo phiên đã chọn. Đổi tập bộ thu để tạo phiên độc lập. Mỗi lượt có mã thực hiện riêng. Việc đánh giá không hoàn tất kiểm thử bay, nghiệm thu hay cấp quyền vận hành.
+
+Trong Testing, Farm chưa kích hoạt chỉ được provisioning theo hồ sơ lắp mới đã duyệt, đúng chủ và phạm vi khảo sát, hồ sơ thuê điện tử chưa hủy, chưa nghiệm thu và chưa có hợp đồng vận hành. Nếu không đủ điều kiện, kiểm tra hồ sơ và phân công, không tự kích hoạt Farm. Nếu đổi cấu hình, ghép UAV, thu hồi registration hoặc đóng chuyến, dừng thu và xem lý do mất hiệu lực. Khi hết hạn hoặc thất bại, giữ lịch sử, khắc phục nguyên nhân và thử lại bằng phiên mới. KTV có thể hủy phiên đang mở trước khi niêm phong. Sau khi chốt, kết quả lịch sử giữ nguyên, không hết hạn theo cửa sổ thu và không giữ khóa Pi.
+
+**Ngoại lệ trên web**
+
+- Khi chưa có bộ thu hoặc chọn sai số lượng, nút bắt đầu bị khóa. KTV chọn **Xem thiết bị** để xác nhận vị trí, liên kết hoặc kiểm tra đấu nối. Nếu máy chủ trả về tập sê-ri khác, tải lại công việc. Chưa tạo phiên.
+- Khi chờ tín hiệu hoặc xác nhận cấu hình, KTV kiểm tra kết nối. Nếu được phép tạo phiên, thời hạn tính ngay lúc tạo. Web không gửi lệnh bắt đầu thu mẫu thay Pi.
+- Khi cần dừng, KTV chọn **Hủy phiên → Xác nhận hủy** trước khi chốt hoặc **Giữ phiên** để tiếp tục. Phiên đã đóng giữ nguyên bằng chứng. Khi mất phản hồi, web tải lại danh sách trước khi cho thao tác tiếp và dùng lại mã cho cùng yêu cầu trong màn hình hiện tại.
+- Nếu máy chủ chưa mở API hoặc phiên không tồn tại, màn hình thông báo và cho tải lại. Khi mất quyền, KTV kiểm tra lại phân công với quản trị viên. Không chuyển sang kiểm thử bay để thay thế.
+
+**Truy vết và mức kiểm chứng Giai đoạn 7**
+
+- **IMPLEMENTED** trong `InstallationFieldWork`, `InstallationGroundTests` và `GroundTestEvidence`. Web chỉ gọi các route KTV trong [hợp đồng kiểm thử mặt đất](../api/API.md#mf01-installation-ground-test). Khi phiên mở, web lấy chi tiết mỗi 4 giây ở tab đang hiển thị. Màn hình không tự kết luận đạt từ giá trị đo hay ACK.
+- **TESTED** trong hai bộ Vitest `installation-jobs` và `paid-installation`. Edge dùng API fixture của `e2e/installation-ground-tests.spec.js` để chọn khu vực, kiểm tra nút bị khóa, trạng thái chờ áp dụng, thu nhận dữ liệu, chốt và tải lại. Không gửi lệnh bay.
+- **TESTED Giai đoạn 8** bằng [đối chiếu dữ liệu HTTP của Backend với Pi và web](../devices/HANDOVER_MF02_BACKEND_DELTA.md). Tình huống thiếu kênh DHT11 được phân biệt với phiên từng đạt nhưng đã mất hiệu lực. Đã kiểm tra phục hồi sau khi mất phản hồi chốt bằng SQLite tạm.
+- **UNVERIFIED** phiên thật xuyên suốt từ web đến Backend, Pi và ESP8266. KTV và QA dùng [phiếu kiểm thử phần cứng](../devices/MF01_GROUND_TEST_CHECKLIST.md) để đối chiếu thời gian, sê-ri, dữ liệu đo và receipt trong môi trường thử nghiệm riêng.
 
 #### MF01-UC-016-A01 · Luồng thay thế
 
@@ -2397,7 +2493,7 @@ Hết 48 giờ Admin liên hệ, đối soát rồi cấp lại link nếu khác
 
 #### MF01-BR-021 · Quy tắc và chuyển trạng thái
 
-Điều khoản không hoàn cọc và CropFlex áp dụng theo PDF/phiên bản điều khoản đã ký; bản cũ không hồi tố, tài chính xử lý thủ công. Khi hủy chỉ tạo yêu cầu thu hồi serial.
+Điều khoản không hoàn tiền cọc và phí CropFlex đã thu (nếu có) áp dụng theo PDF/phiên bản điều khoản đã ký; bản cũ không hồi tố, tài chính xử lý thủ công. Khi hủy chỉ tạo yêu cầu thu hồi serial.
 
 | Trước | Sự kiện và tác nhân | Sau và tác động |
 |---|---|---|
@@ -2539,7 +2635,7 @@ Có thuê bổ sung, chuyển cây hoặc gia hạn mà không reset quyền l�
 
 #### MF01-BR-022 · Quy tắc và chuyển trạng thái
 
-Lịch thu thập định kỳ đã chốt vào 08:00, 12:00 và 16:00 giờ Việt Nam. Quay tổng quan miễn phí trong 7 ngày đầu, tối đa 21 video/Farm. Lưu video miễn phí 30 ngày và video trả phí 90 ngày; xóa file hết hạn bảo toàn lịch sử. Bộ lập lịch, thực thi UAV và tích hợp lưu trữ video thuộc B10/MF02.
+Lịch thu thập định kỳ đã chốt vào 08:00, 12:00 và 16:00 giờ Việt Nam. Quay tổng quan miễn phí trong 7 ngày đầu, tối đa 21 video/Farm. Lưu video miễn phí 30 ngày và video trả phí 90 ngày; xóa file hết hạn bảo toàn lịch sử. Bộ lập lịch, thực thi UAV và tích hợp lưu trữ video thuộc B10/MF02. Điều 11 của V3.0 ghi lịch dự kiến và quyền ghi hình khi có trong phương án xác nhận. Cấu hình hiện hành giữ video mặc định 30 ngày từ lúc tải lên. Mốc 90 ngày của video trả phí cần báo giá xác nhận và phương án lưu trữ tương ứng.
 
 | Trước | Sự kiện và tác nhân | Sau và tác động |
 |---|---|---|
@@ -2557,7 +2653,9 @@ Kích hoạt áp dụng theo phạm vi hợp đồng đã nghiệm thu và thanh
 
 <a id="uc-023"></a>
 
-### MF01-UC-023 · CropFlex và chuyển đổi cây
+### MF01-UC-023 · Chuyển đổi cây trồng
+
+**Cập nhật phạm vi · IMPLEMENTED.** Việc bán CropFlex đã kết thúc. Quy trình và công thức đăng ký bên dưới mô tả hồ sơ lịch sử. FarmOwner tiếp tục gửi yêu cầu chuyển đổi cây cho Zone đang thuê. Hạn mức chỉ được áp dụng cho quyền lợi đã thanh toán từ trước. Zone không có quyền này vẫn có thể chuyển đổi cây và thanh toán thiết bị hoặc công tác theo quyết toán.
 
 **Phân loại** IMPLEMENTED / TESTED cho hai nhánh B9.5 Phase 2. UNVERIFIED trên phần cứng thật.\
 **Tác nhân chính và phối hợp** FarmOwner/AE/Admin/KTV\
@@ -2567,13 +2665,13 @@ Kích hoạt áp dụng theo phạm vi hợp đồng đã nghiệm thu và thanh
 
 <a id="buoc-26"></a>
 
-#### Bước 26 · Chuyển cây và CropFlex
+#### Bước 26 · Chuyển đổi cây trồng
 
 **Bối cảnh, đối tượng và điều kiện bắt đầu.** Owner đề nghị chuyển cây trên hồ sơ đủ điều kiện.
 
 ##### Thông tin đầu vào
 
-Loại cây, gói CropFlex snapshot, thiết bị cần giữ/thay, tiền thuê và phần hạn mức còn lại.
+Loại cây, thiết bị cần giữ/thay và tiền thuê. Hạn mức còn lại chỉ áp dụng cho Zone có quyền lợi lịch sử.
 
 ##### Trình tự thao tác
 
@@ -2619,9 +2717,9 @@ Không tự tạo khoản hoàn; giữ snapshot để xử lý theo chính sách
 
 **Điểm tiếp theo.** Bước 23. Tra cứu [MF01-UC-023](#uc-023).
 
-##### Công thức và snapshot CropFlex
+##### Công thức và snapshot CropFlex trong hồ sơ lịch sử
 
-Migration `20261129173014_CropFlexPolicyVersions` khởi tạo chính sách `CROPFLEX-1`. Các giá trị dưới đây thuộc phiên bản seed. Khi Admin đổi cấu hình, báo giá và đăng ký đã chốt tiếp tục sử dụng snapshot đã lưu.
+Migration `20261129173014_CropFlexPolicyVersions` khởi tạo chính sách `CROPFLEX-1`. Các giá trị dưới đây thuộc phiên bản seed. Báo giá và đăng ký lịch sử tiếp tục sử dụng snapshot đã lưu. API quản trị chính sách đã được rút.
 
 | Gói | Tỷ lệ phí trên tiền thuê Zone | Tỷ lệ hỗ trợ | Hạn mức ban đầu |
 | --- | ---: | ---: | ---: |
@@ -2659,7 +2757,7 @@ Backend chặn việc đóng báo giá nếu thao tác đó cần giải phóng 
 
 **Đối chiếu triển khai.** `RequireCommercialScopeEditableAsync` khóa phương án và `ApplyFaultAsync` kiểm serial dự phòng đã xuất đúng SKU/công tác. `CropConversionInstallation` bảo vệ Gateway dùng chung. `CompleteResultAsync` ghi hoàn tất và hạn mức thực dùng. [Khóa phương án](../../src/FarmMonitoring.Infrastructure/Repositories/Rentals/CropConversionRepository.Estimates.cs) · [Sự cố thiết bị](../../src/FarmMonitoring.Infrastructure/Repositories/Installations/InstallationFieldRepository.Devices.cs) · [Quyết toán](../../src/FarmMonitoring.Infrastructure/Repositories/Rentals/CropConversionRepository.Results.cs)
 
-**Đối chiếu kiểm thử.** `CropConversionMigrationTests.cs` và `e2e/public-consultation.spec.js` xác nhận hai nhánh đến `Completed` trên PostgreSQL cô lập với PayOS mock. E2E kiểm cả sửa SKU/số lượng bị từ chối, từ chối serial ngoài công tác, dùng spare cùng SKU, ACK và sync giả lập, nghiệm thu, thanh toán và ghi CropFlex thực dùng. Bài PostgreSQL kiểm thêm chặn gỡ, thay hoặc di chuyển Gateway còn phục vụ Zone có quyền. Phiên bản chính sách đang áp dụng và phần cứng thật cần kiểm chứng riêng. [Kiểm thử Backend](../../tests/FarmMonitoring.IntegrationTests/Rentals/CropConversionMigrationTests.cs)
+**Đối chiếu kiểm thử.** `CropConversionMigrationTests.cs` và `e2e/public-consultation.spec.js` xác nhận hai nhánh đến `Completed` trên PostgreSQL cô lập với PayOS mock. E2E kiểm cả sửa SKU/số lượng bị từ chối, từ chối serial ngoài công tác, dùng spare cùng SKU, ACK và sync giả lập, nghiệm thu, thanh toán và ghi CropFlex thực dùng. Bài PostgreSQL kiểm thêm chặn gỡ, thay hoặc di chuyển Gateway còn phục vụ Zone có quyền. Dữ liệu các quyền lợi đã mua trong môi trường vận hành và phần cứng thật cần kiểm chứng riêng. [Kiểm thử Backend](../../tests/FarmMonitoring.IntegrationTests/Rentals/CropConversionMigrationTests.cs)
 #### Tóm tắt bàn giao trong Use Case
 
 1. Khách đề nghị chuyển, AE tư vấn thiết bị giữ/di chuyển/thu hồi/thay/bổ sung, Admin lập báo giá có hạn, giữ kho và hạn mức hợp lệ.
@@ -2783,7 +2881,7 @@ Sau nghiệm thu, lập phí thuê theo kỳ Zone còn lại từ thông tin đ�
 **Phân loại** PARTIALLY_IMPLEMENTED\
 **Tác nhân chính và phối hợp** FarmOwner/AE/Admin/KTV\
 **Mục đích, trigger và tiền điều kiện** Farm hiện có đủ điều kiện.\
-**Dữ liệu đầu vào** Ranh mới, thời hạn, cấu hình và SKU, CropFlex nếu chọn.\
+**Dữ liệu đầu vào** Ranh mới, thời hạn, cấu hình và SKU.\
 **Kết quả và điều kiện kết thúc** Báo giá → lắp → nghiệm thu → công bố đủ điều kiện.
 
 <a id="buoc-25"></a>
@@ -2794,7 +2892,7 @@ Sau nghiệm thu, lập phí thuê theo kỳ Zone còn lại từ thông tin đ�
 
 ##### Thông tin đầu vào
 
-Ranh giới, giá, thời hạn, thiết bị, CropFlex nếu chọn và dữ liệu khảo sát AE.
+Ranh giới, giá, thời hạn, thiết bị và dữ liệu khảo sát AE.
 
 ##### Trình tự thao tác
 
@@ -3036,7 +3134,7 @@ Yêu cầu thu hồi chưa đồng nghĩa đã nhận serial vào kho. Thiết b
 
 Đây là dữ liệu minh họa. Giữ các giá thuê nhất quán với [tình huống Farm A](#chuong-5). Zone A thuê 3 tháng với 1.500.000 ₫, B thuê 6 tháng với 2.400.000 ₫, C thuê 9 tháng với 3.600.000 ₫. Bộ UAV/UG dùng chung minh họa 2.500.000 ₫, tổng 10.000.000 ₫. Bộ chung theo thiết kế, runtime vẫn chịu Farm rental guard.
 
-- **Bước 05–08.** Giả sử ba Zone cần 5 sensor cùng SKU và kho có 20 serial tốt. Giữ 5 theo SKU làm khả dụng còn 15, chưa giao serial. Tỷ lệ snapshot 30% và phí CropFlex giả lập 500.000 ₫ cho lần đầu 3.500.000 ₫. Nếu hết hạn link, vẫn giữ 5. Chỉ thay lượng giữ sau quyết định đủ điều kiện.
+- **Bước 05–08.** Giả sử ba Zone cần 5 sensor cùng SKU và kho có 20 serial tốt. Giữ 5 theo SKU làm khả dụng còn 15, chưa giao serial. Với tiền thuê 10.000.000 ₫ và tỷ lệ đã chốt 30%, lần đầu thu 3.000.000 ₫. Nếu hết hạn link, vẫn giữ 5. Chỉ thay lượng giữ sau quyết định đủ điều kiện.
 - **Bước 13–20.** KTV xin thêm 2 spare có lý do. Sau duyệt giữ thêm, khả dụng còn 13. Xuất tổng 7 serial tương ứng lượng đã giữ. Giả sử lắp 5 và một serial đã lắp bị lỗi, dùng 1 spare cùng SKU để thay và bay thử lại toàn Farm. Vẫn giữ 5 serial tốt tại vườn. KTV đem về 1 spare tốt và 1 serial lỗi. Khi xác nhận về trụ sở, khả dụng tăng từ 13 lên 14 vì chỉ spare tốt được hoàn khả dụng. Serial lỗi chờ kiểm tra đạt. Báo cáo duyệt trên đường về không đổi con số này.
 - **Bước 21–23.** Nghiệm thu phát sinh số dư 7.000.000 ₫. Khi xác minh trả đủ và kích hoạt thành công, chỉ đổi quyền và mốc thuê, không xuất thêm serial hay đổi PDF. Zone A hết hạn trước thì dừng thu mới cho A, B/C tiếp tục trong kỳ. Chỉ thu hồi bộ chung khi phạm vi Farm đã đủ điều kiện.
 
@@ -3260,7 +3358,7 @@ Bảng này chỉ rõ phần đã có trong hành trình, nội dung được b�
 - **Giá tuyến hiện hành.** `SiteVisitPricing.cs` định nghĩa `ROAD-40-65-100-v3`: <40 km miễn phí; 40–65 km inclusive 100.000 ₫; >65–100 km 200.000 ₫; >100 km 200.000 ₫ + 3.000 ₫/km vượt, làm tròn VNĐ. 165 km = 395.000 ₫. Đường về chỉ phục vụ lịch. Nếu không xác định được tuyến/giá thì giữ dữ liệu khảo sát, chưa xác nhận phí cho đến khi có dữ liệu hoặc điều chỉnh có căn cứ.
 - **PARTIALLY_IMPLEMENTED — Farm dùng chung.** Hỗ trợ placement và test có phạm vi Farm, nhưng Farm rental guard vẫn đóng. Các ca fixture đi qua guard không chứng minh luồng production đã mở.
 - **PENDING_VERIFICATION — MF02/video.** Điều khoản 7 ngày/21 video và lưu 30/90 ngày đã vào hợp đồng. Lịch thật, lưu Google Drive, xử lý xóa, video trả phí, hạ cánh, waypoint, Home Point, Wi-Fi và đồng bộ ngoài vườn còn đối chiếu theo handover.
-- **Các mốc còn mở.** Trọng xác minh bay kiểm tra B9.8 và cập nhật chứng cứ firmware/phần cứng trong handover MF02. Cần xác minh phiên bản chính sách CropFlex ở môi trường vận hành. Nếu bản hợp đồng đã ký thiếu điều khoản không hoàn tương ứng, hồ sơ đi qua xử lý tài chính thủ công.
+- **Các mốc còn mở.** Trọng xác minh bay kiểm tra B9.8 và cập nhật chứng cứ firmware/phần cứng trong handover MF02. Cần đối chiếu snapshot khi xử lý quyền lợi CropFlex đã mua. Nếu bản hợp đồng đã ký thiếu điều khoản không hoàn tương ứng, hồ sơ đi qua xử lý tài chính thủ công.
 
 <a id="kiem-chung-b943-b944"></a>
 
@@ -3283,7 +3381,7 @@ Bảng này chỉ rõ phần đã có trong hành trình, nội dung được b�
 
 ### Tình huống xuyên suốt Farm A
 
-Giả sử Zone A thuê 3 tháng, B 6 tháng, C 9 tháng. Giá minh họa cho thiết bị Zone lần lượt 1.500.000 ₫, 2.400.000 ₫ và 3.600.000 ₫. Bộ UAV/UAV Gateway dùng chung theo thiết kế 2.500.000 ₫ cho kỳ Farm 9 tháng. Tổng thuê 10.000.000 ₫, tỷ lệ cọc snapshot 30%. Nếu giả sử thêm CropFlex 500.000 ₫, đợt đầu 3.500.000 ₫, đợt cuối 7.000.000 ₫. Kịch bản có thiết bị dùng chung minh họa thiết kế, runtime vẫn chịu Farm rental guard.
+Giả sử Zone A thuê 3 tháng, B 6 tháng, C 9 tháng. Giá minh họa cho thiết bị Zone lần lượt 1.500.000 ₫, 2.400.000 ₫ và 3.600.000 ₫. Bộ UAV/UAV Gateway dùng chung theo thiết kế 2.500.000 ₫ cho kỳ Farm 9 tháng. Tổng thuê 10.000.000 ₫, tỷ lệ cọc snapshot 30%. Đợt đầu 3.000.000 ₫ và đợt cuối 7.000.000 ₫. Kịch bản có thiết bị dùng chung minh họa thiết kế, runtime vẫn chịu Farm rental guard.
 
 1. Khách gửi nhu cầu. Admin giao AE đủ tải, AE tiếp nhận trong 5 giờ. AE khảo sát hoặc tư vấn online, ghi ranh giới và thiết bị đề xuất, lập phương án và gửi Admin.
 2. Admin duyệt, Backend giữ đủ lượng SKU và mở link cọc. Thiếu hàng thì giữ quyết định chưa hoàn tất và xử lý lượng đề xuất. Link hết hạn không nhả kho. Nếu khách muốn điều chỉnh, đối soát và xác nhận link đóng chưa thu trước khi giải phóng và trả AE sửa revision.
@@ -3306,9 +3404,9 @@ Cột Backend chỉ điểm bắt đầu đọc logic. API chính xác xem [API]
 | [UC-002](#uc-002) / BR-002 | Admin/AE | `Giới hạn 10 hồ sơ mở khác giới hạn một chuyến tại vườn mỗi ngày. Không gán lại AE vừa trả hồ sơ theo luồng trả đã duyệt.` | `NEW → PENDING_ACCEPTANCE → AE nhận, CANCELLED khi Admin duyệt kết thúc` | IMPLEMENTED |
 | [UC-003](#uc-003) / BR-003 | AE/Admin/Khách | `Return URL không xác nhận thanh toán. Tiền khảo sát độc lập với cọc và tiền thuê.` | `Revision trình duyệt → được duyệt → chốt lịch, giao dịch chưa rõ giữ khóa` | IMPLEMENTED |
 | [UC-004](#uc-004) / BR-004 | AE/KTV/Admin | `Phân biệt dữ liệu khách, đề xuất và xác minh thực tế. Ranh giới đã duyệt giữ theo revision.` | `Bản nháp → gửi duyệt → duyệt hoặc trả sửa` | PARTIALLY_IMPLEMENTED |
-| [UC-005](#uc-005) / BR-005 | AE/Admin | `Phí đi tính theo đường một chiều, không cộng đường về; lịch vẫn dùng cả hai chiều. Tổng tiền thuê = tổng thành tiền các dòng; phí ngoài và CropFlex được ghi riêng.` | `Báo cáo trình duyệt → duyệt tạo phương án hoặc trả sửa` | PARTIALLY_IMPLEMENTED |
+| [UC-005](#uc-005) / BR-005 | AE/Admin | `Phí đi tính theo đường một chiều, không cộng đường về; lịch vẫn dùng cả hai chiều. Tổng tiền thuê = tổng thành tiền các dòng; phí công tác được ghi riêng.` | `Báo cáo trình duyệt → duyệt tạo phương án hoặc trả sửa` | PARTIALLY_IMPLEMENTED |
 | [UC-006](#uc-006) / BR-006 | Admin/MF02 | `InventoryRepository.Workbook.cs` | `Serial mới hợp lệ → Available, Excel ba sheet trong một giao dịch` | IMPLEMENTED |
-| [UC-007](#uc-007) / BR-007 | Admin/PayOS/Worker/Khách | `Cọc = tiền thuê × tỷ lệ snapshot, làm tròn VNĐ midpoint away from zero; đợt đầu cộng 100% phí CropFlex. Mặc định 30%, cấu hình 0,01–100%; nhắc trước 12 giờ theo hạn thực tế, mặc định 48 giờ.` | `WAITING_DEPOSIT → DEPOSIT_CONFIRMED, hold CONFIRMED, giao dịch SUCCEEDED` | IMPLEMENTED |
+| [UC-007](#uc-007) / BR-007 | Admin/PayOS/Worker/Khách | `Cọc = tiền thuê × tỷ lệ snapshot, làm tròn VNĐ midpoint away from zero; đợt đầu chỉ thu tiền cọc. Mặc định 30%, cấu hình 0,01–100%; nhắc trước 12 giờ theo hạn thực tế, mặc định 48 giờ.` | `WAITING_DEPOSIT → DEPOSIT_CONFIRMED, hold CONFIRMED, giao dịch SUCCEEDED` | IMPLEMENTED |
 | [UC-008](#uc-008) / BR-008 | Admin/AE | `Giữ revision, giao dịch và ranh giới cũ; điều chỉnh thương mại không buộc khảo sát lại. Hủy phải có lý do.` | `Phương án cũ SUPERSEDED khi được thay thế, giữ lịch sử` | IMPLEMENTED |
 | [UC-009](#uc-009) / BR-009 | Admin/FarmOwner | `Tài khoản có quyền vào hồ sơ chưa kích hoạt; quyền IoT/UAV chính thức mở khi thuê có hiệu lực.` | `Hồ sơ cọc xác nhận → liên kết chủ và bước thông tin bên thuê` | IMPLEMENTED |
 | [UC-010](#uc-010) / BR-010 | FarmOwner/Admin | `Không cập nhật thông tin đăng nhập hoặc tiền snapshot khi sửa thông tin bên thuê.` | `Bổ sung → gửi duyệt → duyệt hoặc yêu cầu sửa` | IMPLEMENTED |
@@ -3322,7 +3420,7 @@ Cột Backend chỉ điểm bắt đầu đọc logic. API chính xác xem [API]
 | [UC-018](#uc-018) / BR-018 | KTV/Admin | `Mô tả lỗi tự do; thiếu dữ liệu và hỏng vật lý là hai kết luận khác nhau.` | `Kết quả cũ mất hiệu lực khi cấu hình/serial đổi → test mới` | IMPLEMENTED |
 | [UC-019](#uc-019) / BR-019 | KTV/Admin/FarmOwner | `Nghiệm thu khác kích hoạt; nếu còn tiền thì chờ xác nhận đợt 2.` | `AWAITING_CUSTOMER_ACCEPTANCE → quyết định nghiệm thu hoặc phản ánh` | IMPLEMENTED |
 | [UC-020](#uc-020) / BR-020 | KTV/Admin | `Báo cáo hoặc Admin duyệt báo cáo không trả kho; giữ lịch sử serial.` | `Spare tốt → Available, lỗi → chờ kiểm tra theo bản ghi kho` | IMPLEMENTED |
-| [UC-021](#uc-021) / BR-021 | FarmOwner/Admin/PayOS/Worker | `Điều khoản không hoàn cọc và CropFlex áp dụng theo PDF/phiên bản điều khoản đã ký; bản cũ không hồi tố, tài chính xử lý thủ công. Khi hủy chỉ tạo yêu cầu thu hồi serial.` | `Checkout PENDING → SUCCEEDED/EXPIRED, ký chưa kích hoạt → kích hoạt hoặc hủy chờ thu hồi` | IMPLEMENTED |
+| [UC-021](#uc-021) / BR-021 | FarmOwner/Admin/PayOS/Worker | `Điều khoản không hoàn tiền cọc và phí CropFlex đã thu (nếu có) áp dụng theo PDF/phiên bản điều khoản đã ký; bản cũ không hồi tố, tài chính xử lý thủ công. Khi hủy chỉ tạo yêu cầu thu hồi serial.` | `Checkout PENDING → SUCCEEDED/EXPIRED, ký chưa kích hoạt → kích hoạt hoặc hủy chờ thu hồi` | IMPLEMENTED |
 | [UC-022](#uc-022) / BR-022 | FarmOwner/MF02 | `Lịch thu thập định kỳ đã chốt vào 08:00, 12:00 và 16:00 giờ Việt Nam. Quay tổng quan miễn phí trong 7 ngày đầu, tối đa 21 video/Farm. Lưu video miễn phí 30 ngày và video trả phí 90 ngày; xóa file hết hạn bảo toàn lịch sử. Bộ lập lịch, thực thi UAV và tích hợp lưu trữ video thuộc B10/MF02.` | `Zone hết hiệu lực → chặn thu mới theo scope, hợp đồng và lịch sử giữ` | PARTIALLY_IMPLEMENTED |
 | [UC-023](#uc-023) / BR-023 | FarmOwner/AE/Admin/KTV | Phí gói khác tiền cọc. Hỗ trợ bị chặn bởi hạn mức tiền còn lại. Phương án đã chấp nhận hoặc đã xuất serial được khóa. [Công thức và snapshot tại Bước 26](#buoc-26) | Báo giá → chấp nhận và quyết toán đến `Completed`, hoặc từ chối/hết hạn | IMPLEMENTED / TESTED (phần mềm) |
 | [UC-024](#uc-024) / BR-024 | FarmOwner/Admin/KTV | `Tiền theo kỳ còn lại; không kéo dài Zone hoặc reset quyền video; chứng từ bổ sung tách hợp đồng chính.` | `Yêu cầu → báo giá → lắp/kiểm → nghiệm thu → thanh toán và quyền bổ sung` | PARTIALLY_IMPLEMENTED |
@@ -3372,7 +3470,7 @@ Các hàng UC/BR trong ma trận dẫn thẳng vào quy tắc gắn theo từng 
 - Lập danh mục từng nhánh A/E riêng cho các UC đang gom nhiều nhánh; xác nhận điểm rẽ và điểm quay lại bằng method/test tương ứng.
 - Bổ sung tên entity, bảng và API chính xác cho từng UC ngoài nhóm API đã liệt kê, kèm phương thức và điều kiện cạnh tranh.
 - Lập ma trận sự kiện thông báo theo producer với người nhận, lỗi, retry và khóa chống trùng; xác minh các sự kiện chưa có producer rõ.
-- Đối chiếu seed/snapshot từng gói CropFlex và công thức quy đổi. Hạn mức hiện hành tính bằng tiền. Quy tắc đếm lượt cần quyết định riêng nếu phát sinh. Kiểm chứng bay sau thu hồi trên phần cứng theo handover MF02.
+- Khi đối soát quyền lợi lịch sử, dùng snapshot đã chốt và công thức quy đổi trên hồ sơ. Hạn mức hiện hành tính bằng tiền. Quy tắc đếm lượt cần quyết định riêng nếu phát sinh. Kiểm chứng bay sau thu hồi trên phần cứng theo handover MF02.
 
 ### Supplement checkout OrderCode collision recovery (2026-12-10)
 
@@ -3461,4 +3559,4 @@ Quy tắc Administrator-only ở mục trên tiếp tục áp dụng cho export 
 **Dữ liệu và giới hạn:** giữ nguyên schema 10 trường, registration, signed provisioning, collection/ACK, measurement queue và LittleFS. Không migration. Quyền setup không phải quyền kiểm thử hay thu thập chính thức; collection-targets vận hành không thay đổi. Không tạo credential giả hoặc cấp quyền khi Pi unavailable. AP/ESP vật lý và HTTP PostgreSQL của luồng mới chưa được xác minh.
 
 ### Wizard thiết lập ESP8266 và enrollment tự động
-Luồng thao tác rời rạc trước đây được thay bằng nút **Thiết lập thiết bị** và ba bước Cấu hình/Kết nối/Kiểm tra. KTV đúng assignment xác nhận serial/GPIO; Prepare tái sử dụng SaveCluster transaction tạo identity/registration/channel, lưu setup intent. Pi opt-in poll targets theo gateway, lưu credential managed rồi publish, reconcile sau capability thật; ESP signed ACK mới xác nhận applied. Không thay acceptance/rental/collection guards. Chi tiết tác nhân, tiền điều kiện, luồng chính, từng ngoại lệ, nâng cấp và PENDING/UNVERIFIED ở [Device Setup Workflow](../DEVICE_SETUP_WORKFLOW.md). Đây là tài liệu kỹ thuật bổ sung, MF01 vẫn là đặc tả nghiệp vụ chính. Các endpoint bootstrap thủ công cũ còn là fallback. Kiểm thử mặt đất tự động trước nghiệm thu chưa được triển khai; không giả lập bay để hoàn thành kiểm thử.
+Luồng thao tác rời rạc trước đây được thay bằng nút **Thiết lập thiết bị** và ba bước Cấu hình/Kết nối/Kiểm tra. KTV đúng assignment xác nhận serial/GPIO; Prepare tái sử dụng SaveCluster transaction tạo identity/registration/channel, lưu setup intent. Pi opt-in poll targets theo gateway, lưu credential managed rồi publish, reconcile sau capability thật; ESP signed ACK mới xác nhận applied. Không thay acceptance/rental/collection guards. Chi tiết tác nhân, tiền điều kiện, luồng chính, từng ngoại lệ, nâng cấp và PENDING/UNVERIFIED ở [Device Setup Workflow](../DEVICE_SETUP_WORKFLOW.md). Đây là tài liệu kỹ thuật bổ sung, MF01 vẫn là đặc tả nghiệp vụ chính. Các endpoint bootstrap thủ công cũ còn là fallback. Kiểm thử mặt đất trước nghiệm thu chỉ có trong Testing. Không giả lập bay để hoàn thành kiểm thử.

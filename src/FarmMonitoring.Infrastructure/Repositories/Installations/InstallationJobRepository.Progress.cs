@@ -23,12 +23,18 @@ public sealed partial class InstallationJobRepository
     {
         var request = job.InstallationRequest;
         var status = job.Status.CurrentStatus();
+        var allocation = status == State.ACCEPTED ? await db.Set<InstallationStockReport>()
+            .Where(r => r.JobId == job.Id).OrderByDescending(r => r.Version)
+            .Select(r => (InstallationStockReportStatus?)r.Status).FirstOrDefaultAsync(ct) : null;
         var quantityPending = status == State.ACCEPTED && await db.Set<InstallationStockReport>()
             .AnyAsync(r => r.JobId == job.Id && r.Status == InstallationStockReportStatus.QuantityPending, ct);
         var (stage, actor, instruction) = status switch
         {
             State.PENDING_ACCEPTANCE => ("INTAKE", "KTV", "Phản hồi phân công trước hạn."),
             State.DECLINED or State.ACCEPTANCE_EXPIRED => ("INTAKE", "Admin", "Phân công lại kỹ thuật viên."),
+            State.ACCEPTED when allocation == InstallationStockReportStatus.AllocationPending => ("PREPARATION", "Admin", "Duyệt yêu cầu cấp phát."),
+            State.ACCEPTED when allocation == InstallationStockReportStatus.PickupBlocked => ("PREPARATION", "Admin", "Đối soát thiết bị tại kho."),
+            State.ACCEPTED when allocation == InstallationStockReportStatus.Allocated => ("PREPARATION", "KTV", "Đối chiếu và xác nhận nhận thiết bị tại kho."),
             State.ACCEPTED when quantityPending => ("PREPARATION", "Admin", "Duyệt yêu cầu số lượng."),
             State.ACCEPTED => ("PREPARATION", "KTV", "Đối chiếu phương án và chuẩn bị thiết bị."),
             State.STOCK_REVIEW => ("PREPARATION", "Admin", "Kiểm tra serial và xác nhận bàn giao."),
@@ -113,9 +119,12 @@ public sealed partial class InstallationJobRepository
                     .OrderByDescending(r => r.Revision).Select(r => (int?)r.Id).FirstOrDefault() });
         var warehouse = from r in stock
                         join j in jobs on r.JobId equals j.Id
-                        where r.Status == InstallationStockReportStatus.QuantityPending || r.Status == InstallationStockReportStatus.Pending
+                        where r.Status == InstallationStockReportStatus.AllocationPending || r.Status == InstallationStockReportStatus.PickupBlocked ||
+                              r.Status == InstallationStockReportStatus.QuantityPending || r.Status == InstallationStockReportStatus.Pending
                         select new { Id = j.InstallationRequestId, Job = (int?)j.Id,
-                            Action = r.Status == InstallationStockReportStatus.QuantityPending ? "QUANTITY" : "ISSUE", Report = (int?)r.Id };
+                            Action = r.Status == InstallationStockReportStatus.AllocationPending ? "ALLOCATE" :
+                                r.Status == InstallationStockReportStatus.PickupBlocked ? "REPLACE" :
+                                r.Status == InstallationStockReportStatus.QuantityPending ? "QUANTITY" : "ISSUE", Report = (int?)r.Id };
         var reconcile = jobs.Where(j => returns.Any(s => s.Report.JobId == j.Id))
             .Select(j => new { Id = j.InstallationRequestId, Job = (int?)j.Id, Action = "RETURN", Report = (int?)null });
         var tasks = assign.Concat(decisions).Concat(warehouse).Concat(reconcile);

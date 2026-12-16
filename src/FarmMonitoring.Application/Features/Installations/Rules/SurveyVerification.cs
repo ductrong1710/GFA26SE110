@@ -72,24 +72,6 @@ public static class SurveyVerification
             if (!string.IsNullOrWhiteSpace(zone.ToVerify))
                 Zone("additional", zone.ToVerify, null);
         }
-        if (report.VerificationVersion > 0)
-        {
-            foreach (var point in report.DevicePoints ?? [])
-            {
-                var zone = report.Zones.SingleOrDefault(item => item.Key == point.ZoneKey);
-                if (zone is null || zoneIds is not null && !zoneIds.ContainsKey(zone.Key)) continue;
-                var item = zone.DeviceRecommendations?.FirstOrDefault(device => device.PublicContentId == point.PublicContentId);
-                if (item is null) continue;
-                var position = FormattableString.Invariant($"{point.Latitude}, {point.Longitude}");
-                Add($"device:{point.Key:D}:position", zone.Name, "device-position",
-                    $"Vị trí dự kiến · {item.Sku ?? item.ProductName}", position, true, zoneId: zoneIds?[zone.Key]);
-                if (item.DeploymentRole == "SENSOR")
-                    Add($"device:{point.Key:D}:connection", zone.Name, "device-connection",
-                        $"Kết nối dự kiến · {item.Sku ?? item.ProductName}",
-                        point.SensorGatewayKey is Guid gateway ? $"Điểm Sensor Gateway {gateway:D}" : "Chưa phân bổ",
-                        true, zoneId: zoneIds?[zone.Key]);
-            }
-        }
         return report.VerificationVersion > 0 ? list.OrderBy(x => x.VerifiedBySurvey).ToArray() : list.ToArray();
     }
 
@@ -136,11 +118,16 @@ public static class SurveyVerification
             var shape = check.ZoneId is int id ? actual?.Zones.FirstOrDefault(x => x.ZoneId == id)?.Shape : actual?.Farm;
             if (shape is not { ConfirmedOnSite: true, ConfirmedBy: int actor, ConfirmedAt: DateTimeOffset at }) continue;
             var before = check.ZoneId is int zoneId ? survey?.Zones.FirstOrDefault(x => x.Id == zoneId)?.Boundary : survey?.Boundary;
-            var different = before is not null && shape.Boundary is { } boundary && !BoundaryGeometry.SameArea(before, boundary);
             var scoped = actual?.ScopeDiscrepancies?.FirstOrDefault(item => item.ZoneId == check.ZoneId);
             var legacyFarmNote = check.ZoneId is null && actual?.ScopeDiscrepancies is null;
             var note = legacyFarmNote ? actual?.Discrepancy : scoped?.Discrepancy;
             var changesAgreedScope = legacyFarmNote ? actual?.ChangesAgreedScope : scoped?.ChangesAgreedScope;
+            var different = changesAgreedScope == true || (shape.Comparison?.Tolerance switch
+            {
+                "WITHIN" => false,
+                "REVIEW" or "LARGE" => true,
+                _ => before is not null && shape.Boundary is { } boundary && !BoundaryGeometry.SameArea(before, boundary)
+            });
             results.Add(new(check.Id, different ? "DIFFERENT" : "VERIFIED", BoundaryValue(shape.Boundary), note,
                 different && changesAgreedScope == true ? "SCOPE" : null, null, actor, at));
         }

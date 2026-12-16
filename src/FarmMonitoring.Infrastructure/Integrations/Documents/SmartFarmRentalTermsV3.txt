@@ -1,0 +1,227 @@
+ĐIỀU KHOẢN HỢP ĐỒNG SMARTFARM
+
+Phiên bản điều khoản V3.0
+
+Các điều khoản dưới đây là bộ phận cấu thành và không tách rời của Hợp đồng thuê thiết bị và cung cấp dịch vụ SmartFarm được giao kết giữa Bên Cho Thuê (sau đây gọi là “Bên A”) và Bên Thuê (sau đây gọi là “Bên B”).
+
+Hai bên thống nhất thực hiện các quyền và nghĩa vụ theo những điều khoản sau:
+
+Điều 1. Đối tượng hợp đồng
+
+1.1. Bên A đồng ý cho Bên B thuê các thiết bị phục vụ hoạt động giám sát và quản lý sản xuất nông nghiệp thông minh, bao gồm thiết bị cảm biến, thiết bị kết nối, thiết bị bay không người lái (UAV) và các thiết bị phụ trợ khác theo danh mục được xác định trong Hợp đồng.
+
+1.2. Bên A cung cấp các dịch vụ đi kèm bao gồm khảo sát, lắp đặt, cấu hình, kiểm thử, giám sát dữ liệu, bảo trì và hỗ trợ kỹ thuật trong phạm vi thỏa thuận.
+
+1.3. Chủng loại, số lượng, đơn giá, thời hạn thuê và phạm vi triển khai được xác định cụ thể tại bảng danh mục thiết bị và các phụ lục hợp đồng có liên quan.
+
+Điều 2. Danh mục và quyền sở hữu thiết bị
+
+2.1. Thiết bị được cung cấp theo hai nhóm: thiết bị sử dụng chung trong phạm vi trang trại và thiết bị được bố trí riêng cho từng khu vực canh tác.
+
+2.2. Toàn bộ thiết bị cho thuê thuộc quyền sở hữu của Bên A, trừ trường hợp có thỏa thuận khác bằng văn bản.
+
+2.3. Bên B chỉ có quyền quản lý và sử dụng thiết bị trong phạm vi, thời hạn và mục đích đã được các bên thống nhất.
+
+2.4. Bên B không được tự ý chuyển nhượng, cho thuê lại, tháo dỡ hoặc chuyển thiết bị sang địa điểm khác khi chưa được Bên A chấp thuận.
+
+Điều 3. Giá trị hợp đồng
+
+3.1. Giá trị hợp đồng được xác định căn cứ vào chủng loại thiết bị, số lượng, đơn giá thuê, thời hạn thuê và phạm vi cung cấp dịch vụ đã được xác nhận.
+
+3.2. Đối với thiết bị sử dụng chung trong phạm vi trang trại, chi phí được xác định theo phương án thuê và không tự động tính lặp theo số lượng khu vực canh tác.
+
+3.3. Giá trị hợp đồng và các khoản thanh toán được thể hiện bằng đồng Việt Nam (VNĐ).
+
+3.4. Mọi khoản chi phí phát sinh ngoài phạm vi hợp đồng phải được thông báo, lập phương án bổ sung và được các bên xác nhận trước khi thực hiện.
+
+Điều 4. Phương thức và tiến độ thanh toán
+
+4.1. Bên B có nghĩa vụ thanh toán đầy đủ giá trị hợp đồng theo tiến độ được thể hiện tại bảng thanh toán kèm theo Hợp đồng.
+
+4.2. Tiền đặt cọc trong khoản thanh toán đợt đầu áp dụng tỷ lệ và số tiền ghi trong phương án thuê được các bên chấp thuận.
+
+4.3. Khoản thanh toán còn lại được thực hiện sau khi hoàn tất công tác lắp đặt và nghiệm thu theo quy trình đã thống nhất.
+
+4.4. Tỷ lệ đặt cọc, số tiền đặt cọc và khoản thanh toán còn lại được xác định theo từng hợp đồng cụ thể. Trường hợp có sự khác biệt giữa tỷ lệ tham khảo và bảng tiến độ thanh toán đã xác nhận, các bên áp dụng số liệu tại bảng tiến độ thanh toán của Hợp đồng.
+
+4.5. Các khoản thanh toán được thực hiện thông qua phương thức do Bên A cung cấp. Giao dịch được ghi nhận hoàn tất sau khi có kết quả xác nhận thanh toán hợp lệ.
+
+Điều 5. Giao kết và xác nhận hợp đồng điện tử
+
+5.1. Hợp đồng được lập, cung cấp và xác nhận thông qua hệ thống thông tin điện tử SmartFarm.
+
+5.2. Bên B có trách nhiệm kiểm tra đầy đủ thông tin, giá trị hợp đồng, danh sách thiết bị và các điều khoản trước khi thực hiện xác nhận.
+
+5.3. Việc xác nhận được ghi nhận cùng thời điểm, thông tin tài khoản thực hiện, phiên bản tài liệu và dữ liệu kiểm tra tính toàn vẹn.
+
+5.4. Sau khi hợp đồng được xác nhận, mọi thay đổi đối với nội dung đã giao kết phải được thực hiện thông qua phụ lục, thỏa thuận bổ sung hoặc quy trình điều chỉnh được các bên chấp thuận.
+
+5.5. Mỗi bên được quyền truy cập và lưu giữ bản hợp đồng điện tử thuộc phạm vi của mình.
+
+Điều 6. Thời hạn thuê và thời điểm bắt đầu sử dụng
+
+6.1. Thời hạn thuê được xác định theo phương án thuê và thể hiện trong Hợp đồng.
+
+6.2. Thời điểm bắt đầu tính thời gian thuê được xác định sau khi hoàn tất các điều kiện nghiệm thu, thanh toán và kích hoạt dịch vụ theo thỏa thuận.
+
+6.3. Mỗi khu vực canh tác có thể có thời hạn thuê độc lập.
+
+6.4. Việc gia hạn một khu vực không mặc nhiên làm thay đổi thời hạn thuê của các khu vực khác.
+
+Điều 7. Bàn giao và lắp đặt thiết bị
+
+7.1. Bên A có trách nhiệm bố trí nhân sự kỹ thuật, thiết bị và phương tiện cần thiết để thực hiện công tác lắp đặt theo lịch trình đã được thống nhất.
+
+7.2. Bên B có trách nhiệm tạo điều kiện tiếp cận địa điểm, cung cấp thông tin cần thiết và phối hợp trong quá trình triển khai.
+
+7.3. Thiết bị được lắp đặt theo danh mục, số lượng và vị trí đã được xác nhận trong phương án triển khai.
+
+7.4. Trường hợp công tác lắp đặt không thể hoàn thành do điều kiện khách quan, sự cố thiết bị hoặc nguyên nhân khác, Bên A có trách nhiệm ghi nhận, thông báo và đề xuất phương án tiếp tục thực hiện.
+
+Điều 8. Xác minh vị trí và phạm vi triển khai
+
+8.1. Trước hoặc trong quá trình lắp đặt, Bên A thực hiện xác minh ranh giới trang trại, khu vực canh tác và vị trí dự kiến lắp đặt thiết bị.
+
+8.2. Trường hợp dữ liệu thực tế có sai lệch so với kết quả khảo sát ban đầu, Bên A có trách nhiệm ghi nhận và đánh giá mức độ ảnh hưởng.
+
+8.3. Dữ liệu vị trí được sử dụng chính thức sau khi hoàn tất quá trình kiểm tra và phê duyệt theo quy trình của Bên A.
+
+8.4. Những thay đổi làm ảnh hưởng đến danh mục thiết bị, chi phí hoặc phạm vi cung cấp dịch vụ phải được các bên xác nhận theo quy định của Hợp đồng.
+
+Điều 9. Kiểm thử và nghiệm thu
+
+9.1. Sau khi hoàn tất lắp đặt, Bên A thực hiện kiểm tra tình trạng thiết bị, khả năng kết nối, vận hành và thu thập dữ liệu.
+
+9.2. Các thiết bị không đáp ứng yêu cầu kỹ thuật phải được kiểm tra, sửa chữa hoặc thay thế trước khi hoàn tất nghiệm thu.
+
+9.3. Kết quả kiểm thử được lập thành báo cáo và cung cấp cho Bên B để xem xét.
+
+9.4. Bên B thực hiện nghiệm thu trên cơ sở danh mục thiết bị đã lắp đặt và kết quả kiểm tra được cung cấp.
+
+9.5. Việc nghiệm thu được ghi nhận trên hệ thống và là một trong các căn cứ hoàn tất bàn giao, thanh toán và kích hoạt dịch vụ.
+
+Điều 10. Cung cấp và sử dụng dữ liệu giám sát
+
+10.1. Trong thời hạn thuê hợp lệ, Bên A cung cấp cho Bên B quyền truy cập dữ liệu giám sát được thu thập từ các thiết bị thuộc phạm vi hợp đồng.
+
+10.2. Chủng loại dữ liệu và tần suất cập nhật phụ thuộc vào thiết bị, điều kiện kết nối và phương án kỹ thuật được triển khai.
+
+10.3. Bên A có trách nhiệm duy trì hệ thống tiếp nhận, xử lý và hiển thị dữ liệu trong phạm vi dịch vụ đã thỏa thuận.
+
+10.4. Trường hợp xảy ra gián đoạn kỹ thuật, Bên A có trách nhiệm tiếp nhận và xử lý sự cố trong phạm vi trách nhiệm của mình.
+
+10.5. Bên B không được sử dụng quyền truy cập được cấp để can thiệp trái phép vào thiết bị, dữ liệu hoặc hệ thống của Bên A.
+
+Điều 11. Cung cấp dịch vụ UAV
+
+11.1. Bên A cung cấp hoạt động thu thập dữ liệu bằng thiết bị bay không người lái theo phạm vi thuê UAV đã được xác nhận.
+
+11.2. Trong phạm vi vận hành UAV đã được xác nhận, lịch thu thập dữ liệu định kỳ dự kiến vào 08 giờ 00, 12 giờ 00 và 16 giờ 00 theo giờ Việt Nam. Hai bên thống nhất lịch triển khai thực tế.
+
+11.3. Khi phương án thuê xác nhận có ghi hình tổng quan miễn phí, Bên B được nhận tối đa 21 video trong bảy ngày liên tiếp đầu tiên, tính ngày kích hoạt thuê trang trại là ngày thứ nhất theo giờ Việt Nam. Quyền lợi áp dụng một lần cho mỗi trang trại và theo lịch bay đã thống nhất. Gia hạn, thuê bổ sung, bổ sung khu vực và chuyển đổi cây trồng không làm phát sinh một kỳ ghi hình miễn phí mới.
+
+11.4. Thời hạn lưu video mặc định là 30 ngày kể từ ngày tải lên. Thời hạn 90 ngày cho video chuyến bay trả phí chỉ áp dụng khi được xác nhận trong báo giá và có phương án lưu trữ tương ứng. Bên B có thể tải video trong thời hạn lưu trữ.
+
+11.5. Việc thực hiện chuyến bay phụ thuộc vào điều kiện thời tiết, tình trạng thiết bị, yêu cầu an toàn và các quy định vận hành có liên quan.
+
+11.6. Trường hợp Bên B có nhu cầu sử dụng chuyến bay bổ sung, chi phí được xác định theo báo giá riêng và chỉ thực hiện sau khi các bên xác nhận.
+
+Điều 12. Điều chỉnh phương án canh tác
+
+12.1. Trong thời hạn thuê, Bên B có quyền đề nghị thay đổi loại cây trồng hoặc điều chỉnh nhu cầu giám sát tại khu vực canh tác.
+
+12.2. Bên A có trách nhiệm đánh giá khả năng đáp ứng của hệ thống thiết bị hiện hữu và xác định những điều chỉnh kỹ thuật cần thiết.
+
+12.3. Trường hợp phát sinh nhu cầu bổ sung, thay thế thiết bị hoặc công tác tại hiện trường, Bên A lập phương án và chi phí tương ứng để Bên B xem xét.
+
+12.4. Việc thay đổi loại cây trồng không mặc nhiên làm gia hạn thời hạn thuê hoặc thay đổi các nghĩa vụ thanh toán đã xác nhận.
+
+Điều 13. Bảo hành thiết bị
+
+13.1. Bên A áp dụng chính sách đổi thiết bị trong bảy ngày đầu kể từ thời điểm kích hoạt sau nghiệm thu đối với các lỗi kỹ thuật thuộc phạm vi bảo hành.
+
+13.2. Trong thời gian thuê còn hiệu lực, Bên A tiếp tục có trách nhiệm hỗ trợ kiểm tra, sửa chữa hoặc thay thế đối với các sự cố kỹ thuật thuộc trách nhiệm của mình.
+
+13.3. Chính sách bảo hành không áp dụng đối với trường hợp hư hỏng do cố ý phá hoại, sử dụng sai hướng dẫn hoặc tự ý can thiệp thiết bị trái thỏa thuận.
+
+13.4. Việc xác định nguyên nhân hư hỏng phải căn cứ vào kết quả kiểm tra kỹ thuật và hồ sơ ghi nhận sự cố.
+
+Điều 14. Bảo trì và hỗ trợ kỹ thuật
+
+14.1. Bên A thực hiện bảo trì định kỳ ba tháng một lần đối với các thiết bị thuộc phạm vi thuê còn hiệu lực.
+
+14.2. Hoạt động bảo trì bao gồm kiểm tra tình trạng thiết bị, hệ thống kết nối, khả năng thu thập dữ liệu và các yếu tố kỹ thuật liên quan.
+
+14.3. Khi phát sinh sự cố, Bên B có quyền yêu cầu hỗ trợ thông qua các kênh liên hệ do Bên A cung cấp.
+
+14.4. Việc sửa chữa hoặc thay thế được thực hiện trên cơ sở kết quả chẩn đoán và trách nhiệm của các bên.
+
+14.5. Các trường hợp lỗi kỹ thuật thuộc trách nhiệm của Bên A được xử lý theo chính sách hỗ trợ đã thỏa thuận, không phát sinh phí công tác.
+
+Điều 15. Gia hạn và bổ sung phạm vi thuê
+
+15.1. Trước khi hết thời hạn thuê, Bên B có quyền đề nghị gia hạn đối với một hoặc nhiều khu vực canh tác.
+
+15.2. Giá trị gia hạn được xác định theo đơn giá thuê, phạm vi thiết bị và thời gian gia hạn được các bên chấp thuận.
+
+15.3. Việc gia hạn kỳ thuê hiện có không làm phát sinh khoản đặt cọc mới. Chi phí cho phạm vi thuê bổ sung được ghi riêng trong thỏa thuận tương ứng.
+
+15.4. Sau khi Bên B hoàn tất nghĩa vụ thanh toán, Bên A phát hành phụ lục gia hạn và cập nhật thời hạn sử dụng tương ứng.
+
+15.5. Việc bổ sung khu vực canh tác hoặc thiết bị được thực hiện theo phương án và thỏa thuận bổ sung riêng.
+
+Điều 16. Chấm dứt hợp đồng và thu hồi thiết bị
+
+16.1. Hợp đồng hoặc phạm vi thuê tương ứng chấm dứt khi hết thời hạn thuê mà không được gia hạn, khi các bên có thỏa thuận chấm dứt hoặc trong trường hợp khác theo quy định áp dụng.
+
+16.2. Khi chấm dứt thuê, Bên B có nghĩa vụ phối hợp bàn giao lại thiết bị thuộc quyền sở hữu của Bên A.
+
+16.3. Bên A thực hiện tháo dỡ, thu hồi và kiểm tra tình trạng thiết bị theo quy trình bàn giao.
+
+16.4. Đối với thiết bị sử dụng chung, việc thu hồi phải được tổ chức phù hợp nhằm hạn chế ảnh hưởng đến các khu vực vẫn còn thời hạn thuê.
+
+16.5. Các khoản công nợ, nghĩa vụ tài chính và trách nhiệm liên quan đến thiết bị phải được đối chiếu, giải quyết trước khi hoàn tất thanh lý.
+
+16.6. Nếu bên thuê không hoàn tất thanh toán đợt 2 và hợp đồng bị hủy theo thỏa thuận này, tiền cọc đã thanh toán không được hoàn lại. Bên A chỉ xử lý hủy sau khi hết hạn thanh toán và đã đối soát xác nhận chưa thu khoản còn lại.
+
+Điều 17. Quyền và nghĩa vụ của Bên A
+
+17.1. Cung cấp thiết bị đúng danh mục, số lượng và chất lượng theo phương án đã xác nhận.
+
+17.2. Thực hiện lắp đặt, kiểm thử, bàn giao, bảo trì và hỗ trợ kỹ thuật theo phạm vi hợp đồng.
+
+17.3. Bảo đảm quyền sử dụng dịch vụ và truy cập dữ liệu của Bên B trong thời hạn thuê hợp lệ, theo các giới hạn kỹ thuật và điều kiện đã thỏa thuận.
+
+17.4. Thông báo kịp thời các sự cố hoặc thay đổi có ảnh hưởng đáng kể đến việc cung cấp dịch vụ.
+
+17.5. Được yêu cầu Bên B thanh toán đầy đủ, sử dụng thiết bị đúng mục đích và thực hiện nghĩa vụ bảo quản.
+
+17.6. Được kiểm tra và thu hồi thiết bị theo các điều kiện được quy định tại Hợp đồng.
+
+Điều 18. Quyền và nghĩa vụ của Bên B
+
+18.1. Nhận và sử dụng thiết bị, dịch vụ theo đúng phạm vi đã thỏa thuận.
+
+18.2. Được yêu cầu Bên A thực hiện các nghĩa vụ bảo hành, bảo trì và hỗ trợ kỹ thuật theo Hợp đồng.
+
+18.3. Thanh toán đầy đủ, đúng thời hạn các khoản phí đã được xác nhận.
+
+18.4. Bảo quản thiết bị, sử dụng đúng mục đích và không thực hiện các hành vi gây ảnh hưởng đến tính an toàn hoặc khả năng vận hành của hệ thống.
+
+18.5. Thông báo kịp thời cho Bên A khi phát hiện thiết bị hư hỏng, thất lạc hoặc hoạt động bất thường.
+
+18.6. Phối hợp với Bên A trong quá trình lắp đặt, nghiệm thu, bảo trì và thu hồi thiết bị.
+
+Điều 19. Vi phạm hợp đồng, giải quyết tranh chấp và điều khoản chung
+
+19.1. Bên vi phạm nghĩa vụ hợp đồng có trách nhiệm khắc phục vi phạm và chịu trách nhiệm đối với thiệt hại thực tế phát sinh theo thỏa thuận và quy định pháp luật áp dụng.
+
+19.2. Trường hợp phát sinh tranh chấp, các bên ưu tiên giải quyết thông qua thương lượng và hòa giải trên tinh thần thiện chí, hợp tác.
+
+19.3. Trường hợp không thể giải quyết bằng thương lượng, tranh chấp được đưa đến cơ quan có thẩm quyền theo quy định pháp luật Việt Nam.
+
+19.4. Mọi sửa đổi, bổ sung hợp đồng phải được các bên chấp thuận và ghi nhận dưới hình thức phù hợp.
+
+19.5. Hợp đồng, các phụ lục và tài liệu được các bên xác nhận là căn cứ xác định quyền, nghĩa vụ và trách nhiệm trong quá trình thực hiện.
+
+19.6. Các nội dung không được quy định cụ thể tại Hợp đồng được thực hiện theo thỏa thuận hợp pháp giữa các bên và quy định pháp luật hiện hành.

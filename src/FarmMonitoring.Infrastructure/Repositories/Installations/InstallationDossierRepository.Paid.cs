@@ -30,10 +30,16 @@ public sealed partial class InstallationDossierRepository
             accountStatus, installation?.FarmId, survey, zones, proposal.RequestedInstallationAt, payment);
     }
 
-    public async Task<DossierDecision> ConfirmPaidAsync(int id, int actor, ConfirmPaidDossier request, DateTimeOffset now, CancellationToken ct)
+    public Task<DossierDecision> ConfirmPaidAsync(int id, int actor, ConfirmPaidDossier request, DateTimeOffset now, CancellationToken ct) =>
+        ConfirmPaidCoreAsync(id, actor, request, now, ct);
+
+    internal Task<DossierDecision> ConfirmVerifiedDepositAsync(int id, int revision, DateTimeOffset now, CancellationToken ct) =>
+        ConfirmPaidCoreAsync(id, null, new ConfirmPaidDossier(revision), now, ct);
+
+    private async Task<DossierDecision> ConfirmPaidCoreAsync(int id, int? actor, ConfirmPaidDossier request, DateTimeOffset now, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockActorAsync(actor, RoleNames.FarmAdministrator, ct);
+        if (actor is int admin) await LockActorAsync(admin, RoleNames.FarmAdministrator, ct);
         var (proposal, consultation) = await LockProposalAsync(id, request.ExpectedRevision, ct);
         var prior = await db.InstallationRequests.SingleOrDefaultAsync(x => x.ProposalId == id, ct);
         if (prior?.SurveyZoneLinksJson is not null)
@@ -55,8 +61,8 @@ public sealed partial class InstallationDossierRepository
         var links = await CreateZonesAsync(farm, survey, zones, now, ct);
         consultation.Owner = owner;
         consultation.Farm = farm;
-        History(consultation, actor, ConsultationAction.CUSTOMER_BOUND, "Đã xác nhận tài khoản và nông trại lắp đặt.", now);
-        History(consultation, actor, ConsultationAction.INSTALLATION_APPROVED, "Đã xác nhận hồ sơ lắp đặt từ thanh toán PayOS.", now);
+        History(consultation, actor, ConsultationAction.CUSTOMER_BOUND, actor is null ? "Hệ thống đã liên kết tài khoản và nông trại lắp đặt." : "Đã xác nhận tài khoản và nông trại lắp đặt.", now);
+        History(consultation, actor, ConsultationAction.INSTALLATION_APPROVED, actor is null ? "Hệ thống tự xác nhận hồ sơ lắp đặt từ thanh toán PayOS." : "Đã xác nhận hồ sơ lắp đặt từ thanh toán PayOS.", now);
         var installation = new InstallationRequest
         {
             ProposalId = id, Owner = owner, Farm = farm, SubmittedByUserId = actor, SubmittedAt = now,

@@ -1320,7 +1320,7 @@ A returned request remains immutable history. The assigned engineer creates a ne
 Implementation assumption: review notes are required for approval as well as return. SRS explicitly requires a return reason and does not prescribe literal enum names or note length. Technician assignment/report/owner confirmation/final approval remain Phase 3 follow-up work.
 
 ### Installation job assignment and work queue
-POST `/api/installation-requests/{id}/jobs` requires current Administrator, an APPROVED request, active Technician and future appointment; body `{ technicianId, scheduledAt, note }`. There is at most one job per request. GET `/api/installation-jobs/technicians` is an administrator-only paginated list of active technician IDs/names. GET `/api/installation-jobs` returns scoped paginated jobs; GET `/{id}` includes the submitted survey location, proposed device lines and append-only job history. Admin sees all; Engineer requires assigned consultation; Owner requires linked identity/current farm membership; Technician requires current assignment. Job access never grants general farm access or exposes deposit/contact records.
+POST `/api/installation-requests/{id}/jobs` requires current Administrator, an APPROVED request, active Technician and future appointment; body `{ technicianId, scheduledAt, note }`. There is at most one job per request. GET `/api/installation-jobs/technicians` is an administrator-only paginated list of active technician IDs/names. GET `/api/installation-jobs` returns scoped paginated jobs; GET `/{id}` includes the submitted survey location, proposed device lines and append-only job history. Admin sees all; Engineer requires assigned consultation; Owner requires linked identity/current farm membership; Technician requires current assignment. For jobs with a linked survey, GET /api/installation-jobs/{id} includes nullable survey.email from the consultation for the assigned technician and Admin. Other readers receive no email value. The list omits email. Job access grants no general farm access or access to deposit records.
 POST `/api/installation-jobs/{id}/assignment` requires Admin and `{ expectedRevision, technicianId, scheduledAt, note }`; changes assignment/appointment on ASSIGNED or IN_PROGRESS work, resets ASSIGNED, advances revision and preserves previous events. POST `/{id}/start` requires current assigned Technician and `{ expectedRevision }`, changes ASSIGNED to IN_PROGRESS and advances revision. Stale revisions and invalid transitions return 409; nonassigned technicians return 403. Assignment checks current role/status under ordered user locks and serializes job mutations. Notifications inform the assigned technician, displaced technician and linked owner when appointment/assignment changes.
 Implementation assumptions: appointment is a single UTC instant (no duration or invented calendar conflict policy); reassignment/rescheduling resets work to ASSIGNED and requires technician start again. Starting before the appointment is allowed because SRS specifies no start-time window. Notes required, max 2000. Reports, checks, evidence images, owner confirmation and final Admin approval remain pending; IN_PROGRESS is not completion or rental activation.
 
@@ -1623,7 +1623,7 @@ Nguồn: Report 3 SRS §5.11, §5.13–5.17 (BR-001/002, FR-003–005, AT-001, O
 | POST V/proposals | Kỹ sư phụ trách | Tạo phiên bản đề xuất tại vườn khi hình thức đang áp dụng là ON_SITE. Gửi expectedRevision, expectedProcessingVersion, dữ liệu tuyến, proposedAt, preparationHours và surveyDurationMinutes. Đổi hình thức qua PUT /api/consultations/{id}/channel. |
 | POST V/review | Admin | {expectedRevision,decision:"APPROVE" hoặc "RETURN",reason}; trả sửa bắt buộc có lý do |
 | POST V/payments/confirm | Admin | {expectedRevision,paidAmountVnd,paidAt,reference,bills:[{contentType,dataBase64}]} |
-| POST V/schedule | Admin | {expectedRevision}; chốt đúng proposedAt ở revision đã duyệt, còn trong tương lai |
+| POST V/schedule | Admin (phục hồi) | {expectedRevision}; chốt đúng proposedAt ở revision đã duyệt, còn trong tương lai |
 
 Dùng `api.request` (trả về data đã bóc envelope). Preview trả 200; các mutation trong bảng trả 200 và cùng cấu trúc với GET V. Envelope HTTP thành công: `{"success":true,"data":{...},"message":null}`. 400: sai định dạng, km, URL, bill hoặc thiếu lý do; 401: chưa đăng nhập; 403: sai quyền/phân công; 404: không có lead; 409: xung đột phiên bản, biểu phí đã đổi hoặc sai bước; 422: số tiền không khớp hoặc chưa cấu hình được mức phí. Lỗi dùng envelope chung success=false/message/errors/traceId. Giữ nội dung form khi lỗi. Sau 409 đọc lại GET V; nếu biểu phí đổi, lấy preview mới rồi chủ động gửi lại. Không tự retry xác nhận tiền.
 
@@ -1634,7 +1634,7 @@ Dùng `api.request` (trả về data đã bóc envelope). Preview trả 200; cá
 1. **165 km**: POST V/fee-preview với `distanceKm: 165` trả `status: CALCULATED` và `amountVnd: 395000`.
    POST V/proposals gửi `pricingVersion` từ preview cùng thông tin tuyến đường và lịch. Backend lưu phí 395.000 VND, với `pricingMethod: CALCULATED`.
 2. **Tại vườn 0 đồng**: Preview `{"officeCode":"OFFICE_1","distanceKm":5}` → `{"status":"CALCULATED","amountVnd":0,"pricingVersion":"<token>"}`. Submit như trên với distanceKm=5, bỏ hai trường manual. Admin POST V/review `{"expectedRevision":1,"decision":"APPROVE"}` → current.reviewStatus=APPROVED, paymentStatus=NOT_REQUIRED, payment=null. Admin duyệt đồng thời chốt, current.scheduledAt khác null. Chuyến miễn phí không gọi schedule hoặc payment. Thiếu cấu hình biểu phí phải hiển thị **Chưa cấu hình biểu phí**, không hiển thị 0 đồng.
-3. **Báo giá có phí**: admin duyệt, sau đó tạo link PayOS bằng endpoint checkout. Chỉ Webhook PayOS đã xác minh hoặc thao tác đối soát Admin mới ghi nhận đã thanh toán; return URL không xác nhận giao dịch. Admin mới chốt lịch sau đó. `proposedAt` là giờ hẹn và `scheduledAt` là thời điểm admin chốt.
+3. **Báo giá có phí**: admin duyệt, sau đó tạo link PayOS bằng endpoint checkout. Chỉ Webhook PayOS đã xác minh hoặc thao tác đối soát Admin mới ghi nhận đã thanh toán; return URL không xác nhận giao dịch. B03.1 tự chốt nếu đủ điều kiện, cả khi duyệt hẹn lại có biên nhận hợp lệ. `proposedAt` là giờ hẹn, `scheduledAt` là thời điểm chốt. Khi hệ thống chốt, `scheduledBy` là null. Giữ POST V/schedule cho Admin phục hồi.
 
 Phiên bản đề xuất tăng khi gửi đề xuất mới. Duyệt, xác nhận thu và chốt áp dụng trên đúng revision. Thu hồi khi đổi sang online giữ revision cũ với trạng thái WITHDRAWN, giữ mốc phê duyệt và chốt để đối chiếu. Không có thao tác tự hoàn tiền. API khảo sát thực tế yêu cầu chuyến ON_SITE đã đến nơi có ảnh và đã bắt đầu khảo sát.
 
@@ -1675,7 +1675,7 @@ Mỗi revision định tuyến mới trả `workStartAt`, `paymentDeadlineAt`, `
 Kỹ sư phụ trách có thể gửi chuỗi `preparationDuration` và `surveyDuration` theo định dạng `HH.mm` hoặc `HHmm`. Backend ưu tiên từng trường chuỗi khi có, quy đổi thời lượng chuẩn bị sang số giờ và thời lượng khảo sát sang tổng số phút. Các trường số `preparationHours` và `surveyDurationMinutes` vẫn được hỗ trợ. Chuỗi sai định dạng hoặc có phần phút ngoài 00–59 trả HTTP 400. Quy tắc lập lịch, giới hạn thời lượng và dữ liệu lưu giữ nguyên.
 # B06.2 — Chính sách đặt cọc thuê thiết bị
 
-Admin dùng `GET /api/admin/rental-deposit-policies` để xem lịch sử, `GET .../current` để xem phiên bản hiện hành và `PUT .../current` với `{ expectedVersion, rateBps, changeReason }` để cập nhật. `rateBps` hợp lệ từ 1 đến 10000 (0,01%–100%); cập nhật sai phiên bản trả 409. CropFlex không có tỷ lệ thu riêng: toàn bộ phí đăng ký được cộng vào thanh toán lần đầu.
+Admin dùng `GET /api/admin/rental-deposit-policies` để xem lịch sử, `GET .../current` để xem phiên bản hiện hành và `PUT .../current` với `{ expectedVersion, rateBps, changeReason }` để cập nhật. `rateBps` hợp lệ từ 1 đến 10000 (0,01%–100%); cập nhật sai phiên bản trả 409. Phương án mới thu tiền cọc thuê theo tỷ lệ hiệu lực. Snapshot đã tồn tại giữ số tiền ban đầu để đối soát.
 
 Khi Admin khởi tạo giữ kho qua `POST /api/consultations/{id}/proposals/{proposalId}/stock-hold`, hệ thống lấy các tổng giá từ snapshot Zone của DeviceProposal đã duyệt và ghi một `rental_deposit` gắn với hold. API khởi tạo hiện hữu vẫn trả 204; gọi lại không tạo hoặc tính lại snapshot cọc.
 
@@ -1762,18 +1762,26 @@ Danh sách quản trị `GET /api/consultations` trả thêm `ownerId` (null n�
 - Màn Admin dùng `ownerId` trong chi tiết tư vấn để nhận biết khách hiện hữu. `farmId: null` là tình trạng hợp lệ lúc tiếp nhận. Form liên kết Farm về sau chỉ có thể liên kết với đúng chủ đã gắn.
 - `GET /api/consultations/{id}/assignment-candidates` giữ cấu trúc cũ. Với hồ sơ đã có lịch đủ điều kiện giao lại, `blockedReasons` có thể chứa lý do trùng lịch hoặc vướng công tác. Dùng `canAssign` để bật/tắt chọn AE và hiển thị lý do. `POST /api/consultations/{id}/assign` vẫn kiểm tra lại tại lúc giao.
 
-## B9.1.3 — Phân loại SKU, điểm đề xuất và GPS KTV
+## B9.1.3 — Phân loại SKU, số lượng và GPS KTV
 
 ### Xác nhận vị trí tại hiện trường
 
+- `GET /api/installation-jobs/{jobId}/field-work` trả thêm `devices[].driverCode` và `devices[].sensorBoardCode` (có thể null) từ loại thiết bị để tra `GET /api/installations/hardware-catalog`. Giao diện lọc theo Zone và chân khả dụng. Backend vẫn kiểm tra liên kết khi lưu bản nháp.
+- `GET /api/installation-jobs/{jobId}/field-work/trips/{tripId}/arrival-images` trả mảng EvidenceImageData của chuyến thuộc nhiệm vụ cho KTV được giao hoặc Admin. Không cần báo cáo. Không có ảnh trả [], sai chuyến trả 404. Không lưu cache.
 - `GET /api/installation-jobs/{jobId}/field-work/devices/{serialId}/sensor-gateway-options` cho KTV phụ trách chọn Sensor Gateway đang hoạt động và khả dụng cho serial đã xuất kho. Trả tên và mã IoT để gửi qua `hardwareCode` trong API lưu vị trí hiện có.
+
+- MF01-UC-015 v2. `PUT /api/installation-jobs/{jobId}/field-work/reports/draft` giữ nguyên FieldReportInput, expectedRevision và HTTP 204. Chỉ gửi geometry đã xác nhận cùng các trường nháp đang giữ. Không gửi comparison. Sau khi lưu, đọc lại `GET /api/installation-jobs/{jobId}/field-work`. Báo cáo đã gửi dùng `GET /api/installation-jobs/{jobId}/field-work/reports/{reportId}`.
+- Đọc `actualGeometry.farm.comparison` hoặc `actualGeometry.zones[].shape.comparison` theo zoneId. Farm OFFICIAL, phạm vi chưa lưu và hồ sơ cũ có thể thiếu kết quả. INSUFFICIENT_DATA có metrics null và points rỗng. COMPUTED có algorithmVersion, calculatedAt, geometryId (SHA-256 của cặp vòng chuẩn hóa theo thứ tự), surveyPointCount và actualPointCount (đỉnh polygon, bỏ đỉnh đóng vòng). Các trường areaM2 cũ giữ cách tính cũ. Dùng riêng metrics cho đối chiếu.
+- points[] gồm sequence, latitude, longitude, segmentStart, segmentEnd (đánh số từ 1, cạnh cuối về 1), referenceLatitude, referenceLongitude và distanceMeters. GeoJSON theo [kinh độ, vĩ độ]. Dùng gốc tại tâm hộp bao AE, hệ số mét trên radian bằng N cos φ và M với bán kính cong WGS84 tại vĩ độ gốc. Hình chiếu giới hạn trong đoạn, hòa chọn cạnh đầu tiên. Mô hình phẳng cục bộ cho phạm vi nông trại.
+- comparison.tolerance có giá trị WITHIN (Hausdorff ≤ 3 m và chênh diện tích ≤ 5%), LARGE (trên 5 m), REVIEW (còn lại) hoặc null (thiếu dữ liệu hoặc phiên bản cũ). POST reports trả 400 nếu REVIEW hoặc LARGE thiếu giải trình đã lưu của Farm hoặc Zone tương ứng. PUT reports/draft cho phép lưu trước khi giải trình trừ trường hợp thay đổi phạm vi thuê.
+- metrics gồm surveyAreaM2, actualAreaM2, areaDifferenceM2, areaDifferencePercent (trị tuyệt đối so với AE), intersectionAreaM2, unionAreaM2, surveyOnlyAreaM2, actualOnlyAreaM2, iouPercent, pointMeanDistanceMeters, pointMaxDistanceMeters, actualToSurveyMeanMeters, surveyToActualMeanMeters, boundaryMeanDistanceMeters, hausdorffDistanceMeters và maxSampleGapMeters. Mỗi hướng tích phân hình thang theo chiều dài, chia đều từng cạnh với bước mục tiêu max(0,25 m, chu vi / 8192). Giữ cả hai đầu mút. Hausdorff rời rạc là cực đại chung. Sai số lấy mẫu cực đại trong mặt phẳng không quá nửa khoảng cách mẫu lớn nhất vì hàm khoảng cách tới đường biên có hệ số Lipschitz 1. Giới hạn này không bao gồm sai số phép chiếu hoặc GPS.
 
 - `PUT /api/installation-jobs/{jobId}/field-work/reports/draft` nhận thêm `geometry.scopeDiscrepancies` tùy chọn. Mỗi mục có `zoneId` (null cho Toàn Farm), `discrepancy` và `changesAgreedScope`. Mỗi phạm vi chỉ xuất hiện một lần và phải thuộc nhiệm vụ. Ghi chú tối đa 4.000 ký tự và bắt buộc khi bật cờ ảnh hưởng phạm vi thuê. `GET .../field-work` trả danh sách trong `actualGeometry.scopeDiscrepancies`. Cờ tổng hợp `actualGeometry.changesAgreedScope` vẫn dùng để chặn duyệt hồ sơ nếu bất kỳ phạm vi nào bị ảnh hưởng.
 
-- `GET /api/installation-jobs/{jobId}/field-work` trả `surveyGeometry.proposedDevicePoints` của thiết bị theo Zone từ phiên bản AE đã được duyệt. Mỗi điểm có `key`, `proposalLineId`, `name`, `sku`, `equipmentScope`, `zoneId`, `latitude` và `longitude`. Vị trí Zone có thể tham chiếu `sensorGatewayKey`. UAV và UAV Gateway cấp Farm bỏ qua điểm AE cũ khi xác nhận thiết bị.
-- `PUT /api/installation-jobs/{jobId}/field-work/devices/{serialId}` dùng `serialId` của phiếu xuất đã duyệt và `expectedRevision`. Dòng có điểm đã duyệt yêu cầu `proposedPointKey` đúng dòng SKU và phạm vi. Backend giữ khóa đang gắn với serial hoặc chuyển khóa sang spare đã thay. Hồ sơ legacy có dòng chưa có điểm vẫn lưu vị trí thực tế như trước.
-- Thiết bị Zone và UAV phải gửi cặp tọa độ xác nhận trong ranh giới thực tế tương ứng. GPS gốc là cặp tùy chọn và có thể ở ngoài. Khác điểm AE đã chọn hoặc GPS gốc ở độ chính xác lưu cần `positionAdjustmentReason`. UAV Gateway cấp Farm bỏ trống hoặc gửi null cho cả tọa độ xác nhận lẫn GPS gốc.
-- `devices[]` trả riêng `equipmentScope`, `proposedPointKey`, tọa độ xác nhận, GPS gốc, lý do, `positionConfirmed`, `confirmedByUserId` và `confirmedAt`. `positionConfirmed` độc lập với `passed`. Sau thay spare, khóa điểm xuất hiện trên serial mới trước khi KTV xác nhận lại. `canConfigureFarm` chỉ bật cho KTV được phân công trong fixture cô lập.
+- `GET /api/installation-jobs/{jobId}/field-work` không cấp điểm đề xuất AE. Trường cũ `surveyGeometry.proposedDevicePoints` có thể null. Checklist bỏ device-position và device-connection.
+- `PUT /api/installation-jobs/{jobId}/field-work/devices/{serialId}` kiểm tra serial đã xuất, SKU, phạm vi và expectedRevision. Không dùng proposedPointKey.
+- Thiết bị Zone và UAV phải gửi cặp tọa độ xác nhận trong ranh giới thực tế tương ứng. GPS gốc là cặp tùy chọn và có thể ở ngoài. Khi chỉnh GPS, `positionAdjustmentReason` là tùy chọn cho SENSOR và SENSOR_GATEWAY thuộc Zone, vẫn bắt buộc với UAV. UAV Gateway cấp Farm bỏ trống hoặc gửi null cho cả tọa độ xác nhận lẫn GPS gốc.
+- `devices[]` trả riêng `equipmentScope`, tọa độ xác nhận, GPS gốc, lý do, `positionConfirmed`, `confirmedByUserId` và `confirmedAt`. `positionConfirmed` độc lập với `passed`. Sau thay spare, KTV xác nhận lại vị trí serial mới. `canConfigureFarm` chỉ bật cho KTV được phân công trong fixture cô lập.
 - `POST /api/installation-jobs/{jobId}/field-work/devices/{serialId}/faults` nhận `expectedRevision`, `reason`, `images` tùy chọn và `replacementSerialId` tùy chọn. KTV được phân công có thể báo lỗi UAV/UAV Gateway cấp Farm trong nhiệm vụ hiện hành. Nếu chọn replacement, Backend yêu cầu serial dự phòng đã xuất cho cùng nhiệm vụ, chưa được dùng/báo lỗi và có cùng SKU; serial đó được chuyển vào dòng Farm của serial lỗi. Serial hỏng được giữ lịch sử và trạng thái damaged để bàn giao kho. Sau thay UAV Gateway cấp Farm, KTV cấu hình và ghép serial mới với UAV trước khi kiểm thử lại. Cấu hình Farm tổng quát ngoài luồng thay thế vẫn theo giới hạn fixture cô lập.
 
 ### Kết nối hiện trường
@@ -1803,7 +1811,7 @@ All three routes under `/api/admin/inventory/imports` require FarmAdministrator.
 
 An imported `UAV`, `UAV_GATEWAY` or `SENSOR_GATEWAY` can be published with validated technical specifications and an empty measurement list. Sensors and legacy SKUs still require measurements. Confirming publication still requires an active SKU, in-stock equipment, an image, a description and a valid rental price.
 
-The template uses the installation hardware catalog for DriverCode and BoardProfile. The generated formula in `San_Pham` column G displays measurements for the selected driver. The parser accepts the original generated formula, a blank cell or matching text. Backend derives the stored measurements from its catalog. A workbook using the former one-sheet layout needs conversion to the new template.
+The template uses the installation hardware catalog for sensor DriverCode. Sensor gateways default to NODEMCU_V2_ESP12E on the server. The generated formula in `San_Pham` column G displays measurements for the selected driver. The parser accepts the original generated formula, a blank cell or matching text. Backend derives the stored measurements from its catalog. A workbook using the former one-sheet layout needs conversion to the new template.
 
 Preview is read-only and returns HTTP 200 with `categories`, `products`, `serials`, `issues: [{sheet,row,column,message}]`, `totalDevices`, `validDevices` and `totalPurchaseValue` for readable workbooks. File-level validation can return 400 before preview. Confirmation validates again in a transaction and returns HTTP 200 with `{receipts: [{id,code,quantity}], alreadyImported}`. Validation issues return 400 with the first location and reason. A concurrent unique-key conflict may return 409. Replaying identical file bytes returns the saved receipts with `alreadyImported: true`. Manual `POST /imports` accepts one entry (SKU) with optional request-level `quantity` as described below; without quantity the legacy one-serial behavior remains.
 
@@ -1861,13 +1869,14 @@ Without requestId, a successful repeat of an automatic import creates a new rece
 
 KTV dùng JWT và quyền theo công việc cho GET `/api/installation-jobs/{jobId}/field-work/connections` và PUT các mục con `/assign-uav`, `/sensor-gateways/{serialId}`. Cặp UAV và gateway quản lý qua `Gateway.UavId`. Cấu hình cụm tái sử dụng `gateway_sensor_registrations` và binding kênh. GET `/api/device/installation-configurations` và POST `/{id}/acknowledge` dùng device credential và chỉ phục vụ phiên bản hiện hành được gán. ACK ghi nhận việc nhận phiên bản. Hợp đồng payload và giới hạn phần cứng được mô tả trong `docs/devices/HANDOVER_MF02_BACKEND_DELTA.md`.
 
+MF01 trả `canLinkFarm`, `farmLinked` trong GET field-work. PUT `connections/assign-uav` nhận `{"expectedRevision":49,"uavSerialId":6,"uavGatewaySerialId":7,"confirmFarm":true}` cho cặp di động. Không cần tọa độ. Cấu hình dùng lại FieldWiring. Xem `setupIssues` và GET `/api/installation-jobs/{jobId}/device-setup/{serialId}` để phân biệt xác thực, ACK và kiểm thử.
+
 - `PUT /api/admin/inventory/products/{id}` nhận `deploymentRole` cùng dữ liệu hiện hành. Giá trị gồm `UAV`, `UAV_GATEWAY`, `SENSOR_GATEWAY`, `SENSOR`, `OTHER`, hoặc chuỗi rỗng để bỏ phân loại. Bỏ trường khỏi request để giữ giá trị cũ. Danh mục tư vấn `GET /api/consultations/rental-catalog` trả cùng trường. SKU legacy mặc định chưa phân loại.
-- Báo cáo `PUT /api/consultations/{id}/online-report/draft` có thể lưu `devicePoints: [{key, zoneKey, publicContentId, latitude, longitude, sensorGatewayKey?}]`. `sensorGatewayKey` là định danh điểm dự kiến. Khi gửi báo cáo có điểm hoặc có SKU đã phân loại, Backend kiểm số điểm theo số lượng từng SKU/Zone, điểm trong ranh giới và quan hệ cảm biến đến Sensor Gateway cùng Zone. SKU UAV/UAV Gateway thuộc nhóm Farm.
+- `PUT /api/consultations/{id}/online-report/draft` lưu SKU và số lượng theo Zone. Trường devicePoints cũ được bỏ khỏi nội dung mới. Giữ kiểm tra khả năng kết nối theo số lượng thiết bị.
 - Bản nháp có thể lưu `content.farmDevices` với `devices: [{publicContentId, quantity}]`, `landingPoints: [{key, publicContentId, latitude, longitude}]` và `gatewayMounts: [{publicContentId, uavLandingPointKey}]`. Response có `farmDevices.pricing` khi thời hạn các Zone đã hợp lệ. Backend xác định loại thiết bị và giá từ danh mục. Khi gửi báo cáo, Backend kiểm tra giá hiện hành, tồn khả dụng, số điểm và liên kết theo SKU. Duyệt và đặt cọc phương án Farm chỉ mở bằng đăng ký dịch vụ trong fixture kiểm thử cô lập. Ứng dụng chạy thông thường trả 409 cho đến khi hoàn thiện luồng cấp phát và lắp đặt.
 - Trong fixture kiểm thử, duyệt báo cáo lưu `equipmentScope: "FARM"` với `surveyZoneId: null` và giữ kho theo cả hai phạm vi. API phương án có `farmEquipment`; hợp đồng có `snapshot.farmEquipment`. Dùng các tuyến đặt cọc và `POST /api/installation-dossiers/{id}/confirm-paid` hiện có để đối soát, liên kết chủ Farm và chuẩn bị phát hành. FarmOwner xác nhận đúng phiên bản/hash ở `POST /api/electronic-rentals/{id}/confirm`; xác nhận chỉ đáp ứng điều kiện phân công, chưa kích hoạt thuê.
 - `GET /api/consultations/{id}/online-report?focusReportId=...` trả nội dung phiên bản được yêu cầu và phiên bản mới nhất, nếu người gọi được phép đọc. Phiên bản yêu cầu kèm `history` chỉ chứa metadata phiên bản. Cách gọi cũ không đổi.
-- `PUT /api/installation-jobs/{jobId}/field-work/devices/{serialId}` có thể nhận `rawGpsLatitude`, `rawGpsLongitude`, `positionAdjustmentReason`. Gửi cặp GPS gốc hoặc bỏ cả hai. GPS gốc ngoài Zone được giữ làm tham chiếu. Tọa độ xác nhận vẫn phải trong Zone. Khi tọa độ xác nhận khác GPS gốc, cần lý do.
-- API cấu hình thực tế của KTV nhận `proposedPointKey` tùy chọn. API đọc `field-work` trả danh sách điểm theo dòng phương án trong `surveyGeometry.proposedDevicePoints` và khóa đã đối chiếu trong `devices[].proposedPointKey`. Điểm phải thuộc đúng dòng SKU và Zone của serial trong cùng công việc. Thay đổi tọa độ đề xuất cần lý do. Liên kết này chỉ để đối chiếu.
+- `PUT /api/installation-jobs/{jobId}/field-work/devices/{serialId}` có thể nhận `rawGpsLatitude`, `rawGpsLongitude`, `positionAdjustmentReason`. Gửi cặp GPS gốc hoặc bỏ cả hai. GPS gốc ngoài Zone được giữ làm tham chiếu. Tọa độ xác nhận vẫn phải trong Zone. Với SENSOR và SENSOR_GATEWAY trong Zone, KTV có thể chỉnh điểm mà không gửi lý do. Form xác nhận vị trí gửi `functionalCheck: false`.
 - Migration `20261204073244_B913EquipmentScope` thêm phạm vi `ZONE` hoặc `FARM` cho dòng phương án và cấu hình lắp đặt. Phản hồi đọc dòng phương án, yêu cầu chuẩn bị kho và yêu cầu hiện trường có `equipmentScope`. Khóa Zone của dòng Farm có thể là `null`. Phản hồi snapshot hợp đồng hỗ trợ `farmEquipment` riêng khi dữ liệu này đã được lưu. API duyệt và ghi cấu hình Farm vẫn đang chặn vì chưa hoàn thiện luồng xuất kho và liên kết serial.
 - Trong fixture Farm cô lập, KTV gửi `POST /api/installation-jobs/{jobId}/stock-preparation/quantities` với `{expectedRevision, spares:[{typeId,quantity,reason}]}`. Thiết bị chính lấy từ `requirements` theo dòng phương án. Dòng Farm có `equipmentScope: "FARM"` và `zoneId: null`. Phản hồi báo cáo có `spareQuantities`, và màn chuẩn bị trả `serialEntryOpensAt` theo lịch công tác.
 - Admin dùng `POST /api/admin/inventory/stock-requests/{id}/review` với `{expectedVersion,approve,reason}` cho cả hai bước. `QuantityPending` là duyệt số lượng, `Pending` là duyệt serial xuất kho. Bước đầu chỉ giữ thêm số lượng dự phòng. KTV gửi serial đúng SKU và số lượng đã duyệt qua `POST /api/installation-jobs/{jobId}/stock-preparation/submit`. Bước sau ghi chuyển động kho, đặt serial thành `Issued` và công việc thành `READY_TO_TRAVEL`. Giữ chốt Farm ngoài fixture kiểm thử.
@@ -1904,13 +1913,13 @@ Catalog động và profile lắp đặt cũ là hai hợp đồng riêng. `driv
 - `GET /api/admin/inventory/products` và `/publication-candidates`: thêm `firmwareDriverId: number | null`, `firmwareDriver: { id, driverCode, driverVersion, boardType, firmwareVersion, displayName, interfaceType, status } | null`.
 - `POST /api/admin/inventory/imports`: mỗi entry có `firmwareDriverId` tùy chọn. SKU mới nhận ID dương, đã phát hành, ACTIVE và được phân loại SENSOR. Không kết hợp với profile Sensor Gateway. Các dòng cùng SKU phải dùng cùng ID; bỏ trống kế thừa lựa chọn chung. SKU đã có không được thay binding qua nhập serial. ID explicit khác SKU bị từ chối.
 - `PUT /api/admin/inventory/products/{id}`: `firmwareDriverId` bỏ qua/null giữ binding, `0` xóa binding, ID dương thay binding. Binding mới yêu cầu ACTIVE; SKU phải có `deploymentRole: "SENSOR"`. Có thể giữ binding đã DEPRECATED để cập nhật thông tin khác. Chuyển vai trò khỏi SENSOR phải xóa binding trong cùng request.
-- Sau tích hợp mẫu MF01 ba sheet (07/12/2026), `FirmwareDriverId` nằm ở cột K của `San_Pham`, nhận ID nguyên dương hoặc ô trống; không nhận công thức. Mẫu ba sheet trước đó thiếu cột K vẫn hợp lệ. Quy tắc mẫu một sheet 10/11/13/14 cột của Phase7 đã được thay thế; tải lại mẫu hiện hành. Preview trả `products[].firmwareDriverId` và lỗi theo sheet/dòng/cột; confirm kiểm tra lại catalog trong transaction. Nếu driver bị deprecated sau preview thì SKU mới bị từ chối khi confirm. SKU cũ bỏ trống ID sẽ giữ binding, kể cả binding DEPRECATED; nhập serial không được thay binding.
+- `GET /api/installations/hardware-catalog` trả `drivers[]` (code, label, signal, measurements) và `boards[].pins`. POST nhập kho và PUT chỉnh sửa SKU nhận `driverCode`. Mẫu `San_Pham` tạo cột F từ cùng danh sách, cột G suy ra phép đo và kết thúc phần nhập ở I. SKU cảm biến bắt buộc có DriverCode hợp lệ. Backend tự chọn NODEMCU_V2_ESP12E cho Sensor Gateway. Vẫn đọc mẫu cũ có `BoardProfile` tại J và tùy chọn `FirmwareDriverId` tại K, kiểm tra ID khi có giá trị. Bỏ trống giữ liên kết cũ. Không dùng API catalog firmware làm nguồn dropdown trong kho.
 - Giữ policy Admin hiện hành, envelope và mã lỗi 400/401/403/409. Catalog và inventory dùng chung transaction advisory lock khi ghi để tuần tự hóa với deprecation. Receipt, serial và SKU vẫn được ghi nguyên tử; không phát sinh endpoint vận hành thiết bị ở Phase 7.
 
 Ví dụ tạo SKU (ID 91 chỉ là dữ liệu minh họa, phải lấy từ API của môi trường):
 
 ```json
-{"newType":true,"entries":[{"sku":"SENSOR-MODEL-A","deviceCode":"SERIAL-001","title":"Cảm biến mẫu","firmwareDriverId":91,"image":{"contentType":"image/png","dataBase64":"<ảnh hợp lệ>"}}]}
+{"newType":true,"entries":[{"sku":"SENSOR-MODEL-A","deviceCode":"SERIAL-001","title":"Cảm biến mẫu","driverCode":"DHT11","firmwareDriverId":91,"image":{"contentType":"image/png","dataBase64":"<ảnh hợp lệ>"}}]}
 ```
 
 Nhập tiếp serial giữ binding: `{"entries":[{"sku":"SENSOR-MODEL-A","deviceCode":"SERIAL-002"}]}`. Khi đổi binding qua PUT, gửi đủ `title`, `measurements` theo hợp đồng cũ cùng `deploymentRole: "SENSOR"` và `firmwareDriverId` mới. Response GET trả mã/phiên bản từ catalog, không sao chép metadata vào từng serial.
@@ -1954,7 +1963,16 @@ For the full notification page, `term` searches subject, message and internal re
 
 To run the notification browser fixture, set `B942_SCROLL_VERIFY=1` in the test process and run `scripts/Test-Postgres.ps1 -Configuration Release -PaidBrowserTests`. The runner uses a disposable database and PayOS mock.
 
-## CropFlex and crop conversion
+## Electronic rental terms versioning
+
+- `GET /api/electronic-rentals/terms/template` returns a starter template for Admin review without saving a version. The editor never requests the template, including for the first version. Cancellation requires a verified signed document and its own saved policy. Ambiguous deposit wording sets financialReviewRequired without triggering a refund.
+- `POST /api/electronic-rentals/terms` accepts optional `expectedVersion` with the approved company fields and terms. Use the current ID, or zero for an empty history. Saving requires one or more titled articles with content and consecutive numbering from article 1. Set rates and amounts through the rental proposal. A concurrent change returns `409`. Invalid terms return `400` with the `terms` field in `errors`. Each successful save appends a version. The company name, registered address, tax ID, representative and contact are required and limited to 300 characters each. The terms limit is 32,000 characters. Numbered Markdown headings are accepted. Invalid fields return `400` with entries in `errors`. The placeholder `0000000000` is accepted only in demonstration mode in Development, Demo or Testing. `POST /api/electronic-rentals/terms/initialize` requires the same company fields for the first save. If a version already exists it returns its ID without changing it.
+- Admin rental views expose `termsReviewRequired` when the current terms prevent publication. `POST /api/electronic-rentals/{id}/publish` returns `409` when the current terms are incompatible with publication. New PDFs identify the saved terms version by ID and contain its full list of articles. An existing issued document remains downloadable and signable under its original terms. The confirmation receipt and any new annex retain the issued contract’s demonstration status. Each issued document keeps its original terms, file hash and consent.
+- `GET /api/zone-expansions/{id}` exposes `termsReviewRequired` on affected quotes. For a new checkout, request a fresh final quote and confirm its version and hash. If an earlier estimate used retired terms, the replacement final quote requires an approved clean version. Existing PayOS orders use their original quote and amount. Pending or uncertain orders require reconciliation before replacement.
+
+## Crop conversion and retired CropFlex sales
+
+The consultation policy route `GET /api/consultations/{id}/crop-flex-policy` and the admin `GET /api/admin/crop-flex-policies`, `GET/PUT /api/admin/crop-flex-policies/current` routes were removed. Draft save and submit discard legacy CropFlex selections, including restored Zone drafts. Approving an earlier pending report with a paid package returns `409`; return it for revision. A new PayOS order with an obsolete package fee returns `409`. Existing issued orders remain reconcilable. Zone-expansion estimates and newly versioned final quotes price rent only; owners decline the obsolete preliminary quote or regenerate the obsolete final quote and confirm its new version and hash. Crop conversion and settlement continue with existing entitlements when applicable.
 
 `GET /api/installations/hardware-catalog` and the three-sheet inventory workbook expose `SOIL_MOISTURE` for the analog `soil_moisture` driver. Manual imports, SKU updates and Excel preview/import accept the legacy spelling `SOIL_MOISTURE_ANALOG` and normalize the stored SKU code. Previously saved installation configuration payloads preserve their original version/hash and acknowledgement.
 
@@ -2008,6 +2026,8 @@ The server rechecks scope, role, revision and renewal state before modifying a t
 
 - GET `/api/installation-jobs/{id}` giữ revision và phạm vi truy cập hiện hành. `progress` là hình chiếu đọc dành cho Admin và KTV được phân công trên nhiệm vụ có hạn tiếp nhận. `stage` nhận INTAKE, PREPARATION, TRAVEL, FIELD hoặc HANDOVER. `responsible` và `instruction` hướng dẫn bước chính. `acceptance` là kết quả vòng gần nhất. `contractConfirmed`, `paymentVerified`, `activated` là bằng chứng theo nguồn. Null nghĩa là chưa có dữ liệu cho chỉ báo này. `outstandingReturns` đếm serial còn phải kiểm tra sau khi về. Không dùng chỉ báo này để quyết định quyền, thời hạn thuê hoặc thay thế đối soát.
 - GET `/api/installation-jobs/pending-tasks?page=1&pageSize=5` yêu cầu ReviewInstallations và tài khoản Admin đang hoạt động. Phân trang theo quyết định. Mỗi dòng có `id` của yêu cầu, `jobId`, `farm`, `technician`, `action` và `reportId` nếu có. ASSIGN và REASSIGN mở yêu cầu, QUANTITY và ISSUE mở phiếu kho, REVIEW mở báo cáo, DISPUTE mở nghiệm thu, SCHEDULE và RETURN mở nhiệm vụ. Một công việc có thể cần nhiều quyết định.
+- B03 dùng `POST /api/installation-jobs/{jobId}/stock-preparation/discrepancy` với `expectedRevision`, `reportId`, `items: [{serial, reason}]`. Danh sách có ít nhất một mã, mỗi mã duy nhất đang khóa trên phiếu. Lý do gồm tình trạng và mô tả, tối đa 800 ký tự mỗi mã. Vẫn nhận cặp `serial`, `reason` cũ nếu không có `items`. Thành công trả về phiếu `PickupBlocked` và `pickupIssue` gồm các dòng sự cố. Admin dùng review với `resolveDiscrepancy=true`, `approve=true` và phiên bản hiện tại. Thiếu mã thay trả 409 và giữ nguyên phiếu.
+- B03 với `automaticAllocation=true` dùng `serialEntryOpensAt` làm giờ nhận dự kiến. KTV dựa vào `canReceiveEquipment` và `equipmentPickupBlockedReason`. Khi phiếu đã cấp và thiết bị đã được đối chiếu, gửi `POST /api/installation-jobs/{jobId}/stock-preparation/receive` với `expectedRevision`, `reportId` và `receivedInFull=true`. Giờ nhận sớm hoặc muộn không chặn xuất kho. `receivedAt` lưu giờ máy chủ lần nhận thành công đầu tiên, kể cả khi gửi lại. Lịch hoặc serial không còn khớp trả 409.
 - Tiếp tục dùng stock-preparation cho khả năng nhận hàng và lý do chặn. field-work cung cấp trips, canWork, canReview, reportReadiness, verification và stockReturns. Chỉ ghép chỉ báo tiến độ và thực địa khi cùng revision. Khi xung đột, tải lại trạng thái trước khi thao tác. GET không thay đổi trạng thái hay trả credential.
 
 ## B9.9 · MF01 installation follow-up visits
@@ -2195,3 +2215,129 @@ Service and rent supplement checkout preserve existing contracts and guards. Res
 - GET /api/installation-jobs/{jobId}/stock-preparation/serials excludes active installation and service material claims. Search still returns at most 50 codes. POST check-serial validates an exact scanned code without reserving it. Only successful submission claims serials.
 - POST /api/admin/inventory/stock-requests/{id}/review accepts optional integer expectedJobRevision from the jobRevision of the review view alongside required expectedVersion, approve and reason. Updated UI sends both. An outdated job revision on a new decision returns 409. Reload the report and check the assignment before retrying. Repeating an already approved decision on the latest report keeps the existing no-op behavior. Legacy clients without the extra field retain report-version and locked current-state checks.
 - The warehouse source selector reads the existing service-jobs, rental-supplements and rental-retrievals APIs under their own permissions. No combined write API. Bulk return edits the local manifest only. Existing revision, condition and evidence rules still apply to each serial at submission.
+
+
+### B03.1 · Tiếp tục xử lý sau khi ghi nhận cọc PayOS
+
+Webhook và POST `/api/payments/payos/{orderCode}/reconcile` lưu cọc trước khi tự tạo hồ sơ. Nếu hồ sơ đủ điều kiện, hệ thống tạo yêu cầu lắp đặt, liên kết hợp đồng và thông báo bên thuê. `submitted_by_user_id` và người duyệt để trống cho hệ thống. Admin vẫn có thể dùng GET `/api/installation-dossiers/{proposalId}/paid` và POST `/api/installation-dossiers/{proposalId}/confirm-paid` với `expectedRevision` khi cần phục hồi. Kết quả thanh toán thành công không bảo đảm hồ sơ đã được tạo. Dùng `installationRequestId` để nhận biết hồ sơ đã liên kết.
+
+## MF01 · Xác nhận Pi trước khi ghép UAV
+
+KTV được phân công gọi `PUT /api/installation-jobs/{jobId}/field-work/connections/assign-uav` trong giai đoạn lắp đặt. Ví dụ với mã dòng serial đã cấp của công việc
+
+```json
+{"expectedRevision":8,"confirmFarm":true,"confirmPiOnly":true,"uavGatewaySerialId":2}
+```
+
+Không gửi UAV, tọa độ hoặc ghi chú ở bước này. Khi đã ghép vật lý, tải lại revision và gửi `confirmFarm: true` cùng hai trường `uavSerialId` và `uavGatewaySerialId`, bỏ `confirmPiOnly`. Thành công trả 204. Sai phạm vi, sai revision, thiết bị lỗi hoặc đang được giữ sẽ bị từ chối. Cấu hình mặt đất có `commissioningScope = GROUND_COMMISSIONING`, `mountedUavId = null`. Cấu hình đã ghép giữ định dạng cũ. Chỉ ACK phiên bản và hash hiện hành.
+
+## MF01 Installation Ground Test
+
+**IMPLEMENTED trong môi trường `Testing`**. Ngoài môi trường này controller từ chối trước xử lý nghiệp vụ (404 sau xác thực). Không bật Testing trên máy triển khai. Đây là giao thức thử tại mặt đất trước nghiệm thu, độc lập với installation flight test, mission và `collection-targets`. Không gửi các bản ghi này qua `sync` vận hành.
+
+### Kỹ thuật viên
+
+Dùng JWT của KTV phụ trách và tiền tố `/api/installation-jobs/{jobId}/field-work/ground-tests`. Thành công HTTP 200 với `{"success":true,"data":...,"message":null}`. GUID dùng dạng D. Các mốc thời gian của phiên là ISO 8601 UTC do Backend cấp.
+
+| Thao tác | Đầu vào | data |
+|---|---|---|
+| GET | Không có | Mảng Session mới nhất trước |
+| GET /readiness | Lặp query `sensorGatewaySerialIds=41` hoặc bỏ để xét mọi cụm hiện hành | `{canPrepare,canStart,blockers,scope}` |
+| POST | `{"expectedRevision":7,"executionId":"8a2b5b17-9f36-434d-af60-d9bcd6cb7991","sensorGatewaySerialIds":[41]}` | Session |
+| GET /{sessionId} | Không có | Session kèm evaluation theo từng cảm biến |
+| POST /{sessionId}/cancel | expectedRevision của job và executionId của phiên | Session |
+| POST /{sessionId}/retry | Như POST tạo, chọn cùng tập serial, executionId mới, phiên cũ đã đóng | Session mới với retryOf |
+
+Chọn 1–20 ID serial kho khác nhau của ESP, không dùng ID node hay Gateway. Backend tự ánh xạ và chụp snapshot. Một Pi chỉ có một phiên mở. Lặp cùng executionId chỉ trả phiên cũ khi cùng job, KTV, revision, tập serial và retryOf. Thao tác này không tăng revision công việc. `SESSION_ACTIVE` yêu cầu xem phiên hiện tại.
+
+Điều kiện cứng gồm lắp mới IN_PROGRESS, đúng chủ Farm đã kích hoạt hoặc hồ sơ lắp mới đủ điều kiện bên dưới, chuyến đang lắp, Pi đã cấp và xác nhận chưa ghép UAV, credential hợp lệ, không xung đột mission/đặt chỗ/kiểm thử bay, cụm GROUND_COMMISSIONING hiện hành, registration, Zone, node, phần cứng, firmware vật lý và kênh khớp. Khi thiếu, scope null và blockers có mã như `JOB_NOT_INSTALLING`, `TRIP_NOT_OPEN`, `GROUND_PI_REQUIRED`, `PI_CREDENTIAL_REQUIRED`, `GATEWAY_BUSY`, `FARM_SCOPE_CHANGED`, `ZONE_SCOPE_CHANGED`, `TARGET_OUTSIDE_SCOPE`, `CLUSTER_NOT_CURRENT`, `REGISTRATION_CHANGED`, `FIRMWARE_NOT_CURRENT`, `PHYSICAL_FIRMWARE_REQUIRED`, `FIRMWARE_MAPPING_CHANGED`, `SENSOR_MAPPING_CHANGED`, `CHANNEL_MAPPING_CHANGED`.
+
+Có thể PREPARED khi còn chờ một trong các điều kiện sau. Phải giải quyết tất cả để start, gửi records và complete.
+
+- `PI_HEARTBEAT_REQUIRED`, `CAPABILITY_STALE` yêu cầu heartbeat Pi và báo cáo ESP có tuổi dưới 2 phút, không ở tương lai.
+- `PI_CLUSTER_ACK_REQUIRED` yêu cầu Pi ACK đúng cluster qua `POST /api/device/installation-configurations/{clusterConfigurationId}/acknowledge`.
+- `FIRMWARE_APPLIED_REQUIRED` yêu cầu receipt mới nhất APPLIED khớp Pi, ESP, node, sensorVersion và payloadHash qua `POST /api/device/gateways/{gatewayId}/sensor-configurations/{sensorConfigurationId}/ack`. Pi phải kiểm tra phản hồi provisioning ký từ ESP trước khi chuyển tiếp. Backend tin cậy Pi đã xác thực ở ranh giới này. Không ghi SensorGatewayAcknowledgedAt thay ESP.
+
+#### Kết quả cảm biến trên chi tiết phiên của KTV
+
+Chỉ GET chi tiết của KTV trả thêm `data.evaluation`. Danh sách, API Pi và định dạng receipt giữ nguyên.
+
+```text
+Evaluation(finalized, passed, failed, sensors[])
+SensorResult(zoneId, sensorGatewayId, sensorNodeId, registrationId, setupId,
+             serialId, serial, driverCode, status, sampleKey, recordId,
+             measuredAt, collectedAt, channels[])
+ChannelResult(channelId, channelCode, measurementCode, qualityStatus, value)
+```
+
+- `finalized` cho biết đã chốt đánh giá trên tập receipt đầy đủ. Khi đó `passed` và `failed` đếm số cảm biến đạt và số còn lại. Trước khi chốt chỉ đếm trạng thái PASSED và FAILED tường minh. Mốc mẫu dùng giây Unix. Khi chưa có mẫu, khóa, ID và mốc mẫu là null. Kênh thiếu có qualityStatus và value null. SENSOR_ERROR có value null.
+- `NO_DATA` khi chưa có mẫu của serial, `IN_PROGRESS` khi đã có mẫu nhưng chưa chốt. Sau chốt, lấy mẫu mới nhất theo measuredAt rồi sequence của cùng registration và serial. Thiếu kênh → `MISSING_CHANNELS`, đủ kênh nhưng có lỗi → `INVALID_DATA`, đủ kênh VALID có giá trị → `PASSED`. Không ghép kênh từ nhiều record. Phiên mất phạm vi → `CONFIGURATION_INVALIDATED`. Phiên lỗi, hủy hoặc hết hạn trước niêm phong → `FAILED`, xem state và reason của phiên.
+- Chỉ khi mọi cảm biến đạt thì phiên VERIFIED. Thiếu mẫu, thiếu kênh hoặc lỗi trên bất kỳ serial nào sau niêm phong trả HTTP 200 với state FAILED, reason SENSOR_TEST_FAILED và receipt hợp lệ. Pi phải đối soát receipt ngay cả khi đánh giá thất bại. Sai tập khóa → 409 RECEIPT_MISMATCH, không chốt. Bằng chứng hoặc mốc chốt không nhất quán → 409 INVALID_GROUND_EVIDENCE hoặc INVALID_GROUND_EVALUATION. KTV xem lịch sử theo snapshot gốc. VERIFIED với current=false là kết quả lịch sử đã mất phạm vi.
+- Tương thích phiên Testing cũ SYNCING có sealedAt. Khi đọc lại, Backend chỉ chốt nếu snapshot còn khớp và đầy đủ điều kiện start. Khi còn chờ ACK hoặc heartbeat, trường evaluation tạm vắng. Khi mất phạm vi phiên cũ chưa đánh giá chuyển INVALIDATED.
+
+### Raspberry Pi
+
+Dùng DeviceAuthentication với `X-Gateway-Code` và `X-Api-Key` qua HTTPS. Tiền tố `/api/device/gateways/{gatewayId}/installation-ground-tests`. Route phải khớp credential. `GET /next` trả data là Session mở hoặc null. `GET /{sessionId}` trả Session kể cả phiên đã đóng để đối soát. Cấu trúc data dưới đây liệt kê tên trường, dấu [] biểu thị mảng.
+
+```text
+Session(sessionId, executionId, jobId, state, reason, createdAt, expiresAt, startedAt,
+        collectionEndedAt, sealedAt, closedAt, current, canCollect, blockers[], scope, receiptKeys[], retryOf)
+Scope(farmId, gatewayId, tripId, targets[])
+Target(zoneId, sensorGatewaySerialId, sensorGatewaySetupId, sensorGatewayId, sensorNodeId,
+       deviceCode, registrationId, boardType, firmwareVersion, manifestHash,
+       clusterConfigurationId, clusterVersion, clusterHash,
+       sensorConfigurationId, sensorVersion, payloadHash, sensors[])
+Sensor(setupId, serialId, serial, driverId, driverCode, driverVersion, samplingIntervalMs, channels[])
+Channel(channelId, channelCode, measurementCode)
+```
+
+Mốc chưa phát sinh, reason và retryOf có thể null. Chỉ thu khi GET online mới nhất đúng danh tính và snapshot, RUNNING, canCollect=true và chưa hết hạn. `current` chỉ phản ánh hiệu lực phạm vi. Dừng khi mất xác thực, mất kết nối hoặc đổi phạm vi. Không dùng quyền setup để đọc mẫu.
+
+Mọi POST dưới `/{sessionId}` dùng JSON với `executionId` của phiên và `requestId` GUID mới cho mỗi lệnh logic. Không gửi trường lạ, thời gian phiên, state hoặc kết luận đạt. Giới hạn thân yêu cầu 262144 byte.
+
+| POST | Trường bổ sung | Hiệu ứng |
+|---|---|---|
+| /start | Không | PREPARED → RUNNING, cấp startedAt |
+| /records | records và endCollection (mặc định false) | RUNNING, lô cuối **không rỗng** có endCollection=true chuyển nguyên tử sang SYNCING |
+| /complete | receiptKeys là đủ tập khóa đã nhận, không trùng, không rỗng | SYNCING → VERIFIED hoặc FAILED. Ghi sealedAt, khóa bằng chứng và chốt kết quả trong cùng giao dịch |
+| /failure | errorCode | Phiên mở chưa niêm phong → FAILED |
+
+errorCode thuộc `CLOCK_UNSYNCED`, `NODE_OFFLINE`, `CONFIGURATION_CHANGED`, `QUEUE_BLOCKED_BY_OLDER_RECORDS`, `SENSOR_TIMEOUT`, `STORAGE_FAILURE`, `IDENTITY_MISMATCH`, `NO_DATA`. Nếu không có mẫu mới, báo lỗi. Không sửa thời gian hoặc ACK bỏ dữ liệu cũ để lấy mẫu mới.
+
+Ví dụ cấu trúc POST /records (thay các ID, hash và giá trị minh họa bằng snapshot và mẫu thực tế).
+
+```json
+{
+  "executionId":"8a2b5b17-9f36-434d-af60-d9bcd6cb7991",
+  "requestId":"b2b88bbc-79dc-4388-a53c-479b558c77b5",
+  "endCollection":true,
+  "records":[{
+    "registrationId":9,"sensorNodeId":8,"sensorGatewayId":7,"deviceCode":"NODE",
+    "recordId":"NODE-1","sequence":1,"measuredAt":1800000000,"collectedAt":1800000001,
+    "timeSynced":true,"schemaVersion":2,
+    "clusterConfigurationId":10,"clusterConfigurationHash":"<clusterHash>",
+    "configurationId":11,"configurationVersion":2,"configurationHash":"<payloadHash>",
+    "measurements":[
+      {"sensorInstanceCode":"S1","channelCode":"T","qualityStatus":"VALID","value":24},
+      {"sensorInstanceCode":"S1","channelCode":"H","qualityStatus":"SENSOR_ERROR","value":null}
+    ]
+  }]
+}
+```
+
+- Mỗi lô 1–10 bản ghi, mỗi bản ghi 1–32 điểm, không lặp channelCode. sensorInstanceCode là serial cảm biến. VALID dùng số thập phân có trị tuyệt đối không quá 10^12, SENSOR_ERROR bắt buộc null. Mẫu thiếu kênh được lưu để đánh giá khi chốt. Giữ nguyên nhóm kênh DHT11 trong cùng bản ghi.
+- recordId phải bằng deviceCode, dấu gạch nối và sequence thập phân từ 1 tới 4294967295. measuredAt và collectedAt là giây Unix nguyên, startedAt ≤ measuredAt ≤ collectedAt ≤ thời điểm nhận. Không làm tròn startedAt xuống. Chỉ nhận timeSynced=true.
+- POST trả data dạng `{session,requestId,payloadHash,receiptKeys}`. Một receipt cho **một record** theo `r{registrationId}:s{sequence}`, ví dụ `["r9:s1"]`. start và failure trả mảng rỗng, records trả khóa của lô, complete trả tập toàn phiên. session.receiptKeys luôn là tổng đã nhận. Kiểm tra requestId, sessionId, executionId và tập khóa chính xác trước khi xác nhận đồng bộ.
+- payloadHash ngoài cùng là SHA-256 hex chữ thường trên UTF-8 canonical của `{"action":"records","input":GroundCommand}` với action là tên thao tác chữ thường. Dùng DTO Web camelCase đã parse, GUID chữ thường, bổ sung records, receiptKeys, errorCode thiếu thành null và endCollection thiếu thành false. DynamicSensorRules.Canonical sắp khóa đệ quy theo Ordinal, giữ thứ tự mảng, decimal G29 InvariantCulture, Utf8JsonWriter mặc định, không khoảng trắng. Hash nguồn tính riêng trên từng GroundSource. Khác với clusterHash và payloadHash của cấu hình ESP.
+- Vector đối chiếu cho start. Chuỗi canonical `{"action":"start","input":{"endCollection":false,"errorCode":null,"executionId":"8a2b5b17-9f36-434d-af60-d9bcd6cb7991","receiptKeys":null,"records":null,"requestId":"dc86b6eb-f4ab-4d98-a38c-c00ddf80222f"}}` có SHA-256 `a92271de9a791fb7c5db204260dbd4722e8708d239cb2d4ad7311e1fdd72d27f`.
+- Giữ nguyên payload và requestId trong outbox khi mất phản hồi. Lặp cùng sessionId + requestId + hash trả lại receipt đã lưu và **trạng thái hiện tại**, kể cả sau đóng. Lô lỗi rollback toàn bộ. Một nguồn đã lưu cùng phiên, cùng nội dung có thể được đối soát trong lô khác khi RUNNING. Không tái sử dụng khóa sau reset trong cùng registration. Không di chuyển mẫu qua phiên khác.
+- Hạn thu tính từ createdAt, không gia hạn. `InstallationGroundTest:WindowMinutes` mặc định 15 phút trong Testing, cần xác nhận trước triển khai. Pi dùng expiresAt do Backend trả về. Backend kiểm tra khi truy cập, không có bộ quét riêng. Hết hạn → EXPIRED, hủy → CANCELLED, mất phạm vi hoặc đổi snapshot → INVALIDATED. Phiên đóng không mở lại. Giữ outbox để đối soát, không nạp thêm mẫu muộn. Phiên niêm phong nhả khóa Pi, ra khỏi /next và giữ kết quả sau hạn thu. Hủy sau niêm phong trả 409 EVIDENCE_SEALED. Đối soát bằng GET /{sessionId} hoặc replay đúng requestId của complete. Thử lại bằng phiên mới.
+- HTTP 400 cho sai mẫu/lệnh, 401/403 sai xác thực hoặc quyền, 404 không tìm thấy, 409 xung đột như `REQUEST_REUSED`, `EXECUTION_REUSED`, `SOURCE_REUSED`, `DUPLICATE_SAMPLE`, `CONFIGURATION_MISMATCH`, `INVALID_TRANSITION`, `SESSION_CLOSED`, `RECEIPT_MISMATCH`. Dùng GET chi tiết để đối soát. Không retry mù khi 4xx.
+
+### MF01 2.1 — Provisioning trước kích hoạt
+
+Chỉ trong môi trường Testing, Backend cho phép ngoại lệ với Farm chưa kích hoạt thuộc hồ sơ MF01 lắp mới đã duyệt. Kiểm tra đúng chủ Farm có tài khoản và vai trò hiệu lực, tư vấn, đề xuất SUBMITTED, Zone có trong ánh xạ khảo sát, hồ sơ thuê điện tử chưa hủy, chưa nghiệm thu, chưa kích hoạt, Farm chưa từng có hợp đồng thuê. Không dùng ngoại lệ cho bổ sung, mở rộng, chuyển đổi cây trồng hay MF03. Job IN_PROGRESS, đúng KTV, chuyến mới nhất đang lắp, Pi chưa ghép UAV có credential, serial đã phát chưa thu hồi hoặc báo lỗi, đúng registration, cụm và thiết bị. Không kích hoạt Farm, Zone hoặc hợp đồng.
+
+1. KTV phụ trách dùng bootstrap theo job. Pi xác thực bằng DeviceAuthentication ở `/api/device/gateways/{gatewayId}`. GET `/installation-setup-targets` và GET `/installation-jobs/{jobId}/bootstrap-targets` chỉ cấp phạm vi thiết lập. PUT `/installation-jobs/{jobId}/sensor-bootstrap/{sensorGatewayId}` giữ schema cũ. Không dùng endpoint quản trị để lấy quyền tạm.
+2. Báo capability vật lý qua luồng hiện tại. POST `/installation-jobs/{jobId}/sensor-bootstrap/{serialId}/reconcile` sau khi có manifest phù hợp. GET `/sensor-configurations` và POST `/sensor-configurations/{configurationId}/ack` kiểm tra lại phạm vi. Không thay đổi version, hash, chữ ký hoặc nonce. Không tự nhận APPLIED.
+3. Mất điều kiện thì offer không còn được cấp, ACK bị từ chối. Khi gặp 401/403, 404/409 hoặc không còn target, dừng cấp mới và đối soát phiên. Không chuyển bản ghi qua danh tính khác. Chỉ thu theo phiên RUNNING có canCollect. Với Pi chưa có quyền thuê, GET collection-targets và POST sync online bị từ chối HTTP 403. Không cấp phép mission thương mại hoặc bay. Farm đã kích hoạt giữ kiểm tra hiện hành.

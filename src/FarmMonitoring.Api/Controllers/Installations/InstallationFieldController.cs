@@ -74,6 +74,11 @@ public sealed class InstallationFieldController(IInstallationFieldRepository fie
     public async Task<ApiResponse<FieldReturnVisitSuggestion>> ReturnVisitSuggestion(int jobId, CancellationToken ct) =>
         ApiResponse<FieldReturnVisitSuggestion>.Ok(await field.ReturnVisitSuggestionAsync(jobId, Actor, clock.GetUtcNow(), ct));
 
+    [HttpGet("trips/{tripId:int}/arrival-images")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ApiResponse<EvidenceImageData[]>> ArrivalImages(int jobId, int tripId, CancellationToken ct) =>
+        ApiResponse<EvidenceImageData[]>.Ok(await field.ArrivalImagesAsync(jobId, tripId, Actor, ct));
+
     [HttpGet("reports/{reportId:int}")]
     public async Task<ApiResponse<FieldReportDetail>> Report(int jobId, int reportId, CancellationToken ct) =>
         ApiResponse<FieldReportDetail>.Ok(await field.ReportAsync(jobId, reportId, Actor, ct));
@@ -104,6 +109,13 @@ public sealed class InstallationFieldController(IInstallationFieldRepository fie
     {
         var image = await field.DevicePhotoAsync(jobId, serialId, Actor, ct);
         return File(image.Bytes, image.ContentType);
+    }
+
+    [HttpPost("devices/receive-batch")]
+    public async Task<IActionResult> ReceiveBatch(int jobId, FieldVersion request, CancellationToken ct)
+    {
+        await field.ReceiveBatchAsync(jobId, Actor, request, clock.GetUtcNow(), ct);
+        return NoContent();
     }
 
     [HttpPost("devices/{serialId:int}/receive")]

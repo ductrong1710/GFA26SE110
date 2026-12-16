@@ -2,6 +2,7 @@ using FarmMonitoring.Api.Authorization;
 using FarmMonitoring.Api.Contracts;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Domain.Entities;
 using System.Security.Cryptography;
 using FluentValidation;
@@ -16,6 +17,11 @@ namespace FarmMonitoring.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class InventoryController(IInventoryRepository inventory, ICurrentUser current, IValidator<PageQuery> pages) : ControllerBase
 {
+    [HttpGet("registration-candidates")]
+    public async Task<ApiPageResponse<RegistrationCandidate>> RegistrationCandidates([FromServices] EquipmentService equipment,
+        [FromQuery] string deploymentRole, [FromQuery] PageQuery query, CancellationToken ct) =>
+        ApiPageResponse<RegistrationCandidate>.From(await equipment.RegistrationCandidatesAsync(deploymentRole, query, ct));
+
     [HttpGet("products")]
     public async Task<ApiResponse<StockProduct[]>> Products(CancellationToken ct) =>
         ApiResponse<StockProduct[]>.Ok(await inventory.ProductsAsync(false, ct));
@@ -52,6 +58,14 @@ public sealed class InventoryController(IInventoryRepository inventory, ICurrent
     [HttpGet("categories")]
     public async Task<ApiResponse<StockCategory[]>> Categories(CancellationToken ct) =>
         ApiResponse<StockCategory[]>.Ok(await inventory.CategoriesAsync(ct));
+
+    [HttpPost("categories")]
+    public async Task<ApiResponse<StockCategory>> CreateCategory(SaveCategoryRequest request, CancellationToken ct) =>
+        ApiResponse<StockCategory>.Ok(await inventory.SaveCategoryAsync(null, request, ct));
+
+    [HttpPut("categories/{id:int}")]
+    public async Task<ApiResponse<StockCategory>> RenameCategory(int id, SaveCategoryRequest request, CancellationToken ct) =>
+        ApiResponse<StockCategory>.Ok(await inventory.SaveCategoryAsync(id, request, ct));
 
     [HttpGet("batches")]
     public async Task<ApiPageResponse<StockBatch>> Batches(string? search, CancellationToken ct,

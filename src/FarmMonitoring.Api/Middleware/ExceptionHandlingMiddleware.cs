@@ -23,8 +23,6 @@ public sealed class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Ex
             {
                 NotFoundException missing => (StatusCodes.Status404NotFound, ApiError.Create(context, missing.Message)),
                 ConflictException conflict => (StatusCodes.Status409Conflict, ApiError.Create(context, conflict.Message)),
-                CropFlexVersionConflict conflict => (StatusCodes.Status409Conflict,
-                    ApiError.Create(context, conflict.Message, [new("cropFlexPolicyVersion", conflict.Message)])),
                 BusinessRuleException rule => (StatusCodes.Status422UnprocessableEntity, ApiError.Create(context, rule.Message)),
                 AccessDeniedException denied => (StatusCodes.Status403Forbidden, ApiError.Create(context, denied.Message)),
                 AuthException auth => (StatusCodes.Status401Unauthorized, ApiError.Create(context, auth.Message)),
@@ -34,7 +32,7 @@ public sealed class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Ex
                         context.Request.Path.Value?.Contains("/field-work/", StringComparison.OrdinalIgnoreCase) == true ||
                         context.Request.Path.StartsWithSegments("/api/admin/inventory/imports/excel"))
                         ? validation.Errors.FirstOrDefault()?.ErrorMessage ?? validation.Message
-                        : validation.Errors.FirstOrDefault(error => error.PropertyName is "returnRoute" or "cropFlex" or "rentalTotal")?.ErrorMessage ?? "Dữ liệu chưa hợp lệ.", validation.Errors
+                        : validation.Errors.FirstOrDefault(error => error.PropertyName is "returnRoute" or "rentalTotal")?.ErrorMessage ?? "Dữ liệu chưa hợp lệ.", validation.Errors
                         .Select(x => ValidationField(context, x)).ToArray())),
                 BadHttpRequestException request => (request.StatusCode, ApiError.Create(context, "Yêu cầu không hợp lệ.")),
                 _ => (StatusCodes.Status500InternalServerError, ApiError.Create(context, "Hệ thống gặp lỗi ngoài dự kiến."))

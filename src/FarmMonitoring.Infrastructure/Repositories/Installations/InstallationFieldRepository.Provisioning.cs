@@ -29,15 +29,36 @@ public sealed partial class InstallationFieldRepository
         var job = await db.InstallationJobs.AsNoTracking().SingleAsync(x => x.Id == row.JobId, ct);
         var cluster = await Configurations.AsNoTracking().Where(x => x.JobId == row.JobId &&
             x.SensorGatewaySetupId == row.SensorGatewaySetupId && x.SupersededAt == null).SingleOrDefaultAsync(ct);
+        if (await Configurations.AnyAsync(c => c.JobId == row.JobId && c.SensorGatewaySetupId == row.SensorGatewaySetupId &&
+            c.SupersededAt != null && c.SupersededAt > row.SavedAt, ct)) return false;
         if (cluster is not null && Read<FieldClusterConfiguration>(cluster.PayloadJson).SetupSensors is not null &&
             (cluster.SavedByUserId != job.TechnicianId || row.SavedAt < cluster.SavedAt)) return false;
         var request = await db.InstallationRequests.AsNoTracking().SingleAsync(x => x.Id == job.InstallationRequestId, ct);
-        if (!await db.Farms.AnyAsync(x => x.Id == request.FarmId && x.IsActive, ct)) return false;
+        if (!await db.Farms.AnyAsync(x => x.Id == request.FarmId && x.IsActive, ct))
+        {
+            if (cluster is null || row.SavedByUserId != job.TechnicianId) return false;
+            var serial = await Setups.Where(s => s.Id == row.SensorGatewaySetupId).Select(s => s.StockSerialId).SingleAsync(ct);
+            try
+            {
+                var scope = await ScopeAsync(job.Id, job.TechnicianId, false, ct);
+                if (!scope.Technician || scope.Request.Farm.IsActive) return false;
+                var target = await BootstrapTargetAsync(scope, serial, now, ct);
+                if (target.GatewayId != gatewayId || target.SensorNodeId != row.SensorNodeId) return false;
+            }
+            catch (Exception e) when (e is ConflictException or AccessDeniedException or NotFoundException) { return false; }
+        }
         var uavSetup = await ConnectionSetups(request.FarmId).AsNoTracking()
             .Where(x => x.GatewayId == gatewayId).Select(x => new { x.StockSerial.Report.JobId }).SingleOrDefaultAsync(ct);
         if (uavSetup is null || uavSetup.JobId != row.JobId && !await CanReuseGatewayAsync(request, gatewayId, now, ct)) return false;
-        if (!await db.Gateways.AnyAsync(x => x.Id == gatewayId && x.UavId != null &&
-            db.Uavs.Any(uav => uav.Id == x.UavId && uav.IsActive), ct)) return false;
+        if (cluster is not null && Read<FieldClusterConfiguration>(cluster.PayloadJson).MountedUavId is null ||
+            !await db.Gateways.AnyAsync(x => x.Id == gatewayId && x.UavId != null &&
+                db.Uavs.Any(uav => uav.Id == x.UavId && uav.IsActive), ct))
+        {
+            if (cluster is null) return false;
+            var ground = await DeviceConfigurationRows(gatewayId).AsNoTracking().SingleOrDefaultAsync(x =>
+                x.Id == cluster.Id && x.Registration.UavGatewayId == gatewayId, ct);
+            if (ground is null || !await ConfigurationCurrentAsync(ground, now, ct)) return false;
+        }
         var setup = await Setups.AsNoTracking().SingleAsync(x => x.Id == row.SensorGatewaySetupId, ct);
         DynamicContext context;
         try { context = await DynamicContextAsync(new(job, request, false, false), setup.StockSerialId, now, ct); }

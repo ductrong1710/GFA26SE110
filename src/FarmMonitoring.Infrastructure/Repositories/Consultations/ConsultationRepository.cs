@@ -1,4 +1,6 @@
 using FluentValidation;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Interfaces;
@@ -11,10 +13,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 // Registered explicitly by the isolated integration fixture, never bound from application configuration.
 public sealed record FarmRentalTestingOptions(bool Enabled);
 
-public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider clock, CropFlexPolicyRepository cropFlexPolicies,
+public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider clock, IServiceScopeFactory scopes,
     FarmMonitoring.Application.Features.Alerts.EmailDeliverySettings? emailSettings = null,
     FarmMonitoring.Application.Features.Consultations.BoundaryRuntimeOptions? runtimeOptions = null,
-    IPayOsClient? conversionPaymentProvider = null) : IConsultationRepository
+    IPayOsClient? conversionPaymentProvider = null,
+    ILogger<ConsultationRepository>? logger = null) : IConsultationRepository
 {
     public async Task CreateAsync(Consultation consultation, CancellationToken ct)
     {

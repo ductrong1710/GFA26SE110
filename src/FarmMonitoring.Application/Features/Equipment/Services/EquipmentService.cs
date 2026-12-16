@@ -42,15 +42,24 @@ public sealed class EquipmentService(IEquipmentRepository repository, TimeProvid
         var row = await RequireGatewayAsync(id, ct);
         return ToResponse(row) with { Rental = await repository.ReadRentalAsync(id, false, Actor, clock.GetUtcNow(), ct) };
     }
+    public async Task<PagedResult<RegistrationCandidate>> RegistrationCandidatesAsync(string deploymentRole, PageQuery query, CancellationToken ct)
+    {
+        await pages.ValidateAndThrowAsync(query, ct);
+        if (deploymentRole != "UAV" && !GatewayTypes.IsSupported(deploymentRole))
+            throw new ValidationException("Chọn thiết bị bay, bộ thu trên thiết bị bay hoặc bộ thu dữ liệu cảm biến.");
+        return await repository.RegistrationCandidatesAsync(deploymentRole, query, ct);
+    }
+
     public async Task<UavResponse> CreateUavAsync(UavRequest request, CancellationToken ct)
     {
         await uavs.ValidateAndThrowAsync(request, ct);
         var uav = new Uav { CreatedAt = clock.GetUtcNow() };
         Apply(uav, request);
-        repository.AddUav(uav);
-        History(uav, "REGISTERED", "Đã đăng ký thiết bị.");
-        await repository.SaveAsync(ct);
-        return ToResponse(uav);
+        var id = await repository.RegisterAsync(new AssetHistory
+        {
+            Uav = uav, ActorId = Actor, Action = "REGISTERED", Note = "Đã đăng ký thiết bị.", CreatedAt = uav.CreatedAt
+        }, request.InventoryDeviceId, ct);
+        return ToResponse(uav.Id == id ? uav : await RequireUavAsync(id, ct));
     }
     public async Task<UavResponse> UpdateUavAsync(int id, UavRequest request, CancellationToken ct)
     {
@@ -80,10 +89,11 @@ public sealed class EquipmentService(IEquipmentRepository repository, TimeProvid
         await gateways.ValidateAndThrowAsync(request, ct);
         var gateway = new Gateway { CreatedAt = clock.GetUtcNow() };
         Apply(gateway, request);
-        repository.AddGateway(gateway);
-        History(gateway, "REGISTERED", $"Đã đăng ký thiết bị. UAV được gán: {gateway.UavId?.ToString() ?? "chưa gán"}.");
-        await repository.SaveAsync(ct);
-        return ToResponse(gateway);
+        var id = await repository.RegisterAsync(new AssetHistory
+        {
+            Gateway = gateway, ActorId = Actor, Action = "REGISTERED", Note = $"Đã đăng ký thiết bị. UAV được gán: {gateway.UavId?.ToString() ?? "chưa gán"}.", CreatedAt = gateway.CreatedAt
+        }, request.InventoryDeviceId, ct);
+        return ToResponse(gateway.Id == id ? gateway : await RequireGatewayAsync(id, ct));
     }
     public async Task<GatewayResponse> UpdateGatewayAsync(int id, GatewayRequest request, CancellationToken ct)
     {

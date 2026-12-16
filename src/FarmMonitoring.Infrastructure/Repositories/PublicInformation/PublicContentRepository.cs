@@ -1,6 +1,7 @@
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.PublicInformation;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using FarmMonitoring.Domain.Entities;
 using System.Linq.Expressions;
@@ -48,12 +49,13 @@ public sealed class PublicContentRepository(AppDbContext db, TimeProvider clock)
     }
     public async Task<ManagedEntry> SaveAsync(int? id, PublicContentRequest request, PublicContentKind kind, EvidenceImage? image, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var row = id.HasValue ? await CurrentAsync(id.Value, request.ExpectedRevision, ct) : new PublicContent();
         var typeId = request.InventoryDeviceTypeId ?? row.InventoryDeviceTypeId;
         if (kind == PublicContentKind.DEVICE && (typeId is null || row.InventoryDeviceTypeId.HasValue && typeId != row.InventoryDeviceTypeId))
             throw new FluentValidation.ValidationException("Chọn thiết bị trong danh mục kho. Không đổi loại thiết bị của sản phẩm đã đăng.");
         var type = kind == PublicContentKind.DEVICE
-            ? await db.Set<InventoryDeviceType>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == typeId, ct)
+            ? (await RentalStock.LockTypesAsync(db, [typeId!.Value], ct)).SingleOrDefault()
                 ?? throw new NotFoundException("Không tìm thấy loại thiết bị trong kho.")
             : null;
         if (!id.HasValue && type is not null)
@@ -79,42 +81,64 @@ public sealed class PublicContentRepository(AppDbContext db, TimeProvider clock)
             row.AllowRental = false;
             row.Available = true;
         }
-        if (image != null || request.RemoveImage)
+        if (request.PublishOnSave && type is not null)
+        {
+            if (row.Published) throw new ConflictException("Sản phẩm đã công khai. Vui lòng tải lại kho.");
+            if (request.TechnicalSpecifications != type.TechnicalSpecifications)
+                throw new ConflictException("Thông số đã thay đổi. Tải lại kho để đối chiếu trước khi công khai.");
+            if (image != null)
+            {
+                if (type.ImageType != null) throw new ConflictException("SKU đã có ảnh. Tải lại kho để xem ảnh mới.");
+                db.Attach(type);
+                type.Image = image.Content;
+                type.ImageType = image.ContentType;
+            }
+            await PreparePublicationAsync(row, type, request.ConfirmSpecifications, ct);
+            row.Published = true;
+        }
+        else if (image != null || request.RemoveImage)
         {
             row.Image = image?.Content;
             row.ImageType = image?.ContentType;
         }
-        return await CommitAsync(row, ct);
+        return await CommitAsync(row, transaction, ct);
     }
     public async Task<ManagedEntry> PublishAsync(int id, int revision, bool publish, CancellationToken ct, bool confirmSpecifications = false)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var row = await CurrentAsync(id, revision, ct);
         if (publish && row.Kind == PublicContentKind.DEVICE)
         {
-            var type = await db.Set<InventoryDeviceType>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == row.InventoryDeviceTypeId, ct);
-            if (type is null || string.IsNullOrWhiteSpace(type.TechnicalSpecifications))
-                throw new ConflictException("Bổ sung thông số kỹ thuật trong Quản lý kho trước khi công khai.");
-            if (type.DeploymentRole is not ("UAV" or "UAV_GATEWAY" or "SENSOR_GATEWAY") &&
-                JsonSerializer.Deserialize<string[]>(type.MeasurementsJson ?? "[]") is not { Length: > 0 })
-                throw new ConflictException("Bổ sung chức năng đo trong Quản lý kho trước khi công khai.");
-            if (!confirmSpecifications)
-                throw new ConflictException("Xác nhận đã đối chiếu thông số với tài liệu kỹ thuật của nhà cung cấp.");
-            row.SpecificationsConfirmedAt = clock.GetUtcNow();
-            if (type is not { Active: true, ImageType: not null } ||
-                string.IsNullOrWhiteSpace(row.Body) || row.EstimatedMonthlyRentVnd is not > 0 ||
-                decimal.Truncate(row.EstimatedMonthlyRentVnd.Value) != row.EstimatedMonthlyRentVnd.Value ||
-                !await db.Set<InventoryDevice>().AnyAsync(d => d.ProductId == type.Id && d.Status == InventoryDeviceStatus.Available, ct))
-                throw new ConflictException("Cần thiết bị đang hoạt động, có hàng khả dụng, ảnh trong kho, mô tả và giá thuê hợp lệ trước khi công khai.");
-            row.Available = true;
-            row.AllowRental = true;
+            var type = row.InventoryDeviceTypeId is int typeId
+                ? (await RentalStock.LockTypesAsync(db, [typeId], ct)).SingleOrDefault() : null;
+            await PreparePublicationAsync(row, type, confirmSpecifications, ct);
         }
         if (row.Published == publish) throw new ConflictException("Nội dung đã ở trạng thái công bố được yêu cầu.");
         row.Published = publish;
-        return await CommitAsync(row, ct);
+        return await CommitAsync(row, transaction, ct);
     }
-    private async Task<ManagedEntry> CommitAsync(PublicContent row, CancellationToken ct)
+
+    private async Task PreparePublicationAsync(PublicContent row, InventoryDeviceType? type, bool confirmSpecifications, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (type is null || string.IsNullOrWhiteSpace(type.TechnicalSpecifications))
+            throw new ConflictException("Bổ sung thông số kỹ thuật trong Quản lý kho trước khi công khai.");
+        if (type.DeploymentRole is not ("UAV" or "UAV_GATEWAY" or "SENSOR_GATEWAY") &&
+            JsonSerializer.Deserialize<string[]>(type.MeasurementsJson ?? "[]") is not { Length: > 0 })
+            throw new ConflictException("Bổ sung chức năng đo trong Quản lý kho trước khi công khai.");
+        if (!confirmSpecifications)
+            throw new ConflictException("Xác nhận đã đối chiếu thông số với tài liệu kỹ thuật của nhà cung cấp.");
+        row.SpecificationsConfirmedAt = clock.GetUtcNow();
+        if (type is not { Active: true, ImageType: not null } ||
+            string.IsNullOrWhiteSpace(row.Body) || row.EstimatedMonthlyRentVnd is not > 0 ||
+            decimal.Truncate(row.EstimatedMonthlyRentVnd.Value) != row.EstimatedMonthlyRentVnd.Value ||
+            !await db.Set<InventoryDevice>().AnyAsync(d => d.ProductId == type.Id && d.Status == InventoryDeviceStatus.Available, ct))
+            throw new ConflictException("Cần thiết bị đang hoạt động, có hàng khả dụng, ảnh trong kho, mô tả và giá thuê hợp lệ trước khi công khai.");
+        row.Available = true;
+        row.AllowRental = true;
+    }
+
+    private async Task<ManagedEntry> CommitAsync(PublicContent row, IDbContextTransaction transaction, CancellationToken ct)
+    {
         try {
             await db.SaveChangesAsync(ct);
             db.Set<PublicPriceVersion>().Add(new() { PublicContentId=row.Id,Revision=row.Revision,Title=row.Title,MonthlyRentVnd=row.EstimatedMonthlyRentVnd,

@@ -14,7 +14,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class InstallationFieldRepository(AppDbContext db, IInstallationJobRepository jobs,
     IRentalEntitlementService entitlements, IPayOsClient payOs, ElectronicRentalRepository rentals, TimeProvider clock,
-    FarmRentalTestingOptions? farmRentalTesting = null) : IInstallationFieldRepository
+    FarmRentalTestingOptions? farmRentalTesting = null,
+    Microsoft.Extensions.Hosting.IHostEnvironment? environment = null,
+    Microsoft.Extensions.Configuration.IConfiguration? groundSettings = null) : IInstallationFieldRepository, IInstallationGroundTests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private DbSet<InstallationTrip> Trips => db.Set<InstallationTrip>();
@@ -22,7 +24,8 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
     private DbSet<InstallationDeviceFault> Faults => db.Set<InstallationDeviceFault>();
 
     private sealed record Scope(InstallationJob Job, InstallationRequest Request, bool Technician, bool Admin,
-        RentalZoneExpansion? Expansion = null, CropConversionInstallation.Work? Crop = null);
+        RentalZoneExpansion? Expansion = null, CropConversionInstallation.Work? Crop = null, FarmPair? Pair = null);
+    private sealed record FarmPair(string PiSerial, string PiCode, string UavSerial, string UavCode);
     private sealed record Line(int Id, int? ZoneId, int TypeId, int Quantity, string[] Measurements, string Name, string? Sku, string? DeploymentRole = null, int? PublicContentId = null);
     private sealed record Layout(Line[] Lines, FieldZone[] Zones, BoundaryPolygon? Farm, InstallationSurveyGeometry? Survey = null,
         SurveyCheck[]? Checks = null, CropConversionInstallation.Work? Crop = null);
@@ -54,7 +57,22 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
         var crop = request.CropConversionEstimateId.HasValue ? await CropConversionInstallation.LoadAsync(db, request, ct) : null;
         if (write && crop is not null && !returning)
             CropConversionInstallation.RequireReady(crop, clock.GetUtcNow());
-        return new(job, request, technician, admin, expansion, crop);
+        FarmPair? pair = null;
+        if (expansion is null && crop is null && request.RentalSupplementId is null &&
+            request.Proposal?.ApprovedRentalFarmJson is not null)
+        {
+            var lines = request.Proposal.Lines.Where(l => l.EquipmentScope == "FARM").Select(l => l.Id).ToArray();
+            var issued = ApprovedSerials(jobId).Where(s => s.ProposalLineId.HasValue && lines.Contains(s.ProposalLineId.Value)
+                && s.ReleasedAt == null && s.FieldUnavailableAt == null && s.Device.Status == InventoryDeviceStatus.Issued)
+                .Select(s => s.Device.DeviceCode);
+            var pairs = await db.Gateways.AsNoTracking().Where(g => g.IsActive && g.GatewayType == "UAV_GATEWAY" &&
+                g.Uav != null && g.Uav.IsActive && g.SerialNumber != null && g.Uav.SerialNumber != null &&
+                issued.Contains(g.SerialNumber) && issued.Contains(g.Uav.SerialNumber) && g.SerialNumber != g.Uav.SerialNumber &&
+                Setups.Any(s => s.StockSerial.Report.JobId == jobId && s.ReleasedAt == null && s.GatewayId == g.Id))
+                .Select(g => new FarmPair(g.SerialNumber!, g.Code, g.Uav!.SerialNumber!, g.Uav.Code)).Take(2).ToArrayAsync(ct);
+            if (pairs.Length == 1) pair = pairs[0];
+        }
+        return new(job, request, technician, admin, expansion, crop, pair);
     }
 
     private static void Require(Scope scope, bool admin, int revision)
@@ -127,12 +145,7 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             survey.DeclaredArea is decimal area ? (double)area * (survey.AreaUnit == "ha" ? 10000 : 1) : survey.PolygonAreaM2,
             request.Farm.Latitude, request.Farm.Longitude, surveyZones, FarmReadOnly: scope.Expansion is not null);
         var zoneIds = approved.ToDictionary(z => z.SourceZoneKey, z => links[z.SurveyZoneId]);
-        var points = (survey.DevicePoints ?? []).Where(point => zoneIds.ContainsKey(point.ZoneKey))
-            .Join(lines.Where(line => line.ZoneId.HasValue), point => (Zone: zoneIds[point.ZoneKey], Product: (int?)point.PublicContentId),
-                line => (Zone: line.ZoneId!.Value, Product: line.PublicContentId),
-                (point, line) => new SurveyDevicePointReference(point.Key, line.ZoneId!.Value, line.Id, line.Sku,
-                    point.Latitude, point.Longitude, point.SensorGatewayKey, Name: line.Name));
-        return new(lines, surveyZones, survey.Boundary, reference with { ProposedDevicePoints = points.ToArray() },
+        return new(lines, surveyZones, survey.Boundary, reference,
             survey.RentalPlanVersion > 0 ? SurveyVerification.Build(survey, zoneIds) : null);
     }
 
@@ -283,6 +296,15 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
                     row.ProposalLineId == null && row.RentalSupplementLineId == null && row.CropConversionLineNo == null ? "good" : "missing",
                 row.Device.Status == InventoryDeviceStatus.Issued && (canReturnUnusedMain ||
                     row.ProposalLineId == null && row.RentalSupplementLineId == null && row.CropConversionLineNo == null))).ToArrayAsync(ct) : null;
+        var issuedReports = await db.Set<InstallationStockReport>().AsNoTrackingWithIdentityResolution()
+            .Where(r => r.JobId == jobId && r.Status == InstallationStockReportStatus.Approved)
+            .Include(r => r.Serials).ThenInclude(s => s.Device).ToArrayAsync(ct);
+        var managed = issuedReports.Where(r => InstallationStockRepository.DeclaredReturns(r) != null)
+            .SelectMany(r => r.Serials).Select(s => s.Id).ToHashSet();
+        if (stockReturns != null)
+            stockReturns = stockReturns.Select(r => r with { RequiresMissingReason = managed.Contains(r.SerialId) }).ToArray();
+        var summary = managed.Count == 0 ? null : InstallationStockRepository.SummarizeStock(issuedReports,
+            devices.Where(d => d.SetupId != null).Select(d => d.SerialId).ToHashSet(), faults.Select(f => f.SerialId).ToHashSet());
         var retained = stockReturns is null ? 0 : await ApprovedSerials(jobId).CountAsync(row =>
             row.ReleasedAt == null && Setups.Any(setup => setup.StockSerialId == row.Id && setup.ReleasedAt == null), ct);
         var cropReturns = scope.Admin && layout.Crop?.Conversion.Status == CropConversionStatus.Completed
@@ -299,11 +321,12 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             remote is null ? null : remote.OtherIssue ? devices.Where(IsMain).Select(x => x.SerialId).ToArray() : remote.AffectedSerialIds,
             required, actual, layout.Survey, verification, CanConfigureFarm(scope), readiness, stockReturns, retained,
             layout.Crop is null ? null : CropRequirements(layout.Crop), cropReturns, canReturnAfterExpiry, stored?.Shortages,
-            draft?.Report.Wiring ?? stored?.Wiring);
+            draft?.Report.Wiring ?? stored?.Wiring, await WarehousePendingAsync(jobId, ct), summary, draft?.SetupIssues,
+            CanLinkFarm(scope, layout), scope.Pair is not null);
     }
 
     private bool CanConfigureFarm(Scope scope) =>
-        scope.Technician && scope.Expansion is null && farmRentalTesting?.Enabled == true;
+        scope.Technician && scope.Expansion is null && (farmRentalTesting?.Enabled == true || scope.Pair is not null);
 
     private Task<bool> HasFarmFaultReplacementAsync(Scope scope, int? serialId, CancellationToken ct)
     {

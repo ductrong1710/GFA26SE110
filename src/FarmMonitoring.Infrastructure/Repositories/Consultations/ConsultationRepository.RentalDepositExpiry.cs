@@ -14,6 +14,8 @@ public sealed partial class ConsultationRepository
         var missing = await db.DeviceProposals.AsNoTracking()
             .Where(x => x.Status == ProposalStatus.WAITING_DEPOSIT && x.SourceReportId != null
                 && x.PlanConfirmedAt <= cutoff && x.PlanConfirmedByUserId != null && x.DepositConfigurationFailedAt == null
+                && db.Set<RentalDeposit>().Any(deposit => deposit.Hold.DeviceProposalId == x.Id &&
+                    deposit.Hold.Status == RentalStockHoldStatus.Temporary && deposit.CropFlexFeeVnd == 0)
                 && !db.Set<PayOsTransaction>().Any(p => p.PaymentType == "RENTAL_DEPOSIT" && p.RentalProposalId == x.Id))
             .OrderBy(x => x.Id).Take(20)
             .Select(x => new { x.Id, x.ConsultationId, Actor = x.PlanConfirmedByUserId!.Value }).ToArrayAsync(ct);
