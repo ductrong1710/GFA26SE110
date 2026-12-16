@@ -6,8 +6,8 @@ import { hasPosition, positionStatus } from '../utils/installationPlacement'
 import { button } from '../constants/fieldWork.js'
 
 export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSetup, onFault, remoteSetupSerialIds, requiresActualBoundary,
-  surveyGeometry, selectedZone, showDeviceMaps = true, canPlaceLocally = false, showFarmAcrossZones = false, farmSetupSerials = [] }) {
-  const farm = requirements.some(line => line.equipmentScope === 'FARM') ||
+  selectedZone, showDeviceMaps = true, canPlaceLocally = false, showFarmAcrossZones = false, hideFarm = false, farmSetupSerials = [] }) {
+  const farm = hideFarm ? [] : requirements.some(line => line.equipmentScope === 'FARM') ||
     devices.some(device => device.lineId != null && device.zoneId == null && device.equipmentScope === 'FARM')
     ? [{ id: null, name: 'Thiết bị dùng chung cấp Farm', boundary: farmBoundary }] : []
   const groups = selectedZone === 'farm' ? farm : selectedZone
@@ -33,9 +33,9 @@ export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSet
         </> }] : []),
         ...(isFarm ? [{ key: 'details', header: 'Chi tiết', render: (_, row) => <details><summary>Xem thông tin thiết bị</summary>
           {row.hardwareCode && <p>Mã IoT {row.hardwareCode}</p>}
-          {showDeviceMaps && hasPosition(row) && <SensorLocationMap vietnamese disabled latitude={row.latitude} longitude={row.longitude}
+          {showDeviceMaps && hasPosition(row) && <SensorLocationMap device={row} vietnamese disabled latitude={row.latitude} longitude={row.longitude}
             zone={isFarm ? undefined : zone} farm={{ boundary: farmBoundary }} />}
-          <PlacementDetails device={row} points={surveyGeometry?.proposedDevicePoints ?? []} />
+          <PlacementDetails device={row} />
           {row.readings.map(reading => <p key={reading.channelCode}>{reading.name} · {reading.channelCode} · {reading.value ?? 'Chờ dữ liệu'}
             {reading.value != null && ' ' + (reading.unit ?? '') + ' · ' + time(reading.measuredAt)}</p>)}
           {row.notes && <p>{row.notes}</p>}
@@ -45,7 +45,8 @@ export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSet
             <button className={button} type="button" disabled={!zone.boundary}
               onClick={() => onSetup(row)}>{row.positionConfirmed ? 'Cập nhật vị trí lắp đặt' : 'Xác nhận vị trí lắp đặt'}</button>}
           {isFarm && onSetup && farmSetupSerials.includes(row.serial) && <button className={button} type="button"
-            onClick={() => onSetup(row)}>Cấu hình Gateway thay thế</button>}
+            onClick={() => onSetup(row)}>{row.positionConfirmed ? 'Cập nhật' :
+              row.deploymentRole === 'UAV_GATEWAY' ? 'Xác nhận bộ thu UAV' : 'Xác nhận vị trí'}</button>}
           {onFault && <button className={button} type="button" onClick={() => onFault(row)}>Báo lỗi</button>}
         </div> }] : []),
       ]} />
@@ -53,11 +54,9 @@ export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSet
   })
 }
 
-function PlacementDetails({ device, points }) {
-  const planned = points.find(point => point.zoneId != null && point.proposalLineId === device.lineId && point.key === device.proposedPointKey)
+function PlacementDetails({ device }) {
   const coordinates = point => point.latitude.toFixed(7) + ', ' + point.longitude.toFixed(7)
   return <>
-    {hasPosition(planned) && <p>Điểm AE {coordinates(planned)}</p>}
     {device.rawGpsLatitude != null && <p>GPS gốc {coordinates({ latitude: device.rawGpsLatitude, longitude: device.rawGpsLongitude })}</p>}
     {device.positionAdjustmentReason && <p>Lý do điều chỉnh {device.positionAdjustmentReason}</p>}
     {device.confirmedAt && <p>Xác nhận {time(device.confirmedAt)}{device.confirmedByUserId != null && ' · KTV #' + device.confirmedByUserId}</p>}

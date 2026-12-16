@@ -418,11 +418,11 @@ test('rental payment state matrix and shortage response', async ({ page, baseURL
   }
 })
 
-for (const outcome of ['success', 'shortage', 'failed', 'lost']) {
+for (const outcome of ['success', 'shortage', 'failed', 'lost', 'retired']) {
   test('legacy deposit initialization ' + outcome, async ({ page, baseURL }) => {
     const admin = { id: 5, roles: ['FarmAdministrator'], fullName: 'Admin' }
     const base = '/api/consultations/42'
-    const plan = { id: 7, status: 'WAITING_DEPOSIT', sourceReportId: 1, zones: [{ devices: [] }], rentalTotalVnd: 165000, cropFlexFeeVnd: 16500 }
+    const plan = { id: 7, status: 'WAITING_DEPOSIT', sourceReportId: 1, zones: [{ devices: [] }], rentalTotalVnd: 165000, cropFlexFeeVnd: outcome === 'retired' ? 16500 : 0 }
     let posts = 0
     let held = false
     await page.addInitScript(user => localStorage.setItem('smartfarm.api.session', JSON.stringify({ user, accessToken: 'test', refreshToken: 'test' })), admin)
@@ -448,7 +448,7 @@ for (const outcome of ['success', 'shortage', 'failed', 'lost']) {
         [base + '/proposals/7/deposit-payment/details']: {
           holds: held ? [{ id: 2, status: 'Temporary', lines: [] }] : [], currentHoldId: held ? 2 : null,
           transactions: held ? [{ holdId: 2, orderCode: 22, status, expiresAt }] : [],
-          depositOverview: held ? { paymentStatus: status, depositVnd: 41250, initialPaymentVnd: 57750 } : null,
+          depositOverview: held ? { paymentStatus: status, depositVnd: 41250, initialPaymentVnd: 41250 } : null,
           currentCheckout: held && outcome === 'success' ? { orderCode: 22, checkoutUrl: 'https://payos.invalid/test', qrCode: 'qr', expiresAt } : null,
         },
       }[url.pathname] ?? []
@@ -456,10 +456,17 @@ for (const outcome of ['success', 'shortage', 'failed', 'lost']) {
     })
     await page.goto('/app/payments/rental-deposits/42/7')
     const open = page.getByRole('button', { name: 'Khởi tạo thanh toán', exact: true })
+    if (outcome === 'retired') {
+      await expect(page.getByText(/Phương án cũ có phí CropFlex/)).toBeVisible()
+      await expect(open).toHaveCount(0)
+      expect(posts).toBe(0)
+      return
+    }
     await open.click()
     const dialog = page.getByRole('dialog')
     await expect(dialog.getByText('25%', { exact: true })).toBeVisible()
-    await expect(dialog.getByText('57.750 VNĐ', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('41.250 VNĐ', { exact: true })).toHaveCount(2)
+    await expect(dialog.getByText(/CropFlex/)).toHaveCount(0)
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 800 })
       expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -476,7 +483,7 @@ for (const outcome of ['success', 'shortage', 'failed', 'lost']) {
       await expect(open).toBeVisible()
     } else {
       await expect(page.getByRole('button', { name: 'Thử tạo lại liên kết' })).toHaveCount(Number(outcome === 'failed'))
-      await expect(page.getByText('57.750 VNĐ').first()).toBeVisible()
+      await expect(page.getByText('41.250 VNĐ', { exact: true }).first()).toBeVisible()
       await expect(open).toHaveCount(0)
       if (outcome === 'success') {
         await expect(page.getByLabel('Mã QR thanh toán PayOS')).toBeVisible()

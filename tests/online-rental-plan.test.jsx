@@ -70,13 +70,7 @@ function supplementFixture(zones, step = 1, farmOverrides = {}) {
         throw Object.assign(new Error('Timeout'), { status: 0 })
       }
       if (state.submitResponse) return state.submitResponse
-      if (state.conflictOnSubmit) {
-        state.policy = supplementPolicy(3)
-        throw Object.assign(new Error('Chính sách CropFlex đã thay đổi'), {
-          status: 409, errors: [{ field: 'cropFlexPolicyVersion' }],
-        })
-      }
-      return { ...draft, status: 'Pending', version: draft.version + 1 }
+        return { ...draft, status: 'Pending', version: draft.version + 1 }
     }
     return []
   })
@@ -89,10 +83,7 @@ async function requestReportSubmission() {
   await waitFor(() => expect(screen.getByRole('table', { name: 'Tổng hợp thiết bị theo SKU' }).textContent).toContain('UAV_GATEWAY'))
   fireEvent.click(screen.getByRole('button', { name: 'Gửi quản trị viên phê duyệt' }))
 }
-const reportTotal = label => screen.getByText(label, { exact: true, selector: '.report-review-total' })
-  .querySelector('strong').textContent
 const zoneDialog = async () => within(await screen.findByRole('dialog', { name: /Chỉnh sửa thông tin khu vực|Thiết lập khu vực canh tác/ }))
-const compareDialog = async () => within(await screen.findByRole('dialog', { name: 'Chính sách CropFlex đã thay đổi' }))
 async function editSupplementZone(index) {
   fireEvent.click(await screen.findByRole('button', { name: new RegExp('^Zone ' + index) }))
   hit('Chỉnh sửa thông tin')
@@ -112,21 +103,6 @@ it.each(['3', '6', '9', '12'])('clears only the rental duration error when choos
   if (months === '6') expect(popup.getByText(/4 thiết bị · 110\.000.*660\.000/)).toBeTruthy()
 })
 
-it.each(['BASIC', 'STANDARD', 'PREMIUM'])('warns under equipment when the selected %s Zone becomes empty', async code => {
-  const { open } = supplementFixture([fixtureZone(1, code)])
-  open()
-  const popup = await editSupplementZone(1)
-  fireEvent.change(popup.getByLabelText('Số lượng DHT11'), { target: { value: '0' } })
-  const warning = popup.getByText(/Chưa có thiết bị thuê/).closest('[role="alert"]')
-  expect(warning.previousElementSibling.getAttribute('data-report-field')).toBe('devices')
-  expect(popup.getByRole('radio', { checked: true }).value).toBe('on')
-  expect(popup.getByRole('radio', { checked: true }).closest('label').textContent.toUpperCase()).toContain(code)
-  expect(popup.getByText('Chưa đủ điều kiện tính phí.')).toBeTruthy()
-  fireEvent.change(popup.getByLabelText('Số lượng DHT11'), { target: { value: '1' } })
-  expect(popup.queryByText(/Chưa có thiết bị thuê/)).toBeNull()
-  expect(popup.queryByText('Chưa đủ điều kiện tính phí.')).toBeNull()
-})
-
 it('lists multiple submit issues and edits the Zone indicated by the validation', async () => {
   const zone = { ...fixtureZone(1, 'STANDARD'), rentalMonths: null }
   const { open, state } = supplementFixture([zone], 2)
@@ -135,7 +111,6 @@ it('lists multiple submit issues and edits the Zone indicated by the validation'
   const list = screen.getByText('Báo cáo chưa đủ điều kiện gửi').closest('[role="alert"]')
   expect(list.textContent).toContain('Zone 1')
   expect(list.textContent).toContain('Chọn thời hạn thuê')
-  expect(list.textContent).toContain('CropFlex Standard chưa đủ điều kiện')
   expect(state.submits).toBe(0)
   hit('Chỉnh sửa', within(list.querySelector('li')))
   const popup = await zoneDialog()
@@ -160,7 +135,7 @@ it('allows opening the summary without a boundary and opens the correct second Z
   hit('Chỉnh sửa', within(cropIssue.closest('li')))
   const popup = await zoneDialog()
   expect(popup.getByLabelText('Tên khu vực').value).toBe('Zone 2')
-  expect(popup.getByRole('radio', { name: /^CropFlex Standard/ }).checked).toBe(true)
+  expect(popup.queryByRole('radio', { name: /CropFlex/ })).toBeNull()
   expect(state.submits).toBe(0)
 })
 
@@ -175,7 +150,7 @@ it('discards only the unsaved Zone when canceling creation', async () => {
   hit('Hủy tạo khu vực', within(screen.getByRole('dialog', { name: 'Hủy tạo khu vực?' })))
   hit('Lưu nháp')
   await waitFor(() => expect(persisted().draftEditor).toBeNull())
-  expect(persisted().zones.map(zone => [zone.key, zone.cropFlex.packageCode])).toEqual([['key-1', 'BASIC']])
+  expect(persisted().zones.map(zone => [zone.key, zone.cropFlex])).toEqual([['key-1', null]])
 })
 
 it('blocks duplicate submission and links a server validation error back to its Zone', async () => {
@@ -211,7 +186,7 @@ it('rechecks submit status before offering a retry when the response is lost', a
   fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra trạng thái báo cáo' }))
   await screen.findByText(/Máy chủ vẫn ghi nhận bản nháp/)
   expect(state.submits).toBe(1)
-  expect(persisted().zones[0].cropFlex.packageCode).toBe('NONE')
+  expect(persisted().zones[0].deviceRecommendations).toHaveLength(1)
 })
 
 it('accepts a lost response only after confirming the matching Pending revision', async () => {
@@ -227,230 +202,6 @@ it('accepts a lost response only after confirming the matching Pending revision'
   expect(state.submits).toBe(1)
 })
 
-it('supplemental TC18 TC27 TC35 preserves price and package until the AE changes them', async () => {
-  const { open, state, persisted } = supplementFixture([fixtureZone(1, 'STANDARD', 25000, 10, 6)])
-  let release
-  state.gate = new Promise(resolve => { release = resolve })
-  state.price = 30000
-  state.revision = 2
-  open()
-  const popup = await editSupplementZone(1)
-  expect(popup.getByText('Đang tải chính sách CropFlex…')).toBeTruthy()
-  expect(popup.getByRole('radio', { name: /^CropFlex Standard/ }).checked).toBe(true)
-  expect(popup.getByRole('radio', { name: /^CropFlex Basic/ }).disabled).toBe(true)
-  expect(popup.getByRole('radio', { name: /^CropFlex Basic/ }).closest('label').textContent).toBe('CropFlex Basic')
-  fireEvent.change(popup.getByLabelText('Loại cây trồng'), { target: { value: 'Lúa' } })
-  expect(popup.getByLabelText('Loại cây trồng').value).toBe('Lúa')
-  expect(popup.getByLabelText('Số lượng DHT11').disabled).toBe(false)
-  release()
-  await waitFor(() => expect(popup.getByRole('radio', { name: /^CropFlex Basic/ }).disabled).toBe(false))
-  for (const value of ['1.500.000', '150.000', '450.000', '1.650.000']) expect(popup.getAllByText(new RegExp(value)).length).toBeGreaterThan(0)
-  hit('Dùng giá mới', popup)
-  for (const value of ['1.800.000', '180.000', '540.000', '1.980.000']) expect(popup.getAllByText(new RegExp(value)).length).toBeGreaterThan(0)
-  fireEvent.change(popup.getByLabelText('Số lượng DHT11'), { target: { value: '0' } })
-  expect(popup.getByRole('radio', { name: /^CropFlex Standard/ }).checked).toBe(true)
-  expect(popup.getByText('Chưa đủ điều kiện tính phí.')).toBeTruthy()
-  expect(popup.getByText(/Chưa có thiết bị thuê.*CropFlex Standard/)).toBeTruthy()
-  hit('Lưu khu vực', popup)
-  expect(popup.getByText(/Bạn vẫn có thể lưu bản nháp/)).toBeTruthy()
-  hit('Lưu nháp', popup)
-  await waitFor(() => expect(persisted().draftEditor.zone.cropFlex.packageCode).toBe('STANDARD'))
-  fireEvent.change(popup.getByLabelText('Số lượng DHT11'), { target: { value: '10' } })
-  expect(popup.getAllByText(/540\.000/).length).toBeGreaterThan(0)
-  hit('Lưu khu vực', popup)
-  hit('Tiếp tục')
-  expect(reportTotal('Tổng chi phí thuê dự kiến')).toBe('1.800.000 ₫')
-  expect(reportTotal('Tổng phí đăng ký CropFlex')).toBe('180.000 ₫')
-  expect(reportTotal('Tổng chi phí dự kiến')).toBe('1.980.000 ₫')
-  hit('Xem chi tiết · Zone 1')
-  const details = within(screen.getByRole('dialog', { name: /^Zone 1/ }))
-  hit('Xem thiết bị', details)
-  expect(details.getByText('540.000 ₫', { exact: true })).toBeTruthy()
-  hit('Đóng hộp thoại', details)
-  hit('Quay lại chỉnh sửa')
-  const restored = await editSupplementZone(1)
-  fireEvent.change(restored.getByLabelText('Số lượng DHT11'), { target: { value: '0' } })
-  fireEvent.click(restored.getByRole('radio', { name: 'Không đăng ký CropFlex' }))
-  fireEvent.change(restored.getByLabelText('Tên khu vực'), { target: { value: '' } })
-  hit('Lưu khu vực', restored)
-  expect(restored.getByText('Vui lòng nhập tên khu vực.')).toBeTruthy()
-  fireEvent.change(restored.getByLabelText('Tên khu vực'), { target: { value: 'Zone 1' } })
-  hit('Lưu khu vực', restored)
-  hit('Lưu nháp')
-  await waitFor(() => expect(persisted().zones[0]).toMatchObject({
-    deviceRecommendations: [], cropFlex: { packageCode: 'NONE' },
-  }))
-})
-
-it('supplemental TC35 blocks submit for a restored paid Zone with no devices', async () => {
-  const zone = { ...fixtureZone(1, 'STANDARD'), deviceRecommendations: [] }
-  const { open, state } = supplementFixture([zone], 2)
-  open()
-  await requestReportSubmission()
-  await screen.findByText(/Gói CropFlex Standard chưa đủ điều kiện tính phí/)
-  expect(state.submits).toBe(0)
-})
-
-it('supplemental TC40 TC58 defaults the next drawn Zone to NONE', async () => {
-  const { open, state, persisted } = supplementFixture([fixtureZone(1, 'STANDARD')])
-  open()
-  const popup = await editSupplementZone(1)
-  // The action is offered for a newly created Zone with a boundary.
-  hit('Hủy', popup)
-  hit('Thêm khu vực')
-  fireEvent.click(screen.getByRole('button', { name: /Vẽ khu vực trên bản đồ/ }))
-  hit('Vẽ Zone kiểm thử')
-  const creating = await zoneDialog()
-  fireEvent.change(creating.getByLabelText('Số lượng DHT11'), { target: { value: '1' } })
-  fireEvent.change(creating.getByLabelText('Thời hạn thuê dự kiến (tháng)'), { target: { value: '12' } })
-  const standard = creating.getByRole('radio', { name: /^CropFlex Standard/ })
-  await waitFor(() => expect(standard.disabled).toBe(false))
-  fireEvent.click(standard)
-  hit('Lưu và vẽ khu vực tiếp theo', creating)
-  hit('Lưu nháp')
-  await waitFor(() => expect(persisted().draftEditor.drawingZone.cropFlex.packageCode).toBe('NONE'))
-  expect(persisted().zones[1].cropFlex.packageCode).toBe('STANDARD')
-  state.policy = supplementPolicy(2)
-  fireEvent.focus(window)
-  const compare = await compareDialog()
-  expect(compare.getAllByRole('heading', { level: 3 })).toHaveLength(2)
-  hit('Xác nhận chính sách mới', compare)
-  hit('Lưu nháp')
-  await waitFor(() => expect(persisted().zones[1].cropFlex.policyVersionId).toBe(2))
-  expect(persisted().draftEditor.drawingZone.cropFlex.packageCode).toBe('NONE')
-})
-
-it('supplemental TC64 submits only NONE after a policy change', async () => {
-  const { open, state } = supplementFixture([fixtureZone(1, 'NONE')], 2)
-  state.policy = supplementPolicy(2)
-  open()
-  await requestReportSubmission()
-  fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận gửi báo cáo' }))
-  await waitFor(() => expect(state.submits).toBe(1))
-  expect(screen.queryByRole('dialog', { name: 'Chính sách CropFlex đã thay đổi' })).toBeNull()
-})
-
-it('supplemental TC59 TC65 blocks stale submission and keeps price confirmation separate', async () => {
-  const { open, state, persisted } = supplementFixture([fixtureZone(1, 'STANDARD', 25000, 10, 6)], 2)
-  state.price = 30000
-  state.revision = 2
-  state.policy = supplementPolicy(2)
-  open()
-  hit('Xem lại sau', await compareDialog())
-  expect(reportTotal('Tổng phí đăng ký CropFlex')).toBe('150.000 ₫')
-  hit('Gửi quản trị viên phê duyệt')
-  expect(state.submits).toBe(0)
-  hit('Xác nhận chính sách mới', await compareDialog())
-  expect(reportTotal('Tổng phí đăng ký CropFlex')).toBe('180.000 ₫')
-  expect(reportTotal('Tổng chi phí dự kiến')).toBe('1.680.000 ₫')
-  state.policy = supplementPolicy(3)
-  fireEvent.focus(window)
-  hit('Xem lại sau', await compareDialog())
-  hit('Quay lại chỉnh sửa')
-  const zone = await editSupplementZone(1)
-  hit('Dùng giá mới', zone)
-  hit('Lưu khu vực', zone)
-  hit('Lưu nháp')
-  await waitFor(() => expect(persisted().zones[0].deviceRecommendations[0].monthlyRentVnd).toBe(30000))
-  expect(persisted().zones[0].cropFlex.policyVersionId).toBe(2)
-  hit('Tiếp tục')
-  hit('Gửi quản trị viên phê duyệt')
-  hit('Xác nhận chính sách mới', await compareDialog())
-  expect(reportTotal('Tổng phí đăng ký CropFlex')).toBe('216.000 ₫')
-  expect(reportTotal('Tổng chi phí dự kiến')).toBe('2.016.000 ₫')
-  expect(state.submits).toBe(0)
-})
-
-it('supplemental TC38 TC39 TC45 TC46 TC47 keeps workspace and deletes by Zone key', async () => {
-  const { open, state, persisted } = supplementFixture([
-    fixtureZone(1, 'BASIC'), fixtureZone(2, 'STANDARD'), fixtureZone(3, 'NONE'),
-  ])
-  open()
-  let popup = await editSupplementZone(1)
-  const premium = await popup.findByRole('radio', { name: /^CropFlex Premium/ })
-  await waitFor(() => expect(premium.disabled).toBe(false))
-  fireEvent.click(premium)
-  fireEvent.change(popup.getByLabelText('Số lượng DHT11'), { target: { value: '2' } })
-  hit('Đóng hộp thoại', popup)
-  hit('Tiếp tục chỉnh sửa khu vực')
-  popup = await zoneDialog()
-  expect(popup.getByRole('radio', { name: /^CropFlex Premium/ }).checked).toBe(true)
-  state.failSave = true
-  hit('Lưu nháp', popup)
-  await popup.findByText(/Không thể kết nối/)
-  expect(popup.getByLabelText('Số lượng DHT11').value).toBe('2')
-  expect(popup.getByLabelText('Thời hạn thuê dự kiến (tháng)').value).toBe('12')
-  state.failSave = false
-  hit('Lưu nháp', popup)
-  await waitFor(() => expect(persisted().draftEditor.zone.cropFlex.packageCode).toBe('PREMIUM'))
-  expect(persisted().boundary).toEqual(farmBoundary)
-  hit('Hủy', popup)
-  hit('Hủy chỉnh sửa', within(screen.getByRole('dialog', { name: 'Hủy chỉnh sửa khu vực?' })))
-  popup = await editSupplementZone(1)
-  expect(popup.getByRole('radio', { name: /^CropFlex Basic/ }).checked).toBe(true)
-  expect(popup.getByLabelText('Số lượng DHT11').value).toBe('1')
-  expect(popup.getAllByText(/300\.000/).length).toBeGreaterThan(0)
-  hit('Hủy', popup)
-  fireEvent.click(screen.getByRole('button', { name: /^Zone 2/ }))
-  hit('Xóa khu vực')
-  hit('Xác nhận xóa')
-  hit('Lưu nháp')
-  await waitFor(() => expect(persisted().zones.map(zone => [zone.key, zone.cropFlex.packageCode]))
-    .toEqual([['key-1', 'BASIC'], ['key-3', 'NONE']]))
-  hit('Xóa Farm kiểm thử')
-  hit('Xác nhận xóa')
-  hit('Lưu nháp')
-  await waitFor(() => expect(persisted()).toMatchObject({ boundary: null, zones: [], draftEditor: null }))
-}, 15000)
-
-it('supplemental TC53 TC55 TC57 TC58 TC59 TC62 TC63 TC65 confirms saved and working zones independently', async () => {
-  const { open, state, persisted } = supplementFixture([
-    fixtureZone(1, 'BASIC'), fixtureZone(2, 'STANDARD'), fixtureZone(3, 'NONE'),
-  ])
-  const view = open()
-  const popup = await editSupplementZone(1)
-  fireEvent.change(popup.getByLabelText('Số lượng DHT11'), { target: { value: '2' } })
-  state.policy = supplementPolicy(2)
-  fireEvent.focus(window)
-  let compare = await compareDialog()
-  expect(compare.getAllByRole('heading', { name: 'Zone 1', exact: true })).toHaveLength(1)
-  expect(compare.getByRole('heading', { name: 'Zone 2', exact: true })).toBeTruthy()
-  expect(compare.queryByRole('heading', { name: 'Zone 3', exact: true })).toBeNull()
-  expect(compare.getByText(/Đang chỉnh sửa/)).toBeTruthy()
-  expect(compare.getAllByText(/\+180\.000/).length).toBeGreaterThan(0)
-  expect(compare.getByText(/CROPFLEX-2.*360\.000.*720\.000/)).toBeTruthy()
-  expect(compare.getByText(/CROPFLEX-2.*720\.000.*2\.160\.000/)).toBeTruthy()
-  hit('Xem lại sau', compare)
-  fireEvent.change((await zoneDialog()).getByLabelText('Thời hạn thuê dự kiến (tháng)'), { target: { value: '5' } })
-  hit('Lưu nháp', await zoneDialog())
-  await waitFor(() => expect(persisted().draftEditor.zone.cropFlex.policyVersionId).toBe(1))
-  expect(persisted().zones[0].deviceRecommendations[0].quantity).toBe(1)
-  view.unmount()
-  open()
-  compare = await compareDialog()
-  expect(compare.getByText(/CROPFLEX-1.*300\.000.*600\.000/)).toBeTruthy()
-  hit('Xác nhận chính sách mới', compare)
-  const resumed = await zoneDialog()
-  expect(resumed.getByLabelText('Số lượng DHT11').value).toBe('2')
-  expect(resumed.getByLabelText('Thời hạn thuê dự kiến (tháng)').value).toBe('5')
-  hit('Hủy', resumed)
-  hit('Hủy chỉnh sửa', within(screen.getByRole('dialog', { name: 'Hủy chỉnh sửa khu vực?' })))
-  hit('Lưu nháp')
-  await waitFor(() => expect(persisted().zones.map(zone => zone.cropFlex.policyVersionId ?? 'NONE')).toEqual([2, 2, 'NONE']))
-  expect(persisted().zones[0].deviceRecommendations[0]).toMatchObject({ quantity: 1, monthlyRentVnd: 500000, priceRevision: 1 })
-  expect(persisted().zones.map(zone => zone.rentalMonths)).toEqual([12, 12, 12])
-  expect(state.submits).toBe(0)
-  hit('Tiếp tục')
-  state.conflictOnSubmit = true
-  hit('Gửi quản trị viên phê duyệt')
-  fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận gửi báo cáo' }))
-  compare = await compareDialog()
-  expect(compare.getByText(/CROPFLEX-3.*360\.000.*720\.000/)).toBeTruthy()
-  expect(compare.getByText(/CROPFLEX-3.*720\.000.*2\.160\.000/)).toBeTruthy()
-  expect(compare.getAllByText(/^Chênh lệch phí 0/)).toHaveLength(2)
-  expect(state.submits).toBe(1)
-})
-
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
@@ -459,7 +210,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
 })
 
-it('submits a report with no CropFlex enrollment during a policy API outage', async () => {
+it('submits a rental report without requesting the retired policy API', async () => {
   const row = { id: 97, farmLocation: 'Đồng Nai', serviceNeed: 'Độ ẩm đất' }
   let draft = { id: 27, revision: 1, version: 2, status: 'Draft', content: {
     farmName: 'Vườn kiểm thử', address: 'Đồng Nai', areaUnit: 'ha', boundary: farmBoundary, draftStep: 2,
@@ -477,11 +228,10 @@ it('submits a report with no CropFlex enrollment during a policy API outage', as
   })
   render(<MemoryRouter><OnlineConsultationReport editable row={row} /></MemoryRouter>)
   fireEvent.click(await screen.findByRole('button', { name: 'Tiếp tục lập báo cáo' }))
-  await waitFor(() => expect(request.mock.calls.some(([path]) => path.endsWith('/crop-flex-policy'))).toBe(true))
   await requestReportSubmission()
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi báo cáo' }))
   await waitFor(() => expect(request.mock.calls.some(([path]) => path.endsWith('/submit'))).toBe(true))
-  expect(request.mock.calls.filter(([path]) => path.endsWith('/crop-flex-policy'))).toHaveLength(1)
+  expect(request.mock.calls.filter(([path]) => path.endsWith('/crop-flex-policy'))).toHaveLength(0)
 })
 
 it('keeps edits on save failure, then collapses and restores the saved step and content', async () => {

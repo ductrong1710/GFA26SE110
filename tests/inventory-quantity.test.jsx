@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import { AddDeviceDialog } from '../src/features/inventory/components/AddDeviceDialog'
 import { ImportDialog } from '../src/features/inventory/components/InventoryImportDialog'
+import DevicePublicationDialog from '../src/features/settings/components/DevicePublicationDialog'
 import InventoryLedger from '../src/features/inventory/components/InventoryLedger'
 import { api } from '../src/shared/api'
 
@@ -43,6 +44,7 @@ it('replays an uncertain request verbatim and retries only GET after commit', as
     .mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce(receipt)
   open()
   fill('Mã lô', 'lot')
+  fill(/Giá nhập/, '12000')
   submit()
   await screen.findByText('Timeout')
   click('Thử lại cùng yêu cầu')
@@ -53,23 +55,27 @@ it('replays an uncertain request verbatim and retries only GET after commit', as
   expect(request.mock.calls.slice(2).map(([path]) => path)).toEqual(Array(2).fill('/api/admin/inventory/imports/7'))
 })
 
-it('rejects duplicate scans, preserves the draft on conflicts and blocks parallel submits', async () => {
+it('rejects invalid quantities, preserves the draft on conflicts and blocks parallel submits', async () => {
   const request = vi.spyOn(api, 'request').mockRejectedValueOnce(Object.assign(new Error('Đã tồn tại'), { status: 409 }))
     .mockImplementation(() => new Promise(() => {}))
   open()
-  fill('Cách cấp mã', 'list')
-  fill('Mã số sê-ri', 'A\na')
+  expect(screen.queryByLabelText('Cách cấp mã')).toBeNull()
+  expect(screen.queryByLabelText('Mã số sê-ri')).toBeNull()
+  fill('Mã lô', 'L1')
+  fill(/Giá nhập/, '100')
+  fill('Số lượng', '501')
   submit()
   expect(request).not.toHaveBeenCalled()
-  fill('Mã số sê-ri', 'A\nB')
+  fill('Số lượng', '2')
   submit()
   await screen.findByText('Đã tồn tại')
-  expect(screen.getByLabelText('Mã số sê-ri').value).toBe('A\nB')
-  fill('Mã số sê-ri', 'C\nD')
+  expect(screen.getByLabelText('Số lượng').value).toBe('2')
+  fill('Số lượng', '3')
   submit()
-  fireEvent.submit(screen.getByLabelText('Mã số sê-ri').form)
+  fireEvent.submit(screen.getByLabelText('Số lượng').form)
   expect(request).toHaveBeenCalledTimes(2)
-  expect(request.mock.calls[1][1].body.serials).toEqual(['C', 'D'])
+  expect(request.mock.calls[1][1].body.serials).toBeUndefined()
+  expect(request.mock.calls[1][1].body.quantity).toBe(3)
   expect(request.mock.calls[1][1].body.requestId).not.toEqual(request.mock.calls[0][1].body.requestId)
 })
 
@@ -92,17 +98,21 @@ it('keeps a legacy unbatched group scoped to its own SKU and receipt', async () 
   expect(screen.getByText('Farm supplies')).toBeTruthy()
 })
 
-it.each([['', null], ['0', '0']])('keeps an absent price distinct from zero for a single scanned code (%s)', async (input, price) => {
+it.each([['', null], ['0', '0']])('keeps an absent price distinct from zero for a quantity receipt (%s)', async (input, price) => {
   const request = vi.spyOn(api, 'request').mockResolvedValueOnce(7).mockResolvedValueOnce({
     id: 7, quantity: 1, purchaseTotalVnd: price, devices: [{ id: 1, deviceCode: 'P-1' }],
   })
   open()
-  fill('Cách cấp mã', 'list')
-  fill('Mã số sê-ri', 'P-1')
+  fill('Mã lô', 'P')
   fill(/Giá nhập/, input)
+  if (!input) {
+    submit()
+    expect(request).not.toHaveBeenCalled()
+    return
+  }
   submit()
-  await screen.findByText(price === null ? /Chưa nhập giá/ : /1 thiết bị · 0 ₫/)
-  expect(request.mock.calls[0][1].body).toMatchObject({ quantity: 1, serials: ['P-1'], entries: [{ purchasePrice: price }] })
+  await screen.findByText(/1 thiết bị · 0 ₫/)
+  expect(request.mock.calls[0][1].body).toMatchObject({ quantity: 1, entries: [{ purchasePrice: price }] })
 })
 
 it('distinguishes returns, repairs and receiving and links to the originating installation', async () => {
@@ -116,4 +126,39 @@ it('distinguishes returns, repairs and receiving and links to the originating in
   expect(screen.getByText('Trả kho')).toBeTruthy()
   expect(screen.getByText('Khôi phục sau kiểm tra')).toBeTruthy()
   expect(screen.getByRole('link', { name: '#42' }).getAttribute('href')).toBe('/app/installation-jobs/42')
+})
+
+const rental = { ...product, publicContentId: 5, revision: 3, publicDescription: 'Đo độ ẩm', estimatedMonthlyRentVnd: 12000,
+  technicalSpecifications: '0–100%', measurementsJson: '["soil_moisture"]', hasImage: true, published: false }
+
+it('publishes the hidden SKU in one request and retains the edited form on conflict', async () => {
+  const request = vi.spyOn(api, 'request').mockImplementation(path => path.endsWith('/image')
+    ? Promise.resolve(null) : Promise.reject(new Error('Lỗi lưu sản phẩm')))
+  const onSaved = vi.fn()
+  const onClose = vi.fn()
+  render(<DevicePublicationDialog mode="publish" product={rental} onClose={onClose} onSaved={onSaved} />)
+  expect(screen.getByDisplayValue('12.000')).toBeTruthy()
+  expect(screen.getByDisplayValue('Đo độ ẩm')).toBeTruthy()
+  fireEvent.click(screen.getByRole('checkbox'))
+  fill('Mô tả giới thiệu sản phẩm', 'Đo độ ẩm đất')
+  click('Lưu và công khai')
+  expect((await screen.findByRole('alert')).textContent).toContain('Lỗi lưu sản phẩm')
+  expect(screen.getByDisplayValue('Đo độ ẩm đất')).toBeTruthy()
+  expect(request.mock.calls.filter(([, options]) => options.method)).toEqual([
+    ['/api/admin/public-devices/5', expect.objectContaining({ method: 'PUT', body: expect.objectContaining({
+      publishOnSave: true, confirmSpecifications: true, expectedRevision: 3, estimatedMonthlyRentVnd: 12000, body: 'Đo độ ẩm đất',
+    }) })],
+  ])
+  expect(onSaved).not.toHaveBeenCalled()
+  click('Hủy')
+  expect(onClose).toHaveBeenCalledOnce()
+})
+
+it('can cancel hiding without sending a request', () => {
+  const request = vi.spyOn(api, 'request')
+  const onClose = vi.fn()
+  render(<DevicePublicationDialog mode="hide" product={{ ...rental, hasImage: false, published: true }} onClose={onClose} />)
+  click('Hủy')
+  expect(request).not.toHaveBeenCalled()
+  expect(onClose).toHaveBeenCalledOnce()
 })

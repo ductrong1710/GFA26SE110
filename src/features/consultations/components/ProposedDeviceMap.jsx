@@ -98,7 +98,7 @@ export function ProposedDeviceMap({ content, products, zoneKey, onChange, showMa
     </select></label>}
     {message && <p role="alert">{message}</p>}
     {showMap && <ConsultationReportMap farm={content} zones={zones} selected={zoneKey} readOnly summary
-      devicePoints={points.map(point => ({ ...point, label: label(point) }))} onPlaceDevice={onChange && chosen ? place : undefined} />}
+      devicePoints={points.map(point => ({ ...point, ...details(point.publicContentId), label: label(point) }))} onPlaceDevice={onChange && chosen ? place : undefined} />}
     <ul>{points.map(point => <li key={point.key}>
       <strong>{label(point)}</strong> · {point.latitude.toFixed(5)}, {point.longitude.toFixed(5)}
       {onChange && details(point.publicContentId).role === 'SENSOR' && <label>Bộ thu dữ liệu cảm biến dự kiến

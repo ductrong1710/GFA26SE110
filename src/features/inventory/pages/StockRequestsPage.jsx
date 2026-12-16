@@ -1,3 +1,4 @@
+import { AllocationTable } from '../components/AllocationPanel'
 import { useState } from 'react'
 import { Collapse, Table, Tabs, Tag } from 'antd'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
@@ -8,7 +9,7 @@ import Breadcrumb from '../../../shared/components/Breadcrumb'
 import ApiState from '../../../shared/components/ApiState'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import { StockReportDetails, StockReportHistory } from '../components/StockReportDetails.jsx'
-import { stockReportLabels } from '../utils/stockPreparation.js'
+import { allocationSummary, stockReportLabels } from '../utils/stockPreparation.js'
 import { DataTable, PageHeader, SectionCard, StatusBadge, TablePagination } from '../../../shared/ui'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
@@ -79,20 +80,31 @@ function StockRequestDetail({ reportId }) {
   const view = query.data
   const report = view?.report
   const quantities = report?.status === 'QuantityPending'
-  const mayReview = (quantities || report?.status === 'Pending') && view.history[0]?.id === report.id
-  const approveLabel = quantities ? 'Duyệt số lượng' : 'Duyệt xuất kho'
+  const automatic = view?.automaticAllocation && !report?.status.startsWith('Quantity')
+  const allocating = report?.status === 'AllocationPending'
+  const jobPath = '/api/installation-jobs/' + view?.jobId
+  const schedule = useApiQuery(jobPath, signal => api.request(jobPath, { signal }), Boolean(automatic && view?.jobId))
+  const summary = automatic && report ? allocationSummary(view) : null
+  const shortage = allocating && summary?.missing > 0
+  const resolving = report?.status === 'PickupBlocked'
+  const cancelling = report?.status === 'Allocated'
+  const rejectLabel = cancelling ? 'Hủy cấp phát' : allocating ? 'Từ chối yêu cầu' : 'Yêu cầu chỉnh sửa'
+  const mayReview = (allocating || resolving || cancelling || quantities || report?.status === 'Pending') && view.history[0]?.id === report.id
+  const approveLabel = resolving ? 'Thay mã cùng SKU' : allocating ? 'Duyệt cấp phát' : quantities ? 'Duyệt số lượng' : 'Duyệt xuất kho'
   const quantityReport = report?.status.startsWith('Quantity')
 
   async function review(event) {
     event.preventDefault()
     const approve = action === 'approve'
-    if (busy || !mayReview || (!approve && !reason.trim())) return
+    if (busy || !mayReview || (approve && shortage) || (!approve && !reason.trim())) return
     setBusy(true); setError('')
     try {
       await api.request(path + '/review', { method: 'POST', retry: false,
-        body: { expectedVersion: report.version, expectedJobRevision: view.jobRevision, approve, reason: approve ? null : reason.trim() } })
+        body: { expectedVersion: report.version, expectedJobRevision: view.jobRevision, approve,
+          ...(automatic && { resolveDiscrepancy: resolving, cancelAllocation: cancelling }), reason: approve ? null : reason.trim() } })
       setAction('')
-      setNotice(approve ? (quantities ? 'Đã duyệt số lượng. Kỹ thuật viên có thể kiểm tra điều kiện nhận hàng tại bước Nhận thiết bị.' :
+      setNotice(automatic ? (approve ? 'Đã khóa mã thiết bị. Chờ kỹ thuật viên nhận tại kho.' :
+        cancelling ? 'Đã hủy cấp phát.' : 'Đã từ chối yêu cầu.') : approve ? (quantities ? 'Đã duyệt số lượng. Kỹ thuật viên có thể kiểm tra điều kiện nhận hàng tại bước Nhận thiết bị.' :
         'Đã xuất kho. Nhiệm vụ sẵn sàng di chuyển.') : 'Đã gửi yêu cầu chỉnh sửa cho kỹ thuật viên.')
       query.reload()
     } catch (err) { setError(err.message) }
@@ -103,20 +115,37 @@ function StockRequestDetail({ reportId }) {
     setError(''); setReason(''); setAction(value)
   }
 
-  const reviewActions = mayReview && <div className="app-ui-actions">
-    <button type="button" className="app-ui-button app-ui-button--primary" onClick={() => open('approve')}>{approveLabel}</button>
-    <button type="button" className="app-ui-button" onClick={() => open('return')}>Yêu cầu chỉnh sửa</button>
+  const reviewActions = mayReview && <div className={automatic ? 'allocation-actions' : 'app-ui-actions'}>
+    {!resolving && <button type="button" className="app-ui-button" disabled={busy} onClick={() => open('return')}>{rejectLabel}</button>}
+    {!cancelling && <button type="button" className="app-ui-button app-ui-button--primary" disabled={busy || shortage} onClick={() => open('approve')}>{approveLabel}</button>}
   </div>
 
   return <div className="app-ui consultation-dashboard" data-ui>
     <Breadcrumb parents={[{ to: '/app/inventory', label: 'Quản lý kho' }, { to: location(route, params), label: 'Yêu cầu xuất kho' }]}
       current={'Chi tiết yêu cầu #' + reportId} />
-    {!quantityReport && <PageHeader title={'Chi tiết yêu cầu xuất kho #' + reportId} actions={report &&
+    {view && !automatic && !quantityReport && <PageHeader title={'Chi tiết yêu cầu xuất kho #' + reportId} actions={report &&
       <StatusBadge status={report.status} label={stockReportLabels[report.status]} />} />}
     <ApiState vietnamese {...query} />
     {notice && <p role="status">{notice}</p>}
     {quantityReport && <QuantityReview view={view} actions={reviewActions} />}
-    {report && !quantityReport && <>
+    {automatic && report && <SectionCard className="allocation-review" title={'Chi tiết yêu cầu cấp phát #' + reportId}
+      actions={<StatusBadge status={report.status} label={stockReportLabels[report.status]} />}>
+      <dl className="allocation-meta">
+        <div><dt>Kỹ thuật viên</dt><dd>{view.technicianName}</dd></div>
+        <div><dt>Nông trại</dt><dd>{view.farmName}</dd></div>
+        <div><dt>Mã công việc</dt><dd><Link to={'/app/installation-jobs/' + view.jobId}>#{view.jobId}</Link></dd></div>
+        <div><dt>Lịch lắp đặt</dt><dd>{schedule.loading ? 'Đang tải…' : time(schedule.data?.scheduledAt)}</dd></div>
+      </dl>
+      <p className="allocation-version">Lần gửi {report.version} · {time(report.submittedAt)}</p>
+      {view.pickupIssue && <p role="alert" className="pickup-issues">{view.pickupIssue}</p>}
+      {report.reviewReason && <p>Lý do xử lý · {report.reviewReason}</p>}
+      {view.receivedAt && <p>Kỹ thuật viên đã nhận lúc {time(view.receivedAt)}</p>}
+      <AllocationTable view={view} summary={summary} admin />
+      {reviewActions}
+      {view.history.length > 0 && <details><summary>Lịch sử cấp phát</summary>
+        <StockReportHistory history={view.history} admin /></details>}
+    </SectionCard>}
+    {report && !automatic && !quantityReport && <>
       <SectionCard title="Thông tin nhiệm vụ">
         <p><Link to={'/app/installation-jobs/' + view.jobId}>Nhiệm vụ lắp đặt #{view.jobId}</Link> · {view.farmName}</p>
         {view.authorizedHoldId && <p>Thiết bị chính tự cấp theo lượt giữ #{view.authorizedHoldId}. Đối chiếu từng serial trước khi bàn giao.</p>}
@@ -126,16 +155,17 @@ function StockRequestDetail({ reportId }) {
       {reviewActions}
     </>}
     {report && <>
-      {action && <ManagementDialog title={action === 'approve' ? approveLabel : 'Yêu cầu chỉnh sửa'}
+      {action && <ManagementDialog title={action === 'approve' ? approveLabel : rejectLabel}
         onClose={() => setAction('')} closeDisabled={busy} closeLabel="Đóng">
         <form className="management-form" onSubmit={review}>
-          {action === 'approve' ? <p>{quantities ? 'Duyệt số lượng và giữ thêm thiết bị dự phòng đã đề nghị.' :
+          {action === 'approve' ? <p>{resolving ? 'Cách ly tất cả mã đã báo và thay từng thiết bị bằng mã khác cùng SKU. Nếu không đủ thiết bị thay, phiếu vẫn chờ đối soát.' :
+            allocating ? 'Kiểm tra tồn kho và khóa toàn bộ mã. Chỉ xuất kho khi kỹ thuật viên nhận đủ.' : quantities ? 'Duyệt số lượng và giữ thêm thiết bị dự phòng đã đề nghị.' :
             `Xác nhận đã đối chiếu và bàn giao toàn bộ số sê-ri phiên bản ${report.version} cho ${view.technicianName} · công việc #${view.jobId} · ${view.farmName}.`}</p>
-            : <label>Lý do chỉnh sửa<textarea required value={reason} disabled={busy} maxLength={1000}
+            : <label>{automatic ? 'Lý do' : 'Lý do chỉnh sửa'}<textarea required value={reason} disabled={busy} maxLength={1000}
               onChange={event => setReason(event.target.value)} /></label>}
           {error && <p role="alert">{error}</p>}
-          <button className="app-ui-button app-ui-button--primary" type="submit" disabled={busy || (action !== 'approve' && !reason.trim())}>
-            {action === 'approve' ? 'Xác nhận duyệt' : 'Gửi yêu cầu chỉnh sửa'}
+          <button className="app-ui-button app-ui-button--primary" type="submit" disabled={busy || (action === 'approve' && shortage) || (action !== 'approve' && !reason.trim())}>
+            {action === 'approve' ? 'Xác nhận duyệt' : automatic ? rejectLabel : 'Gửi yêu cầu chỉnh sửa'}
           </button>
         </form>
       </ManagementDialog>}

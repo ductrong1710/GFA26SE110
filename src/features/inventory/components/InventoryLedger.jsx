@@ -4,6 +4,7 @@ import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
 import { DataTable, TablePagination } from '../../../shared/ui'
 import { displayVietnameseTime } from '../../../shared/utils/display'
+import { useInventoryCategories } from '../useInventoryCategories'
 import { root, pageSize, statusLabel } from '../utils/inventoryCatalog'
 
 const receipt = id => <Link to={'/app/inventory?tab=history&receipt=' + id}>Phiếu #{id}</Link>
@@ -31,15 +32,16 @@ const events = [
   { key: 'reason', header: 'Lý do' }, { key: 'installationJobId', header: 'Công việc', render: id => id ? <Link to={'/app/installation-jobs/' + id}>#{id}</Link> : '—' },
   { key: 'farmName', header: 'Nông trại' }, { key: 'zoneName', header: 'Khu vực' },
 ]
-const catalog = [
+const catalog = names => [
   { key: 'sku', header: 'SKU' },
   { key: 'title', header: 'Tên', render: (name, row) => <Link to={'/app/inventory/' + row.id + '?tab=sku'}>{name}</Link> },
-  { key: 'driverCode', header: 'Driver cảm biến' }, { key: 'sensorBoardCode', header: 'Board' },
-  { key: 'firmwareDriver', header: 'Phần mềm nhúng', render: driver => driver?.displayName ?? 'Chưa gán' },
+  { key: 'categoryId', header: 'Danh mục', render: id => id == null ? 'Chưa phân loại' : names.get(id) ?? '—' },
+  { key: 'driverCode', header: 'Loại cảm biến' },
   { key: 'availableQuantity', header: 'Khả dụng' },
 ]
 
 export default function InventoryLedger({ tab, stock }) {
+  const categories = useInventoryCategories(tab === 'sku')
   const [params] = useSearchParams()
   const [productId, setProductId] = useState(params.get('sku') || '')
   const [search, setSearch] = useState('')
@@ -50,7 +52,7 @@ export default function InventoryLedger({ tab, stock }) {
   const query = { page, pageSize, ...(selected ? { batchKey: selected.batchKey, unbatched: selected.batchKey == null }
     : { search, productId: batches ? productId : null }) }
   const list = useApiQuery(JSON.stringify([path, query]), signal => api.request(root + path, { query, signal }), tab !== 'sku')
-  if (tab === 'sku') return <DataTable vietnamese caption="Danh mục SKU" columns={catalog} clientPageSize={10}
+  if (tab === 'sku') return <DataTable vietnamese caption="Danh mục SKU" columns={catalog(new Map(categories.data?.map(row => [row.id, row.name])))} clientPageSize={10}
     loading={stock.loading} error={stock.error?.message} rows={stock.data ?? []} />
   const groups = [
     { key: 'sku', header: 'SKU' },
@@ -72,6 +74,7 @@ export default function InventoryLedger({ tab, stock }) {
         <label>{batches ? 'Tìm mã lô' : 'Tìm mã thiết bị'}<input type="search" value={search} maxLength={120}
           onChange={e => { setSearch(e.target.value); setPage(1) }} /></label>
       </div>}
+    {!batches && <p>Lịch sử theo mã phản ánh bản ghi kho. Với thiết bị không có tem, mã này không xác định chính xác từng thiết bị vật lý.</p>}
     {batches && <p>Số lượng trong kho bao gồm cả thiết bị đang giữ chỗ. Xem số lượng khả dụng theo SKU ở Tồn kho thiết bị.</p>}
     <DataTable vietnamese caption={selected ? 'Thiết bị trong lô' : batches ? 'Lô hàng' : 'Biến động'}
       loading={list.loading} error={list.error?.message} rows={batches && !selected ? rows.map(x => ({ ...x, id: JSON.stringify([x.productId, x.batchKey]) })) : rows}

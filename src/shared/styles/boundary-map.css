@@ -1,8 +1,14 @@
 .boundary-map { height: 420px; width: 100%; min-width: 0; isolation: isolate; border-radius: 8px; }
+.farm-map-outline { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 1px 1px #10271f); }
 .installation-map-legend { display: flex; flex-wrap: wrap; gap: .4rem 1rem; list-style: none; padding: 0; margin-block: .75rem; }
 .installation-map-legend li { display: inline-flex; align-items: center; gap: .4rem; }
 .installation-map-swatch { display: inline-block; width: 1rem; }
-.installation-map-swatch--survey { border-top: 2px dashed #616e78; }
+.installation-map-swatch--survey {
+  width: 30px;
+  border-top: 2px dashed #fff;
+  opacity: .75;
+  filter: drop-shadow(0 0 1px #142b23);
+}
 .installation-map-swatch--boundary { border-top: 2px solid #50645c; }
 .installation-map-swatch--planned { width: .8rem; height: .8rem; border-radius: 50%; border: 2px dashed #245b91; }
 .installation-map-swatch--actual { width: .65rem; height: .65rem; border-radius: 50%; background: #176346; }
@@ -21,3 +27,9 @@
 .map-tile-notice { max-width: 300px; padding: 10px; background: #fff; color: #334155; border: 1px solid #cbd5e1; border-radius: 6px; box-shadow: 0 1px 5px #0002; }
 .map-tile-notice p { margin: 0 0 8px; }
 .map-background-control select { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #334155; font: inherit; box-shadow: 0 1px 5px #0002; cursor: pointer; }
+
+.boundary-map .farm-map-recenter-control { display: grid; place-items: center; width: 34px; height: 34px; margin-top: 5px; padding: 0; border: 2px solid rgb(0 0 0 / 20%); border-radius: 4px; background: #fff; color: #176346; box-shadow: 0 1px 5px rgb(0 0 0 / 35%); cursor: pointer; }
+.boundary-map .farm-map-recenter-control:hover { background: #f1f7f3; color: #0d5137; }
+.boundary-map .farm-map-recenter-control:focus-visible { outline: 3px solid #2d75e8; outline-offset: 2px; }
+.boundary-map .farm-map-recenter-control:disabled { opacity: .5; cursor: not-allowed; }
+.boundary-map .farm-map-recenter-control svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

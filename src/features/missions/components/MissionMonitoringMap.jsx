@@ -1,3 +1,4 @@
+import { sensorColor, statusRing } from '../../../shared/utils/mapColors.js'
 import { isTello } from '../api/telloPlanning'
 import { displayTime } from '../../../shared/utils/display'
 import MissionRouteMap from './MissionRouteMap'
@@ -31,7 +32,7 @@ export default function MissionMonitoringMap({ data }) {
     <path d="M0 280Q240 320 420 210T760 240" stroke="#c8e1e7" strokeWidth="20" fill="none" />
     <polyline points={route.map((point) => xy(point).join(',')).join(' ')} fill="none" stroke="#8c9c92" strokeWidth="3" strokeDasharray="7 6" />
     {route.slice(1).map((point, index) => point.status === 'COMPLETED' && route[index].status === 'COMPLETED' ? <line key={point.id} x1={xy(route[index])[0]} y1={xy(route[index])[1]} x2={xy(point)[0]} y2={xy(point)[1]} stroke="#176346" strokeWidth="5" /> : null)}
-    {nodes.map((node) => <g key={node.id} transform={`translate(${xy(node).join(' ')})`}><circle r="5" fill={node.status === 'OFFLINE' ? '#b84940' : '#176346'} stroke="white" strokeWidth="2" /><title>{node.deviceCode} · {getStatusLabel(node.status)}</title></g>)}
+    {nodes.map((node) => <g key={node.id} transform={`translate(${xy(node).join(' ')})`}><circle r="5" fill={sensorColor(node)} stroke={statusRing(node)} strokeWidth="2" /><title>{node.deviceCode} · {getStatusLabel(node.status)}</title></g>)}
     {points.filter(valid).map((point) => <g key={point.id} transform={`translate(${xy(point).join(' ')})`}><path d="M0 -21L21 0 0 21 -21 0Z" stroke="#739c82" strokeWidth="2" fill="#e3f0e6" fillOpacity=".6" /><title>{point.name} · {point.sensorIds.length} sensors</title></g>)}
     {route.map((waypoint) => { const current = currentWaypoint?.id === waypoint.id; return <g key={waypoint.id} transform={`translate(${xy(waypoint).join(' ')})`}><circle r={current ? 15 : 12} fill={current ? '#bb7a17' : waypoint.status === 'COMPLETED' ? '#176346' : '#fff'} stroke={waypoint.status === 'FAILED' ? '#b84940' : '#476250'} strokeWidth="2" /><text textAnchor="middle" dy="4" fontSize="12" fontWeight="700" fill={current || waypoint.status === 'COMPLETED' ? 'white' : '#37513f'}>{waypoint.sequenceNo}</text><title>Điểm bay {waypoint.sequenceNo} · {current ? 'Điểm bay hiện tại' : getStatusLabel(waypoint.status)}</title></g> })}
     {valid(farm) && <g transform={`translate(${xy(farm).join(' ')})`}><path d="M-7 5V-5L0 -11 7 -5V5Z" fill="#334c61" stroke="white" strokeWidth="2" /><text x="12" y="5" fontSize="12" fill="#334c61">Điểm xuất phát</text></g>}

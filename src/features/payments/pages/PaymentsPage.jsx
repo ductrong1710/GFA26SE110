@@ -1,3 +1,4 @@
+import PaymentStatus from '../components/PaymentStatus'
 import ApiState from '../../../shared/components/ApiState'
 import Icon from '../../../shared/components/Icon'
 import { PayOsDetailsDialog } from '../components/PayOsDetailsDialog.jsx'
@@ -5,7 +6,7 @@ import '../../consultations/styles/consultation-detail.css'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
-import { DataTable, FilterBar, PageHeader, StatusBadge, TablePagination } from '../../../shared/ui'
+import { DataTable, FilterBar, PageHeader, TablePagination } from '../../../shared/ui'
 import { displayVietnameseTime, formatVnd } from '../../../shared/utils/display'
 import { paymentStatusLabels } from '../constants/paymentStatus.js'
 
@@ -59,7 +60,7 @@ export default function PaymentsPage() {
         { key: 'customerName', header: 'Khách hàng' },
         { key: 'paymentType', header: 'Loại thanh toán', render: value => paymentTypes[value] },
         { key: 'amountVnd', header: 'Số tiền', render: formatVnd },
-        { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={paymentStatusLabels[value]} /> },
+        { key: 'status', header: 'Trạng thái', render: value => <PaymentStatus status={value} label={paymentStatusLabels[value]} /> },
         { key: 'createdAt', header: 'Ngày tạo', render: date },
         { key: 'paidAt', header: 'Ngày thanh toán', render: date },
         { key: 'action', header: 'Thao tác', render: (_, row) => <Link className="app-ui-button"

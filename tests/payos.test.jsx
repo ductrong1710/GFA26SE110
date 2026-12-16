@@ -121,10 +121,10 @@ it.each(['FAILED', 'EXPIRED'])('makes checkout available after a resolved %s att
   expect(screen.getByRole('button', { name: 'Kiểm tra thanh toán với PayOS' }).disabled).toBe(false)
 })
 
-it('checks PayOS once, refreshes the card, and leaves scheduling to the admin', async () => {
+it.each([true, false])('refreshes the confirmed payment and only offers recovery when needed (scheduled %s)', async scheduled => {
   const pending = { ...visit, current: { ...visit.current, payOs: checkout } }
   const success = { ...visit, current: {
-    ...visit.current, paymentStatus: 'CONFIRMED', payOs: { ...checkout, status: 'SUCCEEDED' },
+    ...visit.current, paymentStatus: 'CONFIRMED', scheduledAt: scheduled ? '2026-01-01T00:00:00Z' : null, payOs: { ...checkout, status: 'SUCCEEDED' },
   } }
   let resolveCheck
   const request = vi.spyOn(api, 'request')
@@ -144,7 +144,8 @@ it('checks PayOS once, refreshes the card, and leaves scheduling to the admin', 
   resolveCheck({ status: 'SUCCEEDED' })
   expect(await screen.findByText('PayOS đã xác nhận thanh toán thành công.')).toBeTruthy()
   expect(request).toHaveBeenNthCalledWith(2, '/api/consultations/8/site-visit')
-  expect(screen.getByRole('button', { name: 'Chốt lịch và thông báo kỹ sư' })).toBeTruthy()
+  expect(Boolean(screen.queryByRole('button', { name: 'Chốt lịch và thông báo kỹ sư' }))).toBe(!scheduled)
+  if (scheduled) expect(screen.getByText(/Hệ thống đã chốt lịch khảo sát/)).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Kiểm tra thanh toán với PayOS' })).toBeNull()
 })
 

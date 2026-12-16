@@ -2,21 +2,21 @@ import { useEffect } from 'react'
 import L from 'leaflet'
 import { measuredBoundary } from '../../../shared/components/FieldBoundaryEditor'
 import { calculatePolygonArea } from '../../../shared/utils/geo'
-import { zoneColor } from '../utils/zoneColor.js'
+import { boundaryStyle, farmColor, zoneColor } from '../../../shared/utils/mapColors.js'
 
 export function useSurveyBoundaryLayers({ mapRef, layers, latest, drawing, farm, zones, selected, summary, collectingTarget,
-  farmReadOnly, referenceZones, surveyModal, preview, installationSnapshot }) {
+  farmReadOnly, referenceZones, preview, installationSnapshot }) {
   useEffect(() => {
     const map = mapRef.current
-    const boundaries = [{ key: 'farm', name: 'Trang trại', boundary: farm.boundary, fieldPoints: farm.fieldPoints, color: '#54d895' },
-      ...zones.map(zone => ({ ...zone, color: zoneColor(zone.key) }))]
-    if (referenceZones) boundaries.push(...referenceZones.map(zone => ({ ...zone, key: 'reference-' + zone.id, color: '#cbd5e1', reference: true })))
+    const boundaries = [{ key: 'farm', name: 'Trang trại', boundary: farm.boundary, fieldPoints: farm.fieldPoints, color: farmColor },
+      ...zones.map(zone => ({ ...zone, color: zoneColor(zone) }))]
+    if (referenceZones) boundaries.push(...referenceZones.map(zone => ({ ...zone, key: 'reference-' + zone.id, color: zoneColor(zone), reference: true })))
     const seen = new Set()
     for (const { key, name, crop, boundary, color, fieldPoints, reference } of boundaries) {
       if (!boundary) continue
       seen.add(key)
       const isCollecting = collectingTarget === key
-      const style = { color: surveyModal && key !== 'farm' ? (key === selected ? '#176346' : '#64748b') : color, weight: key === selected ? 5 : 3, opacity: isCollecting ? 0 : key === 'farm' || selected === 'farm' || key === selected ? 1 : .6,
+      const style = { ...boundaryStyle(color, key === selected), opacity: isCollecting ? 0 : 1,
         fillOpacity: isCollecting ? 0 : key === selected ? .24 : key === 'farm' ? .08 : .09,
         dashArray: reference || summary && !measuredBoundary(fieldPoints) ? '7 5' : null }
       let layer = layers.current.get(key)
@@ -64,5 +64,5 @@ export function useSurveyBoundaryLayers({ mapRef, layers, latest, drawing, farm,
     }
     if (selected !== 'farm') layers.current.get(selected)?.bringToFront()
     layers.current.get('farm')?.bringToBack()
-  }, [farm.boundary, farm.fieldPoints, zones, selected, summary, collectingTarget, farmReadOnly, referenceZones, surveyModal])
+  }, [farm.boundary, farm.fieldPoints, zones, selected, summary, collectingTarget, farmReadOnly, referenceZones])
 }

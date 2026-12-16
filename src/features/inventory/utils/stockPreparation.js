@@ -1,4 +1,7 @@
-export const stockReportLabels = { Draft: 'Bản nháp', Pending: 'Chờ duyệt xuất kho', Returned: 'Cần chỉnh sửa', Approved: 'Đã xuất kho',
+export const stockReportLabels = {
+  AllocationPending: 'Chờ duyệt cấp phát', Allocated: 'Đã cấp mã, chờ nhận thiết bị',
+  AllocationRejected: 'Yêu cầu bị từ chối', PickupBlocked: 'Chờ đối soát tại kho', Discarded: 'Đã hủy',
+  Draft: 'Bản nháp', Pending: 'Chờ duyệt xuất kho', Returned: 'Cần chỉnh sửa', Approved: 'Đã xuất kho',
   QuantityPending: 'Chờ duyệt số lượng', QuantityApproved: 'Đã duyệt số lượng', QuantityReturned: 'Cần sửa số lượng' }
 
 export const status = value => stockReportLabels[value] ?? 'Chưa gửi'
@@ -25,6 +28,20 @@ export function quantityError(row, entry) {
   if (!Number.isSafeInteger(quantity) || quantity < 0 || quantity > row.maximum)
     return 'Điều chỉnh số lượng dự phòng về từ 0 đến ' + row.maximum + '.'
   return ''
+}
+
+export function allocationSummary(view, amounts) {
+  const rows = quantityRows(view, true).map(row => {
+    const type = view.types.find(item => item.id === row.id)
+    const spare = amounts ? Number(amounts[row.id] || 0)
+      : view.report?.spareQuantities?.find(item => item.typeId === row.id)?.quantity ?? 0
+    const total = row.main + spare
+    const missing = type?.allocatable == null ? null : Math.max(0, total - type.allocatable)
+    return { ...row, type, spare, total, missing }
+  })
+  const sum = key => rows.reduce((n, row) => n + (row[key] ?? 0), 0)
+  return { rows, main: sum('main'), spare: sum('spare'), total: sum('total'), missing: sum('missing'),
+    unknown: !rows.length || rows.some(row => row.missing == null) }
 }
 
 export const stockScope = line => line.equipmentScope === 'FARM' ? 'Dùng chung toàn Farm' : line.zoneName || 'Zone chưa có tên'

@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import { Switch } from 'antd'
+import { useInventoryCategories } from '../useInventoryCategories'
+import DevicePublicationDialog from '../../settings/components/DevicePublicationDialog'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
@@ -7,6 +10,7 @@ import { DataTable, FilterBar, TablePagination } from '../../../shared/ui'
 import Icon from '../../../shared/components/Icon'
 import Breadcrumb from '../../../shared/components/Breadcrumb'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
+import { measurementLabels } from '../../installations/api/installationHardware'
 import CatalogProductImage from './CatalogProductImage'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
 import { root, statusLabels, statusLabel, pageSize, measurementsList, measurementsText, stockCurrency } from '../utils/inventoryCatalog.js'
@@ -19,6 +23,7 @@ const money = (value, exact) => exact != null ? stockCurrency.format(BigInt(exac
 const balances = [['onShelf', 'Trong kho'], ['heldQuantity', 'Đang giữ'], ['issued', 'Đã xuất'], ['damaged', 'Hỏng'], ['waitingRepair', 'Chờ sửa'], ['retired', 'Ngừng sử dụng']]
 
 export default function InventoryManagement({ stock, historyOnly = false, typeId }) {
+  const categories = useInventoryCategories()
   const selected = typeId ? Number(typeId) : null
   const [params, setParams] = useSearchParams()
   const listing = !typeId && !historyOnly
@@ -44,6 +49,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
   const [importing, setImporting] = useState(false)
   const [importProduct, setImportProduct] = useState(null)
   const [editing, setEditing] = useState(null)
+  const [publication, setPublication] = useState(null)
   const [editingType, setEditingType] = useState(null)
   const [receiptId, setReceiptId] = useState(historyOnly ? Number(params.get('receipt')) || null : null)
   const [historySerial, setHistorySerial] = useState(null)
@@ -67,7 +73,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
     n + (x[key] ?? 0) - (key === 'damaged' ? x.waitingRepair ?? 0 : 0), 0)]))
   const visible = products.filter(entry => [entry.title, entry.sku, measurementsText(entry.measurementsJson)].some(value => value?.toLowerCase().includes(search.toLowerCase())))
     .filter(entry => !status || selected || historyOnly || (status === 'in-stock' ? entry.availableQuantity > 0 : entry.availableQuantity === 0))
-  const reload = () => { stock.reload(); list.reload() }
+  const reload = () => { stock.reload(); list.reload(); categories.reload() }
   async function changeStatus(event) {
     event.preventDefault()
     const values = new FormData(event.currentTarget)
@@ -113,9 +119,14 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
     { key: 'heldQuantity', header: 'Đang giữ', align: 'center', render: value => value ?? 0 },
     { key: 'availableQuantity', header: 'Khả dụng', align: 'center' },
     { key: 'purchaseTotal', header: 'Giá trị nhập', align: 'end', render: (value, row) => money(value, row.purchaseTotalVnd) },
-    { key: 'published', header: 'Công khai', render: (_, row) => <span className="inventory-stock-publication" data-published={row.published}>
-      {row.published ? 'Đã công khai' : row.publicContentId ? 'Nháp hoặc ẩn' : 'Chưa đăng'}
-    </span> },
+    { key: 'estimatedMonthlyRentVnd', header: 'Giá thuê/tháng', align: 'end', render: (value, row) =>
+      <button className="inventory-rent-edit" type="button" title="Chỉnh sửa giá thuê và mô tả"
+        aria-label={'Sửa giá thuê và mô tả ' + row.sku} onClick={() => setPublication({ product: row, mode: 'edit' })}>
+        {money(value)}
+      </button> },
+    { key: 'published', header: 'Công khai', align: 'center', render: (value, row) =>
+      <Switch checked={Boolean(value)} aria-label={'Công khai ' + row.sku}
+        onChange={checked => setPublication({ product: row, mode: checked ? 'publish' : 'hide' })} /> },
     { key: 'actions', header: 'Thao tác', align: 'center', render: (_, row) => <div className="inventory-stock-actions">
       <Link className="app-ui-button" aria-label="Xem chi tiết" title="Xem chi tiết"
         to={'/app/inventory/' + row.id + (params.size ? '?' + params.toString() : '')}><Icon name="eye" size={16} /></Link>
@@ -133,9 +144,10 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
         <div className="inventory-detail-identity">
           {product.hasImage && <div className="inventory-detail-image"><CatalogProductImage inventory product={product} /></div>}
           <div><h1 className="app-ui-sr-only">{product.title}</h1><p><strong>SKU</strong> {product.sku || '—'}</p>
-            <ul className="inventory-detail-measurements" aria-label="Chức năng đo">
-              {measurementsList(product.measurementsJson).map((measurement, index) => <li key={index}>{measurement}</li>)}
-            </ul></div>
+            <p><strong>Danh mục</strong> {product.categoryId == null ? 'Chưa phân loại' : categories.data?.find(row => row.id === product.categoryId)?.name ?? '—'}</p>
+            {['SENSOR', 'OTHER'].includes(product.deploymentRole) && <ul className="inventory-detail-measurements" aria-label="Chức năng đo">
+              {measurementsList(product.measurementsJson).map((measurement, index) => <li key={index}>{measurementLabels[measurement] ?? measurement}</li>)}
+            </ul>}</div>
         </div>
         <div className="content-table-actions">
           <button className="app-ui-button" onClick={() => setEditingType(product)}>Chỉnh sửa</button>
@@ -145,11 +157,8 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
         </div>
       </header>
       <Link to={'/app/inventory?tab=batches&sku=' + product.id}>Xem lô hàng của SKU</Link>
-      <p>Vai trò triển khai: {product.deploymentRole ?? 'Chưa gán'} · Bo mạch: {product.sensorBoardCode ?? 'Chưa gán'} · Trình điều khiển cảm biến: {product.driverCode ?? 'Chưa gán'}</p>
+      <p>Vai trò triển khai: {product.deploymentRole ?? 'Chưa gán'}{product.deploymentRole === 'SENSOR' && ' · Loại cảm biến: ' + (product.driverCode ?? 'Chưa gán')}</p>
       <InventorySpecifications key={product.id} text={product.technicalSpecifications} />
-      <p>Trình điều khiển phần mềm nhúng của SKU: {product.firmwareDriver
-        ? `${product.firmwareDriver.driverCode} · ${product.firmwareDriver.boardType} · Phần mềm nhúng ${product.firmwareDriver.firmwareVersion} / Trình điều khiển ${product.firmwareDriver.driverVersion} · ${product.firmwareDriver.status === 'DEPRECATED' ? 'Ngừng chọn mới' : 'Đã phát hành'}`
-        : 'Chưa cấu hình'}.</p>
       <dl className="inventory-detail-stats">
         <div><dt>Tổng thiết bị</dt><dd>{product.total}</dd></div>
         <div><dt>Đang giữ</dt><dd>{product.heldQuantity ?? 0}</dd></div>
@@ -235,6 +244,14 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
       onSaved={() => { setImporting(false); reload() }} />}
     {importing && !product && <ImportDialog products={products} productId={importProduct} onClose={() => setImporting(false)}
       onSaved={() => { setImporting(false); reload() }} />}
+    {publication && <DevicePublicationDialog {...publication} onClose={() => setPublication(null)}
+      onSaved={saved => {
+        stock.replaceData(rows => rows.map(row => row.id !== publication.product.id ? row : {
+          ...row, publicContentId: saved.id, revision: saved.revision, published: saved.published,
+          publicDescription: saved.body, estimatedMonthlyRentVnd: saved.estimatedMonthlyRentVnd, hasImage: saved.hasImage,
+        }))
+        setPublication(null)
+      }} />}
     {editingType && <EditInventoryType product={editingType} onClose={() => setEditingType(null)}
       onSaved={() => { setEditingType(null); reload() }} />}
     {receiptId && <ManagementDialog title={'Phiếu nhập #' + receiptId} onClose={() => setReceiptId(null)}>

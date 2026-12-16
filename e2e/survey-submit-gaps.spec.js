@@ -1,11 +1,5 @@
 import { expect, test } from '@playwright/test'
 
-const policy = {
-  policyVersionId: 1, policyVersionCode: 'CROPFLEX-1',
-  basic: { packageRateBps: 500, supportRateBps: 2000, supportMultiplier: 2 },
-  standard: { packageRateBps: 1000, supportRateBps: 5000, supportMultiplier: 3 },
-  premium: { packageRateBps: 1500, supportRateBps: 10000, supportMultiplier: 3 },
-}
 const device = { publicContentId: 9, quantity: 1, monthlyRentVnd: 25000 }
 const farmProducts = [
   { id: 91, title: 'UAV kiểm thử', sku: 'UAV-TEST', deploymentRole: 'UAV', revision: 1,
@@ -18,7 +12,7 @@ const farmDevices = { devices: farmProducts.map(product => ({ publicContentId: p
   priceRevision: product.revision, monthlyRentVnd: product.estimatedMonthlyRentVnd })), landingPoints: [], gatewayMounts: [] }
 const completeZone = { crop: 'Lúa', growth: 'Đẻ nhánh', description: 'Khu canh tác',
   cropCondition: 'Bình thường', notes: 'Không có', declaredAreaHa: 1, verification: 'UNVERIFIED',
-  power: 'UNKNOWN', rentalMonths: 6, deviceRecommendations: [device], cropFlex: { packageCode: 'NONE' } }
+  power: 'UNKNOWN', rentalMonths: 6, deviceRecommendations: [device] }
 const zone = (id, fields = {}) => ({ ...completeZone, name: 'Zone ' + id,
   key: '91928cf7-a0d0-41fa-94ba-cb65c7fd576' + id, ...fields })
 
@@ -40,7 +34,6 @@ async function setup(page, baseURL, zones, { farm = {}, rejection } = {}) {
     const data = path === '/api/auth/me' ? user
       : path === '/api/consultations/946' ? { id: 946, engineerId: 4, status: 'IN_PROGRESS', processingChannel: 'ONLINE', history: [] }
       : path.endsWith('/site-visit') ? { channel: 'ONLINE' }
-      : path.endsWith('/crop-flex-policy') ? policy
       : path.endsWith('/rental-catalog') ? [{ id: 9, title: 'DHT11', availableQuantity: 10, estimatedMonthlyRentVnd: 25000 }, ...farmProducts]
       : path.endsWith('/online-report') ? [{ id: 151, revision: 1, version: 1, status: 'Draft', content: {
         farmName: 'Vườn kiểm thử', address: 'Cần Thơ', areaUnit: 'ha', verification: 'CUSTOMER', draftStep: 2,
@@ -61,13 +54,12 @@ for (const width of [1440, 390]) {
     const posts = await setup(page, baseURL, [
       zone(1, { deviceRecommendations: [], cropCondition: '' }),
       zone(2, { rentalMonths: null }),
-      zone(3, { deviceRecommendations: [], cropFlex: { packageCode: 'STANDARD', policyVersionId: 1,
-        policyVersionCode: 'CROPFLEX-1', previewTerms: policy.standard } }),
+      zone(3, { deviceRecommendations: [] }),
     ], { farm: { monitoringNeeds: '', description: '', requestedInstallationAt: null } })
     const send = page.getByRole('button', { name: 'Gửi quản trị viên phê duyệt', exact: true })
     const errors = page.getByRole('alert').filter({ hasText: 'Báo cáo chưa đủ điều kiện gửi' })
     await send.click()
-    await expect(errors.locator('li')).toHaveCount(8)
+    await expect(errors.locator('li')).toHaveCount(7)
     expect(await errors.evaluate(panel => {
       const viewport = document.documentElement
       return viewport.scrollWidth <= viewport.clientWidth + 1 && panel.scrollWidth <= panel.clientWidth + 1 &&
@@ -107,8 +99,8 @@ for (const width of [1440, 390]) {
     await summary()
     await expect(errors.locator('li').filter({ hasText: 'Zone 2' })).toHaveCount(0)
     await expect(errors).toContainText('Chưa nhập nhu cầu giám sát')
-    await edit(3, 'chưa đủ điều kiện tính phí', 'cropFlex')
-    await expect(popup.getByRole('radio', { name: /^CropFlex Standard/ })).toBeChecked()
+    await edit(3, 'Chưa chọn thiết bị', 'devices')
+    await expect(popup.getByRole('radio', { name: /CropFlex/ })).toHaveCount(0)
     await cancel()
     expect(posts).toEqual([])
   })

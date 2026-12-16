@@ -10,14 +10,14 @@ import Icon from '../../../shared/components/Icon'
 import { BoundaryPointList, boundaryLabel } from '../../../shared/components/FieldBoundaryEditor'
 import { DataTable } from '../../../shared/ui'
 import { validRentalMonths } from '../utils/surveySubmission'
-import { cropFlexLabels, cropFlexQuote, rentalAmount, sumRentalMoney } from '../../crop-management/utils/reportCropFlex'
+import { cropFlexLabels, paidCropFlex } from '../../crop-management/utils/reportCropFlex'
+import { rentalAmount, sumRentalMoney } from '../utils/reportRentalMoney.js'
 import { reportStatus, hasTimeZone } from '../utils/reportDraft.js'
 import { formatVnd, monthlyRental, periodRental, proposedQuantity } from '../utils/reportPricing.js'
 import { measurementLabel, productMeasurements } from '../utils/reportMeasurements.js'
 import { power, verification } from '../utils/reportVerification.js'
 import { number, ha, polygonHa, declaredHa } from '../utils/surveyArea.js'
 import { ReviewFacts, CropFlexFacts } from './ReportFacts.jsx'
-import { ProposedDeviceMap } from './ProposedDeviceMap.jsx'
 import { ReportRevisionChanges } from './ReportRevisionChanges.jsx'
 import { ZoneReviewDialog } from './ZoneReviewDialog.jsx'
 
@@ -29,7 +29,7 @@ const reportReviewTabs = Object.entries({
 })
 
 export function ReportReview({ row, record, content, surveyChannel, products, admin, inlineReport, versions = [], draftChecks,
-  compactZones = false, onDevicePointsChange }) {
+  compactZones = false }) {
   const { hash } = useLocation()
   const [tab, setTab] = useState(hash.startsWith('#report-verify-') ? 'zone' : 'farm')
   const tabNavigation = useRef(null)
@@ -70,8 +70,7 @@ export function ReportReview({ row, record, content, surveyChannel, products, ad
     ? Math.max(...zones.map(zone => Number(zone.rentalMonths))) : null
   const farmRental = farmPricing?.rentalTotalVnd ?? (farmMonths ? rentalAmount(farmDevices?.devices ?? [], farmMonths) : null)
   const totalCost = sumRentalMoney([...zones.map(periodRental), ...(farmDevices?.devices?.length ? [farmRental] : [])])
-  const quotes = zones.map(zone => zone.cropFlexSnapshot ?? cropFlexQuote(zone))
-  const totalFees = sumRentalMoney(quotes.map(quote => quote?.enrollmentFeeVnd))
+  const totalFees = sumRentalMoney(zones.map(zone => zone.cropFlexSnapshot?.enrollmentFeeVnd ?? 0))
   const grandTotal = sumRentalMoney([totalCost, totalFees])
   const bySku = new Map()
   for (const item of recommendations) {
@@ -113,7 +112,6 @@ export function ReportReview({ row, record, content, surveyChannel, products, ad
               {(item.technicalSpecifications ?? product?.technicalSpecifications) && <details><summary>Thông số kỹ thuật</summary>
                 <p style={{ whiteSpace: 'pre-wrap' }}>{item.technicalSpecifications ?? product?.technicalSpecifications}</p>
               </details>}
-              {item.installationLocation && <p>{item.installationLocation}</p>}
               {product && record?.status !== 'Approved' && <p>Kho hiện tại: {product.availableQuantity} · Tổng đề xuất: {quantity}</p>}
               {product && record?.status !== 'Approved' && product.availableQuantity < quantity && <p role="alert">Kho hiện tại không đủ cho đề xuất này.</p>}
               {product && item.monthlyRentVnd != null && product.estimatedMonthlyRentVnd !== item.monthlyRentVnd &&
@@ -131,7 +129,7 @@ export function ReportReview({ row, record, content, surveyChannel, products, ad
           ['Chi phí mỗi tháng', formatVnd(monthlyRental(zone))],
           ['Tổng tiền thuê Zone', formatVnd(periodRental(zone))],
         ]} />
-        <CropFlexFacts zone={zone} showRental={false} />
+        <CropFlexFacts zone={zone} />
     </div>
   }
   return <div className="online-report-summary report-review">
@@ -204,7 +202,7 @@ export function ReportReview({ row, record, content, surveyChannel, products, ad
         {zones.length ? <ul className="report-review-zone-list">
           {zones.map(zone => <li key={zone.key}>
             <div>
-              <strong><i className="report-zone-swatch" style={{ background: zoneColor(zone.key) }} />{zone.name || 'Khu vực'}</strong>
+              <strong><i className="report-zone-swatch" style={{ background: zoneColor(zone) }} />{zone.name || 'Khu vực'}</strong>
               <span>{[zone.crop, ha(polygonHa(zone.boundary) ?? number(zone.declaredAreaHa)),
                 (zone.deviceRecommendations ?? []).reduce((sum, item) => sum + item.quantity, 0) + ' thiết bị'].filter(Boolean).join(' · ')}</span>
             </div>
@@ -220,19 +218,15 @@ export function ReportReview({ row, record, content, surveyChannel, products, ad
           </div>
         </ManagementDialog>}
       </> : <>
-      <ConsultationReportMap farm={content} zones={zones} selected={selected} onSelect={setSelected} readOnly summary
-        devicePoints={admin ? (content.devicePoints ?? []).filter(point => point.zoneKey === selected).map(point => ({ ...point,
-          label: zones.find(zone => zone.key === point.zoneKey)?.deviceRecommendations?.find(item =>
-            item.publicContentId === point.publicContentId)?.sku ?? '#' + point.publicContentId })) : undefined} />
+      <ConsultationReportMap farm={content} zones={zones} selected={selected} onSelect={setSelected} readOnly summary />
       <p>{boundaryLabel(content.boundary, content.fieldPoints, content.boundaryMethod)}</p>
       <BoundaryPointList shape={content} label="Tọa độ · Trang trại" />
       {zones.filter(zone => !admin || zone.key === selected).map(zone => <BoundaryPointList key={zone.key} shape={zone} label={'Tọa độ · ' + zone.name} />)}
-      {admin && <ProposedDeviceMap content={content} products={products} zoneKey={selected} showMap={false} />}
       <DataTable caption="Tổng hợp khu vực" columns={zoneColumns} rows={zones} rowKey="key" vietnamese />
       </>}
       {reviewZone && (compactZones ? <ZoneReviewDialog key={reviewZone.key} zone={reviewZone}
-        checks={draftChecks ?? record?.surveyChecks} content={content} products={products}
-        onDevicePointsChange={onDevicePointsChange} devices={renderZoneDevices(reviewZone)} onClose={() => setReviewZone(null)} />
+        checks={draftChecks ?? record?.surveyChecks} products={products}
+        devices={renderZoneDevices(reviewZone)} onClose={() => setReviewZone(null)} />
         : <ManagementDialog title={reviewZone.name} closeLabel="Đóng hộp thoại" onClose={() => setReviewZone(null)}>
         <ReviewFacts fields={[
           ['Cây trồng', reviewZone.crop], ['Giai đoạn sinh trưởng', reviewZone.growth],
@@ -266,11 +260,11 @@ export function ReportReview({ row, record, content, surveyChannel, products, ad
       </div>}
       {!compactZones && <DataTable caption="Phương án thuê theo khu vực" rows={zones} rowKey="key" vietnamese columns={[
         { key: 'name', header: 'Khu vực', render: (name, zone) => <span><i className="report-zone-swatch"
-          style={{ background: zoneColor(zone.key) }} />{name || 'Khu vực'}</span> },
+          style={{ background: zoneColor(zone) }} />{name || 'Khu vực'}</span> },
         zoneColumns[3],
         { key: 'rentalMonths', header: 'Thời hạn thuê', render: months => months ? months + ' tháng' : '—' },
         { key: 'cost', header: 'Chi phí thuê', render: (_, zone) => <>{formatVnd(periodRental(zone))}
-          <small className="report-zone-package">{cropFlexLabels[(zone.cropFlexSnapshot ?? zone.cropFlex)?.packageCode] ?? 'Chưa áp dụng CropFlex'}</small></> },
+          {paidCropFlex(zone.cropFlexSnapshot) && <small className="report-zone-package">{cropFlexLabels[zone.cropFlexSnapshot.packageCode]}</small>}</> },
         { key: 'details', header: 'Chi tiết', render: (_, zone) => <button type="button" className="app-ui-button"
           aria-label={'Xem thiết bị · ' + zone.name} aria-expanded={deviceZoneKey === zone.key} onClick={() => setDeviceZoneKey(deviceZoneKey === zone.key ? null : zone.key)}>Xem thiết bị</button> },
       ]} />}
@@ -279,8 +273,10 @@ export function ReportReview({ row, record, content, surveyChannel, products, ad
         <DataTable caption="Tổng hợp thiết bị theo SKU" rows={[...bySku.values()]} vietnamese
           columns={[{ key: 'sku', header: 'SKU' }, { key: 'name', header: 'Tên thiết bị' }, { key: 'quantity', header: 'Tổng số lượng', align: 'end' }]} /></>}
       <p className="report-review-total">Tổng chi phí thuê dự kiến <strong>{formatVnd(totalCost)}</strong></p>
-      <p className="report-review-total">Tổng phí đăng ký CropFlex <strong>{formatVnd(totalFees)}</strong></p>
-      <p className="report-review-total">Tổng chi phí dự kiến <strong>{formatVnd(grandTotal)}</strong></p>
+      {totalFees > 0 && <>
+        <p className="report-review-total">Tổng phí đăng ký CropFlex <strong>{formatVnd(totalFees)}</strong></p>
+        <p className="report-review-total">Tổng chi phí dự kiến <strong>{formatVnd(grandTotal)}</strong></p>
+      </>}
     </section>}
     {admin && tab === 'history' && <section className="report-review-section">
       <h3>Phiên bản báo cáo</h3>

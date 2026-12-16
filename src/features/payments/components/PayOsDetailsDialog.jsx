@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { QRCode } from 'antd'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
-import { StatusBadge } from '../../../shared/ui'
+import PaymentStatus from './PaymentStatus'
 import Icon from '../../../shared/components/Icon'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import { money, calendarDate } from '../../consultations/utils/visitSchedule.js'
@@ -59,7 +59,7 @@ export function PayOsDetailsDialog({ attempt, admin, receipt, onClose, historyOn
         <div><small>Số tiền thanh toán</small><strong>{money(amount)}</strong></div>
         <div className="site-payment-summary__status">
           {succeeded ? <strong><Icon name="check" size={16} /> Đã thanh toán</strong>
-            : <StatusBadge status={status} label={payOsLabels[status] ?? 'Không xác định'} />}
+            : <PaymentStatus status={status} label={payOsLabels[status] ?? 'Không xác định'} />}
           {paidAt && <small>{inlineTimestamp(paidAt)}</small>}
         </div>
       </div>
@@ -102,7 +102,7 @@ export function PayOsDetailsDialog({ attempt, admin, receipt, onClose, historyOn
     <div className="consultation-visit__report-dialog-body visit-payos-body">
       <div className="visit-payos-amount"><div><span>Số tiền thanh toán</span><strong>{money(amount)}</strong></div>
         {succeeded ? <div className="visit-payos-paid"><strong><Icon name="check" size={15} /> Đã thanh toán</strong>
-          {paidAt && timestamp(paidAt)}</div> : <StatusBadge status={status} label={payOsLabels[status] ?? 'Không xác định'} />}</div>
+          {paidAt && timestamp(paidAt)}</div> : <PaymentStatus status={status} label={payOsLabels[status] ?? 'Không xác định'} />}</div>
       {detail.loading && <p role="status">Đang tải chi tiết giao dịch...</p>}
       {detail.error && <p role="alert">Không tải được thông tin bổ sung. <button type="button" className="app-ui-button" onClick={detail.reload}>Thử lại</button></p>}
       <div className={'visit-payos-layout' + (!succeeded && (qrCode || paymentUrl) ? ' visit-payos-layout--payment' : '')}>

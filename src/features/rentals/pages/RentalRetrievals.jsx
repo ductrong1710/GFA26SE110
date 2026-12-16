@@ -1,3 +1,4 @@
+import PaymentStatus from '../../payments/components/PaymentStatus'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Button, Image, Space, Tabs, Tag } from 'antd'
@@ -81,7 +82,7 @@ function Scope({ rental, work, embedded = false }) {
       <ul className="retrieval-list">{row.zones.map(zone => <li key={zone.zoneId}>
         <strong>{zone.name}</strong><span>{zone.endsAt ? time(zone.endsAt) : 'Theo hồ sơ hủy'}</span>
         <span>{zone.eligible ? 'Đủ điều kiện xét thu hồi' : 'Chưa đủ điều kiện thu hồi'}
-          {renewal[zone.renewalStatus] && ' · ' + renewal[zone.renewalStatus]}</span>
+          {zone.renewalStatus === 'PendingPayment' ? <PaymentStatus status="PENDING" label={renewal[zone.renewalStatus]} /> : renewal[zone.renewalStatus] && ' · ' + renewal[zone.renewalStatus]}</span>
       </li>)}</ul>
       <details open><summary>Số sê-ri có thể đưa vào chuyến ({devices.length})</summary>
         <DeviceList devices={devices} zones={row.zones} /></details>

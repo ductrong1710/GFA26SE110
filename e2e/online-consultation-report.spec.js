@@ -568,11 +568,6 @@ test('AE reopens an adjustment draft on step 2 and can save only rental fields',
       deviceRecommendations: [{ publicContentId: 9, productName: 'DHT11', quantity: 1, priceRevision: 1, monthlyRentVnd: 25000 }] }],
   } }
   const source = { ...draft, id: 150, revision: 1, status: "Approved" }
-  const policyTerms = { packageRateBps: 1000, supportRateBps: 5000, supportMultiplier: 3 }
-  let policy = { policyVersionId: 1, policyVersionCode: 'CROPFLEX-1', standard: policyTerms,
-    basic: { ...policyTerms, packageRateBps: 500 }, premium: { ...policyTerms, packageRateBps: 1500 } }
-  let submissions = 0
-  draft.content.zones[0].cropFlex = { packageCode: 'STANDARD', policyVersionId: 1, policyVersionCode: 'CROPFLEX-1', previewTerms: policyTerms }
   await page.addInitScript(account => localStorage.setItem('smartfarm.api.session',
     JSON.stringify({ user: account, accessToken: 'test', refreshToken: 'test' })), user)
   await page.route(url => url.origin !== origin, route => route.abort())
@@ -588,19 +583,13 @@ test('AE reopens an adjustment draft on step 2 and can save only rental fields',
       draft = { ...draft, version: expectedVersion + 1, content: { ...content, rentalPricesConfirmed: Boolean(confirmCurrentPrices) } }
     }
     if (path.endsWith('/submit')) {
-      submissions++
-      if (submissions === 1) {
-        policy = { ...policy, policyVersionId: 2, policyVersionCode: 'CROPFLEX-2', standard: { ...policyTerms, packageRateBps: 1100 } }
-        const message = 'Chính sách CropFlex đã thay đổi. Vui lòng đối chiếu và xác nhận lại.'
-        return route.fulfill({ status: 409, json: { success: false, message, errors: [{ field: 'cropFlexPolicyVersion', message }] } })
-      }
-      expect(draft.content.zones[0].cropFlex.policyVersionId).toBe(2)
+      expect(draft.content.zones[0].cropFlex).toBeNull()
       draft = { ...draft, status: 'Pending', version: draft.version + 1 }
     }
     const data = /\/(draft|submit)$/.test(path) ? draft : path.endsWith('/online-report') ? [draft, source]
       : path.endsWith('/rental-catalog') ? [{ id: 9, title: 'DHT11', revision: 2, inventoryDeviceTypeId: 4,
         availableQuantity: 2, estimatedMonthlyRentVnd: 30000 }]
-      : path.endsWith('/crop-flex-policy') ? policy : path === '/api/auth/me' ? user
+      : path === '/api/auth/me' ? user
       : path.endsWith('/site-visit') ? { channel: 'ONLINE', processingVersion: 0 }
       : path === '/api/consultations/945' ? { id: 945, engineerId: 4, status: 'IN_PROGRESS', history: [],
         rentalAdjustment: { status: draft.status === 'Pending' ? 'WAITING_REVIEW' : 'ADJUSTING', sourceReportId: 150, draftReportId: 151, reason: 'Đổi thời hạn thuê' } } : []
@@ -627,28 +616,13 @@ test('AE reopens an adjustment draft on step 2 and can save only rental fields',
   await page.getByRole('button', { name: '3. Tổng hợp và gửi báo cáo' }).click()
   const send = page.getByRole('button', { name: 'Gửi quản trị viên phê duyệt', exact: true })
   await expect(send).toBeDisabled()
-  await page.getByRole('button', { name: 'Xác nhận giá và CropFlex hiện hành' }).click()
-  const pricing = page.getByRole('dialog', { name: 'Xác nhận giá và CropFlex hiện hành' })
+  await page.getByRole('button', { name: 'Xác nhận giá thuê hiện hành' }).click()
+  const pricing = page.getByRole('dialog', { name: 'Xác nhận giá thuê hiện hành' })
   await expect(pricing.getByText(/DHT11.*25.000/)).toBeVisible()
   await expect(pricing.getByText(/DHT11.*30.000/)).toBeVisible()
   await pricing.getByRole('button', { name: 'Áp dụng giá hiện hành' }).click()
   await expect.poll(() => draft.content.rentalPricesConfirmed).toBe(true)
   await expect(send).toBeEnabled()
-  await send.click()
-  await page.getByRole('button', { name: 'Xác nhận gửi báo cáo' }).click()
-  await expect(page.getByText(/Chính sách CropFlex đã thay đổi/)).toBeVisible()
-  await expect(send).toBeDisabled()
-  expect(submissions).toBe(1)
-  expect(draft.status).toBe('Draft')
-  expect(draft.content.zones[0].rentalMonths).toBe(7)
-  const policyChange = page.getByRole('dialog', { name: 'Chính sách CropFlex đã thay đổi' })
-  await policyChange.getByRole('button', { name: 'Xác nhận chính sách mới' }).click()
-  await expect(send).toBeDisabled()
-  await page.getByRole('button', { name: 'Xác nhận giá và CropFlex hiện hành' }).click()
-  await expect(pricing.getByText(/CROPFLEX-2/)).toBeVisible()
-  await pricing.getByRole('button', { name: 'Áp dụng giá hiện hành' }).click()
-  await expect.poll(() => draft.content.zones[0].cropFlex.policyVersionId).toBe(2)
-  expect(submissions).toBe(1)
   await send.click()
   await page.getByRole('button', { name: 'Xác nhận gửi báo cáo' }).click()
   await expect.poll(() => draft.status).toBe('Pending')
@@ -667,7 +641,6 @@ test('Admin compares an adjustment and approves only after reloading the changed
   let latest = { ...source, id: 13, revision: 2, version: 4, status: 'Pending', content: {
     ...source.content, zones: [{ ...zone, rentalMonths: 5, estimatedRentalTotalVnd: 300000,
       deviceRecommendations: [{ ...zone.deviceRecommendations[0], quantity: 2, monthlyRentVnd: 30000 }],
-      cropFlexSnapshot: { packageCode: 'STANDARD', policyVersionCode: 'CROPFLEX-2', enrollmentFeeVnd: 30000, supportLimitVnd: 90000 },
     }],
   } }
   let policy = { id: 1, rateBps: 3000 }
@@ -698,18 +671,18 @@ test('Admin compares an adjustment and approves only after reloading the changed
   await expect(page).toHaveURL('/app/consultations/42/survey/13')
   await expect(page.getByRole('button', { name: 'Lịch sử báo cáo', exact: true })).toBeVisible()
   const comparison = page.getByRole('table', { name: 'Phương án nguồn và phương án điều chỉnh' })
-  for (const text of ['3 tháng', '5 tháng', 'DHT11 × 1', 'DHT11 × 2', '25.000 ₫', '30.000 ₫', 'CROPFLEX-2', '90.000 ₫'])
+  for (const text of ['3 tháng', '5 tháng', 'DHT11 × 1', 'DHT11 × 2', '25.000 ₫', '30.000 ₫'])
     await expect(comparison).toContainText(text)
-  await expect(page.getByText(/Tổng nguồn.*75.000.*Tổng mới.*330.000.*Chênh lệch.*255.000/)).toBeVisible()
+  await expect(page.getByText(/Tổng nguồn.*75.000.*Tổng mới.*300.000.*Chênh lệch.*225.000/)).toBeVisible()
   const preview = page.getByText(/Thanh toán lần đầu dự kiến/)
-  await expect(preview).toContainText(/Tiền đặt cọc dự kiến 90.000.*Thanh toán lần đầu dự kiến 120.000/)
+  await expect(preview).toContainText(/Tiền đặt cọc dự kiến 90.000.*Thanh toán lần đầu dự kiến 90.000/)
   await expect(page.getByRole('button', { name: 'Lưu nháp' })).toHaveCount(0)
   const approve = async () => {
     await page.getByRole('button', { name: 'Phê duyệt báo cáo' }).click()
     await page.getByRole('dialog', { name: 'Xác nhận phê duyệt' }).getByRole('button', { name: 'Xác nhận', exact: true }).click()
   }
   await approve()
-  await expect(preview).toContainText(/Tiền đặt cọc dự kiến 120.000.*Thanh toán lần đầu dự kiến 150.000/)
+  await expect(preview).toContainText(/Tiền đặt cọc dự kiến 120.000.*Thanh toán lần đầu dự kiến 120.000/)
   await expect(page.getByRole('dialog', { name: 'Xác nhận phê duyệt' })).toHaveCount(0)
   expect(reviewVersions).toEqual([1])
   await approve()

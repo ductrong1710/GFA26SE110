@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { ConsultationHistory } from '../src/features/consultations/components/ConsultationHistory'
 import PaidInstallationDossier from '../src/features/installations/components/PaidInstallationDossier'
 import InstallationJobsPage, { InstallationJobDetailPage } from '../src/features/installations/pages/InstallationJobsPage'
 import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
@@ -25,8 +26,17 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('confirms a paid snapshot without sending financial details or another receipt', async () => {
-  let confirmed = false
+it('distinguishes automatic installation history from administrator recovery', () => {
+  render(<ConsultationHistory row={{ history: [
+    { id: 1, action: 'INSTALLATION_APPROVED', userId: null, createdAt: '2026-12-14T10:00:00Z' },
+    { id: 2, action: 'CUSTOMER_BOUND', userId: 8, actorName: 'Admin 8', createdAt: '2026-12-14T10:01:00Z' },
+  ] }} />)
+  expect(screen.getByText('Thực hiện bởi: Hệ thống')).toBeTruthy()
+  expect(screen.getByText('Thực hiện bởi: Admin 8')).toBeTruthy()
+})
+
+it.each([true, false])('only offers recovery for an unconfirmed paid snapshot (confirmed %s)', async initial => {
+  let confirmed = initial
   const request = vi.spyOn(api, 'request').mockImplementation(async (_, options) => {
     if (options.method === 'POST') { confirmed = true; return { installationRequestId: 12 } }
     return {
@@ -40,21 +50,50 @@ it('confirms a paid snapshot without sending financial details or another receip
   })
   render(<MemoryRouter><PaidInstallationDossier proposalId={7} onConfirmed={() => {}} /></MemoryRouter>)
   expect(await screen.findByText('66.000 VNĐ')).toBeTruthy()
+  if (initial) {
+    expect(screen.queryByRole('button', { name: 'Xác nhận hồ sơ lắp đặt' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Mở yêu cầu lắp đặt' })).toBeTruthy()
+    expect(request).toHaveBeenCalledTimes(1)
+    return
+  }
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hồ sơ lắp đặt' }))
   const dialog = await screen.findByRole('dialog')
   expect(within(dialog).queryByRole('combobox')).toBeNull()
   fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận hồ sơ', exact: true }))
-  expect(await screen.findByRole('link', { name: 'Mở yêu cầu để phân công KTV' })).toBeTruthy()
+  expect(await screen.findByRole('link', { name: 'Mở yêu cầu lắp đặt' })).toBeTruthy()
   expect(request).toHaveBeenCalledWith('/api/installation-dossiers/7/confirm-paid', {
     method: 'POST', retry: false, body: { expectedRevision: 1 },
   })
 })
 
-it('accepts a pending assignment using its revision and does not offer to start installation', async () => {
+it('keeps the refusal reason required and submits the current assignment revision', async () => {
   const row = { id: 3, technicianId: 9, revision: 2, status: 'PENDING_ACCEPTANCE', lines: [], history: [],
     acceptanceDeadlineAt: new Date(Date.now() + 600000).toISOString() }
+  const request = vi.spyOn(api, 'request').mockImplementation(async (_, options = {}) => {
+    if (options.method === 'POST') { row.status = 'DECLINED'; return null }
+    return { ...row }
+  })
+  render(<MemoryRouter initialEntries={['/app/installation-jobs/3']}><Routes>
+    <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
+  </Routes></MemoryRouter>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Từ chối' }))
+  expect(screen.getByText('Email').nextElementSibling.textContent).toBe('Chưa cung cấp')
+  const confirm = screen.getByRole('button', { name: 'Xác nhận từ chối' })
+  expect(confirm.disabled).toBe(true)
+  fireEvent.change(screen.getByLabelText('Lý do từ chối'), { target: { value: 'Trùng lịch' } })
+  fireEvent.click(confirm)
+  expect(await screen.findByText('Đã từ chối nhiệm vụ.')).toBeTruthy()
+  expect(request).toHaveBeenCalledWith('/api/installation-jobs/3/assignment-response', {
+    method: 'POST', retry: false, body: { expectedRevision: 2, accept: false, reason: 'Trùng lịch' },
+  })
+})
+
+it('accepts a pending assignment using its revision and does not offer to start installation', async () => {
+  const row = { id: 3, survey: { email: 'contact@example.test', zones: [] },
+    progress: { stage: 'INTAKE', responsible: 'KTV', instruction: 'Phản hồi phân công trước hạn.' }, technicianId: 9, revision: 2, status: 'PENDING_ACCEPTANCE', lines: [], history: [],
+    acceptanceDeadlineAt: new Date(Date.now() + 600000).toISOString() }
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => {
-    if (options.method === 'POST') { row.status = 'ACCEPTED'; return null }
+    if (options.method === 'POST') { row.status = 'ACCEPTED'; row.progress.stage = 'PREPARATION'; return null }
     if (path.endsWith('/stock-preparation')) return { jobId: row.id, jobRevision: row.revision, jobStatus: row.status, requirements: [], types: [], history: [] }
     return path.endsWith('/3') ? { ...row } : { items: [{ ...row }], pagination: { totalItems: 1 } }
   })
@@ -63,7 +102,20 @@ it('accepts a pending assignment using its revision and does not offer to start 
     <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
   </Routes></MemoryRouter>)
   fireEvent.click(await screen.findByRole('link', { name: 'Xem chi tiết' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Tiếp nhận nhiệm vụ' }))
+  const response = within(await screen.findByRole('region', { name: 'Phản hồi công việc' }))
+  const progress = screen.getByRole('region', { name: 'Tiến trình lắp đặt' })
+  const contact = screen.getByRole('region', { name: 'Thông tin khách hàng' })
+  const card = screen.getByRole('region', { name: 'Chi tiết công việc lắp đặt' })
+  expect(card.contains(progress) && card.contains(contact)).toBe(true)
+  expect(screen.queryByText(/Phản hồi phân công trước hạn/)).toBeNull()
+  const jobTitle = within(card).getByText('Công việc lắp đặt #3')
+  expect(jobTitle.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(progress.compareDocumentPosition(contact) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(response.getByRole('timer').textContent).toMatch(/^00:\d{2}:\d{2}$/)
+  expect(response.getByText('Hạn tiếp nhận')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'contact@example.test' }).getAttribute('href')).toBe('mailto:contact@example.test')
+  expect(response.getByRole('button', { name: 'Từ chối' })).toBeTruthy()
+  fireEvent.click(response.getByRole('button', { name: 'Chấp nhận' }))
   expect(await screen.findByText('Đã tiếp nhận nhiệm vụ. Chờ chuẩn bị thiết bị.')).toBeTruthy()
   expect(await screen.findByRole('heading', { name: 'Nhận thiết bị' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Bắt đầu lắp đặt' })).toBeNull()
@@ -86,8 +138,10 @@ it('shows approved stock and readiness without a technician receipt action', asy
   expect(steps).toHaveLength(5)
   expect(steps[2].getAttribute('aria-current')).toBe('step')
   expect(steps[3].disabled).toBe(true)
-  fireEvent.click(screen.getByRole('button', { name: 'Chuẩn bị thiết bị' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Chuẩn bị và nhận thiết bị' }))
   expect(await screen.findByText('Đã xuất kho')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Về bước hiện tại' }))
+  expect(steps[2].getAttribute('aria-current')).toBe('step')
   expect(screen.queryByRole('button', { name: 'Xác nhận đã nhận đủ thiết bị' })).toBeNull()
   expect(request.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true)
 })
@@ -100,7 +154,11 @@ it('reads B09 progress from the server and submits the current revision to depar
     return { revision: 14, canWork: true, status: 'READY_TO_TRAVEL', trips: [{ ...trip }],
       serverTime: '2090-01-12T03:05:00Z', faults: [], reports: [], devices: [], zones: [], requirements: [] }
   })
-  render(<MemoryRouter><InstallationFieldWork job={{ id: 3 }} onChanged={() => {}} /></MemoryRouter>)
+  const address = 'https://maps.app.goo.gl/testFarm?entry=ttu'
+  render(<MemoryRouter><InstallationFieldWork job={{ id: 3, survey: { address } }} onChanged={() => {}} /></MemoryRouter>)
+  const maps = await screen.findByRole('link', { name: /Mở Google Maps/ })
+  expect(maps.getAttribute('href')).toBe(address)
+  expect(maps.getAttribute('target')).toBe('_blank')
   fireEvent.click(await screen.findByRole('button', { name: 'Bắt đầu di chuyển' }))
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Xác nhận' }))
   expect(await screen.findByRole('button', { name: 'Xác nhận đến nơi' })).toBeTruthy()

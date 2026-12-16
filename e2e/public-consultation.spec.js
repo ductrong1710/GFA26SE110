@@ -6,7 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { verifyRepair } from './complete-service.js'
 import { verifyZoneRetrieval } from './zone-retrieval-flow.js'
-import { verifyInstallationReturnVisit } from './installation-return-visit.js'
+import { approveAllocation, confirmPickup, verifyInstallationReturnVisit } from './installation-return-visit.js'
 
 // This long scenario explicitly captures checkpoints. Streaming trace archives can race multiple contexts on Windows.
 test.use({ actionTimeout: 15000, navigationTimeout: 30000, trace: 'off' })
@@ -40,25 +40,20 @@ test('activates the public Farm rental, declines a supplement, repairs a device,
   const { accessToken } = adminAccount
   const received = await request.post(api + '/api/admin/inventory/imports', {
     headers: { Authorization: 'Bearer ' + accessToken },
-    data: { newType: true, entries: [{ sku, deviceCode: sku + '-01', title, driverCode: 'SOIL_MOISTURE',
+    data: { newType: true, quantity: 1, entries: [{ sku, batchCode: 'LOT', title, driverCode: 'SOIL_MOISTURE',
       technicalSpecifications: 'Cảm biến điện trở và ngõ ra analog.',
       image: { contentType: 'image/png', dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=' } }] },
   })
   expect(received.ok(), await received.text()).toBe(true)
-  await admin.getByRole('button', { name: 'Thiết bị', exact: true }).click()
-  await admin.getByRole('button', { name: 'Đăng sản phẩm' }).click()
+  await admin.goto('/app/inventory?q=' + encodeURIComponent(sku))
+  const toggle = admin.getByRole('switch', { name: 'Công khai ' + sku, exact: true })
+  await admin.getByRole('button', { name: 'Sửa giá thuê và mô tả ' + sku, exact: true }).click()
   const posting = admin.getByRole('dialog')
-  await posting.getByLabel('Tìm thiết bị trong kho').fill(sku)
-  await posting.getByRole('button', { name: 'Tìm kiếm', exact: true }).click()
-  await posting.getByRole('radio', { name: 'Chọn ' + sku, exact: true }).check()
-  await posting.getByRole('button', { name: 'Tiếp tục', exact: true }).click()
   await posting.getByLabel('Mô tả giới thiệu sản phẩm').fill('Theo dõi độ ẩm đất tại vùng rễ.')
   await posting.getByLabel('Giá thuê mỗi thiết bị/tháng (VNĐ)').fill('35000')
   await posting.getByRole('button', { name: 'Lưu bản nháp' }).click()
-  await admin.getByLabel('Tìm theo tên, SKU hoặc model').fill(sku)
-  const entry = admin.getByRole('row').filter({ has: admin.getByText(title, { exact: true }) })
-  const openDetails = () => entry.getByRole('button', { name: 'Xem chi tiết' }).click()
-  await expect(entry.getByText('Đã ẩn')).toBeVisible()
+  await expect(posting).toHaveCount(0)
+  await expect(toggle).not.toBeChecked()
   const guest = await browser.newContext({ baseURL })
   try {
     const page = await guest.newPage()
@@ -67,10 +62,10 @@ test('activates the public Farm rental, declines a supplement, repairs a device,
     await page.goto('/')
     const listing = page.locator('#rental')
     await expect(listing.getByRole('heading', { name: title })).toHaveCount(0)
-    await openDetails()
+    await toggle.click()
     await admin.getByRole('checkbox', { name: /Đã đối chiếu thông số/ }).check()
-    await admin.getByRole('button', { name: 'Công khai nội dung' }).click()
-    await expect(entry.getByText('Đang hiển thị')).toBeVisible()
+    await admin.getByRole('button', { name: 'Lưu và công khai' }).click()
+    await expect(toggle).toBeChecked()
     await page.reload()
     await expect(listing.getByRole('heading', { name: title })).toBeVisible()
     await expect(listing.locator('.homepage-equipment-card').filter({ hasText: title }).getByText(/35\.000/)).toBeVisible()
@@ -95,9 +90,9 @@ test('activates the public Farm rental, declines a supplement, repairs a device,
     await expect(page.getByText(/Đã nhận yêu cầu #\d+/)).toBeVisible()
     const receipt = await page.getByText(/Đã nhận yêu cầu #\d+/).innerText()
     const consultationId = Number(receipt.match(/#(\d+)/)[1])
-    await openDetails()
-    await admin.getByRole('button', { name: 'Ẩn nội dung' }).click()
-    await expect(entry.getByText('Đã ẩn')).toBeVisible()
+    await toggle.click()
+    await admin.getByRole('button', { name: 'Ẩn sản phẩm' }).click()
+    await expect(toggle).not.toBeChecked()
     await page.goto('/')
     await expect(listing.getByRole('heading', { name: title })).toHaveCount(0)
     await verifyCurrentConsultation({ api, request, browser, admin, adminAccount, consultationId, baseURL, testInfo })
@@ -128,12 +123,18 @@ async function importWorkbook(page, testInfo) {
     expect(data.validDevices).toBe(4)
     expect(data.totalPurchaseValue).toBe(2650000)
   }
+  const preview = page.waitForResponse(response => response.url().endsWith('/imports/excel/preview'))
   await dialog.getByLabel('Tệp Excel').setInputFiles(process.env.E2E_PUBLIC_INVENTORY_WORKBOOK)
   await dialog.getByRole('button', { name: 'Kiểm tra dữ liệu' }).click()
+  const result = await preview
+  expect(result.ok(), await result.text()).toBe(true)
+  const { data: workbook } = await result.json()
+  expect(workbook.issues).toEqual([])
+  expect(workbook.validDevices).toBe(10)
   await expect(dialog.getByText(/10\/10 thiết bị hợp lệ/)).toBeVisible()
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 950 })
-    for (const tab of ['Danh_Muc', 'San_Pham', 'Nhap_Kho_Serial']) {
+    for (const tab of ['Danh_Muc', 'San_Pham', 'Nhap_Kho']) {
       await dialog.getByRole('tab', { name: tab, exact: true }).click()
       await expect(dialog.getByRole('table', { name: tab, exact: true })).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -149,7 +150,7 @@ async function importWorkbook(page, testInfo) {
   }
   await page.setViewportSize({ width: 1440, height: 950 })
   await dialog.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
-  await expect(dialog.getByText('PUBLIC-RENTAL-XLSX · 10 thiết bị')).toBeVisible()
+  await expect(dialog.getByText(/PN-.* · 10 thiết bị/)).toBeVisible()
   await dialog.getByRole('button', { name: 'Hoàn tất' }).click()
 }
 
@@ -223,11 +224,11 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
       Success: true, Code: '00', OrderCode: order.orderCode, Amount: paymentDetails.depositOverview.initialPaymentVnd,
       PaymentLinkId: order.paymentLinkId, Reference: 'public-consultation-fixture', TransactionDateTime: new Date().toISOString(),
     } }))
-    await expect.poll(async () => (await read(adminAccount, path + '/proposals'))[0].status).toBe('DEPOSIT_CONFIRMED')
+    await expect.poll(async () => (await read(adminAccount, path + '/proposals'))[0].status).toBe('SUBMITTED')
     const confirm = '/installation-dossiers/' + plan.id + '/confirm-paid'
     const denied = await request.post(api + '/api' + confirm, { headers: auth(engineer), data: { expectedRevision: plan.revision } })
     expect(denied.status()).toBe(403)
-    const dossier = await write(adminAccount, confirm, { expectedRevision: plan.revision })
+    const dossier = await read(adminAccount, '/installation-dossiers/' + plan.id + '/paid')
     expect(dossier.installationRequestId).toBeGreaterThan(0)
     const installation = await read(adminAccount, '/installation-requests/' + dossier.installationRequestId)
     expect(installation.proposalId).toBe(plan.id)
@@ -239,14 +240,8 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
     const contract = '/electronic-rentals/' + contractId
     expect((await read(owner, contract)).proposalId).toBe(plan.id)
     await write(adminAccount, '/electronic-rentals/terms', {
-      company: 'Trang trại kiểm thử', address: 'Đồng Tháp', taxId: 'FIXTURE', representative: 'Người quản lý',
-      contact: 'support@example.test',
-      terms: [
-        'Hai bên đối chiếu chủng loại, số lượng và vị trí của thiết bị theo bản vẽ lắp đặt.',
-        'Bên thuê phối hợp nghiệm thu và liên hệ bộ phận hỗ trợ khi phát sinh sự cố kỹ thuật.',
-        'Lịch bảo trì, thay đổi phạm vi và thu hồi thiết bị được xác nhận trong hồ sơ dịch vụ.',
-        'Hệ thống ghi phiên bản và mã xác thực khi các bên ký hợp đồng điện tử.',
-      ].join('\n'),
+      company: 'SmartFarm', address: 'Địa điểm trình diễn, Đồng Tháp', representative: 'Đại diện trình diễn',
+      contact: 'support@example.test', taxId: '0000000000', terms: await read(adminAccount, '/electronic-rentals/terms/template'),
     })
     await write(owner, contract + '/tenant', { name: 'Khách tư vấn', identityNumber: '000000000001',
       phone: '0901234567', email: customerEmail, address: 'Địa chỉ kiểm thử, Đồng Tháp' })
@@ -275,37 +270,17 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
     const installationJob = `/installation-jobs/${job.id}`
     await write(technician, installationJob + '/assignment-response', { expectedRevision: job.revision, accept: true })
     const stockPath = installationJob + '/stock-preparation'
-    let stockPreparation = await read(technician, stockPath)
+    const stockPreparation = await read(technician, stockPath)
     expect(stockPreparation.requirements).toHaveLength(6)
-    const firstSpare = rental.sku + '-FIRST-SPARE'
-    const returnMain = rental.sku + '-RETURN-MAIN'
-    const returnSpare = rental.sku + '-RETURN-SPARE'
-    for (const serial of [firstSpare, returnMain, returnSpare])
-      await write(adminAccount, '/admin/inventory/imports', { entries: [{ sku: rental.sku, deviceCode: serial }] })
+    const visitStock = await receiveThree(read, write, adminAccount, rental.sku, 'VISIT')
     const quantities = await write(technician, stockPath + '/quantities', { expectedRevision: stockPreparation.jobRevision,
       spares: [{ typeId: rental.type.id, quantity: 1, reason: 'Thiết bị dự phòng cho chuyến đầu' }] })
-    await write(adminAccount, `/admin/inventory/stock-requests/${quantities.report.id}/review`,
-      { expectedVersion: quantities.report.version, approve: true })
-    stockPreparation = await read(technician, stockPath)
-    const products = new Map([rental, secondaryRental, gateway, uav, uavGateway].map(product => [product.type.id, product.sku]))
-    const issuedByType = new Map()
-    const entries = stockPreparation.requirements.map(row => ({
-      proposalLineId: row.lineId, typeId: row.typeId,
-      serials: Array.from({ length: row.quantity }, () => {
-        const next = (issuedByType.get(row.typeId) ?? 0) + 1
-        issuedByType.set(row.typeId, next)
-        return products.get(row.typeId) + '-0' + next
-      }),
-    }))
-    entries.push({ typeId: rental.type.id, serials: [firstSpare], reason: 'Thiết bị dự phòng cho chuyến đầu' })
-    if (stockPreparation.serialEntryOpensAt) {
-      await writeFile(process.env.E2E_PAID_CLOCK_FILE, String(Date.parse(stockPreparation.serialEntryOpensAt) + 5000))
-    }
-    const stock = await write(technician, stockPath + '/submit', { expectedRevision: stockPreparation.jobRevision, entries })
-    await write(adminAccount, `/admin/inventory/stock-requests/${stock.report.id}/review`, { expectedVersion: stock.report.version, approve: true })
+    const allocated = await approveAllocation({ read, write, technician, adminAccount, stockPath, quantities })
+    const firstSpare = allocated.report.entries.find(row => row.proposalLineId == null && row.typeId === rental.type.id).serials[0]
+    await writeFile(process.env.E2E_PAID_CLOCK_FILE, String(Date.parse(appointmentAt)))
+    await confirmPickup(write, technician, stockPath, allocated)
     const field = installationJob + '/field-work'
     const start = await read(technician, field)
-    await writeFile(process.env.E2E_PAID_CLOCK_FILE, String(Date.parse(appointmentAt)))
     await write(technician, field + '/trip/depart', { expectedRevision: start.revision })
     const image = { contentType: 'image/png', dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=' }
     await write(technician, field + '/trip/arrive', { expectedRevision: (await read(technician, field)).revision, images: [image] })
@@ -323,7 +298,7 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
         zones: survey.zones.map(zone => ({ zoneId: zone.id, shape: confirmSurveyBoundary(zone.boundary) })),
       },
     }, 'PUT')
-    const unusedPoints = new Set(survey.proposedDevicePoints)
+    const positions = new Map()
     const farmCorners = survey.boundary.coordinates[0].slice(0, -1)
     expect(farmCorners).toHaveLength(3)
     const [farmLongitude, farmLatitude] = farmCorners[0].map((_, axis) =>
@@ -334,13 +309,18 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
       if (device.lineId == null) continue
       const role = device.deploymentRole
       const isFarm = device.equipmentScope === 'FARM'
-      const point = isFarm ? null : [...unusedPoints].find(candidate =>
-        candidate.proposalLineId === device.lineId && candidate.zoneId === device.zoneId)
       if (isFarm) expect(['UAV', 'UAV_GATEWAY']).toContain(role)
       else {
-        expect(point, 'Each Zone serial must match its approved placement point').toBeTruthy()
-        unusedPoints.delete(point)
+        // Technician records actual positions inside each confirmed triangular Zone.
+        const zone = survey.zones.find(row => row.id === device.zoneId)
+        const corners = zone.boundary.coordinates[0].slice(0, -1)
+        expect(corners).toHaveLength(3)
+        const weight = (positions.size + 1) / 10
+        const [longitude, latitude] = corners[0].map((coordinate, axis) =>
+          Number((coordinate * weight + (corners[1][axis] + corners[2][axis]) * (1 - weight) / 2).toFixed(7)))
+        positions.set(device.serialId, { latitude, longitude, lineId: device.lineId, zoneId: zone.id })
       }
+      const point = positions.get(device.serialId)
       const kind = role === 'UAV' ? 'uav' : role === 'SENSOR' ? 'sensor' : 'gateway'
       if (kind === 'uav') {
         hardware.set(device.serialId, await write(adminAccount, '/uavs', {
@@ -356,25 +336,27 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
         hardwareCode: kind === 'sensor' ? null : device.serial,
         latitude: isFarm ? role === 'UAV' ? farmLatitude : null : point.latitude,
         longitude: isFarm ? role === 'UAV' ? farmLongitude : null : point.longitude,
-        proposedPointKey: point?.key ?? null, functionalCheck: false,
+        rawGpsLatitude: point?.latitude, rawGpsLongitude: point?.longitude, functionalCheck: false,
       }, 'PUT')
     }
     const placed = await read(technician, field)
     const assignedDevices = placed.devices.filter(device => device.lineId != null)
     expect(assignedDevices).toHaveLength(7)
     expect(assignedDevices.every(device => device.positionConfirmed)).toBe(true)
-    expect(unusedPoints.size).toBe(0)
+    expect(positions.size).toBe(5)
     const zoneDevices = assignedDevices.filter(device => device.equipmentScope === 'ZONE')
     expect(zoneDevices).toHaveLength(5)
     for (const device of zoneDevices) {
-      const point = survey.proposedDevicePoints.find(candidate => candidate.key === device.proposedPointKey)
-      expect(point).toMatchObject({ proposalLineId: device.lineId, zoneId: device.zoneId })
+      const point = positions.get(device.serialId)
+      expect(point).toMatchObject({ lineId: device.lineId, zoneId: device.zoneId })
+      expect(device.rawGpsLatitude).toBeCloseTo(point.latitude, 6)
+      expect(device.rawGpsLongitude).toBeCloseTo(point.longitude, 6)
       expect(device.latitude).toBeCloseTo(point.latitude, 6)
       expect(device.longitude).toBeCloseTo(point.longitude, 6)
     }
     const farmDevices = assignedDevices.filter(device => device.equipmentScope === 'FARM')
     expect(farmDevices.map(device => device.deploymentRole).sort()).toEqual(['UAV', 'UAV_GATEWAY'])
-    expect(farmDevices.every(device => device.proposedPointKey == null)).toBe(true)
+    expect(farmDevices.every(device => device.zoneId == null)).toBe(true)
     const farmUav = farmDevices.find(device => device.deploymentRole === 'UAV')
     expect(farmUav.latitude).toBeCloseTo(farmLatitude, 6)
     expect(farmUav.longitude).toBeCloseTo(farmLongitude, 6)
@@ -383,7 +365,7 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
     expect(placed.canComplete).toBe(false)
     const gatewayCredentials = await testAndActivateFarm({ api, request, data, read, write, auth, adminAccount, technician, owner, field,
       image, placed, hardware, job, contract, paymentReference: consultationId,
-      returnVisit: { stockPath, officeCode: office.code, appointmentAt, firstSpare, returnMain, returnSpare,
+      returnVisit: { stockPath, officeCode: office.code, appointmentAt, firstSpare, visitStock,
         admin, browser, baseURL, testInfo } })
     const ownerContext = await browser.newContext({ baseURL, viewport: { width: 1440, height: 940 } })
     try {
@@ -393,7 +375,7 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
       await verifyRepair({ browser, request, baseURL, origin: api, owner: ownerPage, session: owner, electronicId: contractId,
         testInfo, technicianEmail, technicianPassword: password })
       const zoneId = (await Promise.all([...new Set(placed.devices.map(device => device.zoneId).filter(Boolean))]
-        .map(id => read(owner, '/crop-conversions/zones/' + id + '/eligibility')))).find(zone => zone.cropFlex.limitVnd > 0)?.zoneId
+        .map(id => read(owner, '/crop-conversions/zones/' + id + '/eligibility')))).find(zone => zone.cropFlex.limitVnd === 0)?.zoneId
       expect(zoneId).toBeTruthy()
       await test.step('Owner declines the supplement after opening mock checkout', () =>
         verifyDeclinedSupplement({ read, write, adminAccount, owner, ownerPage, zoneId, officeCode: office.code, rental, testInfo }))
@@ -567,7 +549,7 @@ async function verifyDeclinedSupplement({ read, write, adminAccount, owner, owne
   const requests = '/rental-supplements'
   const eligibility = requests + '/zones/' + zoneId + '/eligibility'
   const input = { zoneId, revision: 0, lines: [{ productId: rental.product.id, quantity: 1 }] }
-  await write(adminAccount, '/admin/inventory/imports', { entries: [{ sku: rental.sku, deviceCode: rental.sku + '-B911' }] })
+  await write(adminAccount, '/admin/inventory/imports', { quantity: 1, entries: [{ sku: rental.sku, batchCode: 'B911' }] })
   const id = await write(owner, requests, input)
   const path = requests + '/' + id
   await write(adminAccount, path + '/quotes', {
@@ -654,6 +636,12 @@ async function verifyDeclinedConversion({ read, write, adminAccount, engineer, o
   expect(await read(owner, path + '/payments')).toEqual([])
 }
 
+async function receiveThree(read, write, account, sku, batchCode) {
+  const id = await write(account, '/admin/inventory/imports', { quantity: 3, entries: [{ sku, batchCode }] })
+  const receipt = await read(account, '/admin/inventory/imports/' + id)
+  return receipt.devices.map(device => device.deviceCode)
+}
+
 async function verifyFieldConversion({ api, request, data, read, write, admin, adminAccount, engineer, owner, ownerPage,
   technician, officeCode, zoneId, image, testInfo, placed, gatewayCredentials, rental }) {
   const zoneBefore = await read(owner, '/crop-conversions/zones/' + zoneId + '/eligibility')
@@ -661,11 +649,7 @@ async function verifyFieldConversion({ api, request, data, read, write, admin, a
   expect(target).toBeTruthy()
   const appointment = new Date(await fixtureTime() + 48 * 3600000)
   const crop = 'Dưa leo công tác'
-  const newSerial = rental.sku + '-CROP'
-  const spareSerial = newSerial + '-SPARE'
-  const unusedSpareSerial = newSerial + '-UNUSED'
-  for (const serial of [newSerial, spareSerial, unusedSpareSerial])
-    await write(adminAccount, '/admin/inventory/imports', { entries: [{ sku: rental.sku, deviceCode: serial }] })
+  const [newSerial, spareSerial, unusedSpareSerial] = await receiveThree(read, write, adminAccount, rental.sku, 'CROP')
   const { path, zonePath } = await offerConversion({ read, write, adminAccount, engineer, owner, zoneId, crop,
     completionDate: vietnamDay(appointment), field: target.setupId, officeCode, newProduct: rental.product.id })
   const { estimate } = await read(owner, path)
@@ -687,14 +671,14 @@ async function verifyFieldConversion({ api, request, data, read, write, admin, a
   const quantities = await write(technician, stock + '/quantities', { expectedRevision: beforeStock.jobRevision,
     spares: [{ typeId: line.typeId, quantity: 2, reason: 'Dự phòng cùng SKU' }] })
   await write(adminAccount, '/admin/inventory/stock-requests/' + quantities.report.id + '/review',
-    { expectedVersion: quantities.report.version, approve: true })
+    { expectedVersion: quantities.report.version, expectedJobRevision: quantities.jobRevision, approve: true })
   await writeFile(process.env.E2E_PAID_CLOCK_FILE, String(appointment.getTime()))
   const prepared = await write(technician, stock + '/submit', { expectedRevision: (await read(technician, stock)).jobRevision, entries: [
     { proposalLineId: line.lineId, typeId: line.typeId, serials: [newSerial] },
     { typeId: line.typeId, serials: [spareSerial, unusedSpareSerial], reason: 'Dự phòng cùng SKU' },
   ] })
   await write(adminAccount, '/admin/inventory/stock-requests/' + prepared.report.id + '/review',
-    { expectedVersion: prepared.report.version, approve: true })
+    { expectedVersion: prepared.report.version, expectedJobRevision: prepared.jobRevision, approve: true })
   const scope = estimate.snapshot.plan.input
   const modify = (session, route, method, body) => request.fetch(api + '/api' + route,
     { headers: { Authorization: 'Bearer ' + session.accessToken }, method, data: body })
@@ -787,7 +771,7 @@ async function verifyFieldConversion({ api, request, data, read, write, admin, a
   await expect.poll(async () => (await read(owner, path)).request.status).toBe('AwaitingOwnerResult')
   const final = (await read(owner, path)).result
   expect(final.snapshot.customerPayableVnd).toBeGreaterThan(0)
-  expect(final.snapshot.supportUsedVnd).toBeGreaterThan(0)
+  expect(final.snapshot.supportUsedVnd).toBe(0)
   await ownerPage.goto('/app' + path)
   await ownerPage.getByRole('checkbox', { name: 'Tôi đồng ý với kết quả chuyển đổi đã ghi nhận.' }).check()
   await ownerPage.getByRole('button', { name: 'Xác nhận kết quả', exact: true }).click()
@@ -907,7 +891,7 @@ async function testAndActivateFarm({ api, request, data, read, write, auth, admi
   }
 
   const targets = api + '/api/device/gateways/' + hardware.get(mobileGateway.serialId).id + '/collection-targets'
-  const attempt = await verifyInstallationReturnVisit({ ...returnVisit, api, request, data, read, write, auth, adminAccount, technician, field,
+  const { attempt, returnSpare } = await verifyInstallationReturnVisit({ ...returnVisit, api, request, data, read, write, auth, adminAccount, technician, field,
     image, placed, mobileGateway, stationaryGateways, gatewayCredentials, configurations, syncFieldSensors })
   expect((await request.get(targets, { headers: gatewayHeaders })).status()).toBe(403)
 
@@ -926,7 +910,7 @@ async function testAndActivateFarm({ api, request, data, read, write, auth, admi
   await write(technician, field + '/trip/start-return', { expectedRevision: await revision() })
   await write(adminAccount, field + '/reports/review', { expectedRevision: await revision(), reportId: report.id, accept: true })
   const pendingReturns = (await read(technician, field)).stockReturns
-  expect(pendingReturns).toEqual(expect.arrayContaining([expect.objectContaining({ serial: returnVisit.returnSpare, condition: 'good' })]))
+  expect(pendingReturns).toEqual(expect.arrayContaining([expect.objectContaining({ serial: returnSpare, condition: 'good' })]))
   await write(technician, field + '/trip/finish-return', { expectedRevision: await revision(),
     stockReturns: pendingReturns.map(({ serialId, condition }) => ({ serialId, condition })) })
   const acceptance = '/installation-acceptances/' + job.id

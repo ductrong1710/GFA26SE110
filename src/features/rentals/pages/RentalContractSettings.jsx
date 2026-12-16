@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
+import Icon from '../../../shared/components/Icon'
 import ApiState from '../../../shared/components/ApiState'
 import { PageHeader, SectionCard, StatusBadge } from '../../../shared/ui'
 import { useAuth } from '../../../app/providers/AuthContext'
@@ -15,9 +16,38 @@ const companyFields = [
   ['taxId', 'Mã số thuế'], ['representative', 'Người đại diện và chức vụ'],
   ['contact', 'Thông tin liên hệ (email, số điện thoại)'],
 ]
+const fieldLabels = { ...Object.fromEntries(companyFields), terms: 'Nội dung điều khoản', expectedVersion: 'Phiên bản điều khoản' }
 const fields = [...companyFields.map(([key]) => key), 'terms']
-const formValues = version => Object.fromEntries(fields.map(key => [key, version?.[key] ?? '']))
+const termsLimit = 32000
+const companyLimit = 300
+function formValues(version, mode) {
+  const values = Object.fromEntries(fields.map(key => [key, version?.[key] ?? '']))
+  if (mode === 'create') values.terms = ''
+  return values
+}
 const draftCache = new Map()
+
+function validateDraft(body) {
+  for (const key of fields) {
+    const label = fieldLabels[key]
+    if (!body[key]) return 'Cần nhập ' + label.toLowerCase() + '.'
+    const limit = key === 'terms' ? termsLimit : companyLimit
+    if (body[key].length > limit) return label + ' tối đa ' + limit.toLocaleString('vi-VN') + ' ký tự.'
+  }
+  return ''
+}
+
+function saveError(error) {
+  if (Array.isArray(error.errors) && error.errors.length) {
+    const reasons = error.errors.map(({ field, message }) => {
+      const key = field?.replace(/^\$\./, '')
+      return message === 'Giá trị trong yêu cầu chưa hợp lệ.' && fieldLabels[key]
+        ? fieldLabels[key] + ' có định dạng không hợp lệ.' : message
+    }).filter(Boolean)
+    if (reasons.length) return [...new Set(reasons)].join(' ')
+  }
+  return error.message || 'Không thể lưu cấu hình hợp đồng.'
+}
 
 export default function RentalContractSettings() {
   const { pathname } = useLocation()
@@ -56,49 +86,54 @@ function SettingsNavigation({ companyPage }) {
 }
 
 function SettingsForm({ version, companyPage, onSaved }) {
-  const draftKey = `${companyPage ? 'company' : 'terms'}:${version?.id ?? 'new'}`
-  const [draft, setDraft] = useState(() => draftCache.get(draftKey) ?? formValues(version))
-  const [editing, setEditing] = useState(!version || companyPage)
+  const { user } = useAuth()
+  const scope = `${user.id}:${version?.id ?? 'new'}`
+  const [mode, setMode] = useState(() => {
+    if (companyPage) return 'company'
+    if (!version || draftCache.has(scope + ':create')) return 'create'
+    return draftCache.has(scope + ':edit') ? 'edit' : 'view'
+  })
+  const draftKey = scope + ':' + mode
+  const initial = formValues(version, mode)
+  const [draft, setDraft] = useState(() => draftCache.get(draftKey) ?? initial)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const dirty = fields.some(key => draft[key] !== (version?.[key] ?? ''))
-  const update = (key, value) => setDraft(current => {
-    const next = { ...current, [key]: value }
-    draftCache.set(draftKey, next)
-    return next
-  })
+  const dirty = fields.some(key => draft[key] !== initial[key])
 
-  async function initialize() {
-    if (saving) return
-    setSaving(true)
+  function openEditor(nextMode) {
+    setDraft(formValues(version, nextMode))
+    setMode(nextMode)
+  }
+
+  function update(key, value) {
+    const next = { ...draft, [key]: value }
+    if (fields.some(field => next[field] !== initial[field])) draftCache.set(draftKey, next)
+    else draftCache.delete(draftKey)
+    setDraft(next)
     setError('')
-    try {
-      await api.request(rentalTermsEndpoint + '/initialize', { method: 'POST', retry: false, toast: false })
-      onSaved(await api.request(rentalTermsEndpoint, { retry: false, toast: false }))
-    } catch (err) {
-      setError(err.message || 'Không thể khởi tạo cấu hình mặc định.')
-    } finally {
-      setSaving(false)
-    }
+  }
+
+  function cancel() {
+    if (dirty && !window.confirm('Bỏ bản nháp chưa lưu? Các thay đổi sẽ bị mất.')) return
+    draftCache.delete(draftKey)
+    setDraft(initial)
+    setError('')
+    if (!companyPage && version) setMode('view')
   }
 
   async function save(event) {
     event.preventDefault()
     if (saving || !dirty) return
+    const body = Object.fromEntries(fields.map(key => [key, draft[key].trim()]))
+    const invalid = validateDraft(body)
+    if (invalid) {
+      setError(invalid)
+      return
+    }
     setSaving(true)
     setError('')
     try {
-      const body = Object.fromEntries(fields.map(key => [key, draft[key].trim()]))
-      if (fields.some(key => !body[key])) {
-        setError('Nhập đầy đủ thông tin doanh nghiệp và nội dung điều khoản đã được phê duyệt.')
-        return
-      }
-      const current = await api.request(rentalTermsEndpoint, { retry: false, toast: false })
-      if ((current?.id ?? null) !== (version?.id ?? null)) {
-        setError('Một phiên bản mới đã được lưu. Tải lại trang để đối chiếu trước khi gửi lại.')
-        return
-      }
-      const id = await api.request(rentalTermsEndpoint, { method: 'POST', body, retry: false, toast: false })
+      const id = await api.request(rentalTermsEndpoint, { method: 'POST', body: { ...body, expectedVersion: version?.id ?? 0 }, retry: false, toast: false })
       const stored = await api.request(rentalTermsEndpoint, { retry: false, toast: false })
       if (stored?.id !== id) {
         setError('API đã ghi nhận phiên bản. Tải lại trang để xem phiên bản đang áp dụng.')
@@ -107,7 +142,7 @@ function SettingsForm({ version, companyPage, onSaved }) {
       draftCache.delete(draftKey)
       onSaved(stored)
     } catch (err) {
-      setError(err.message || 'Không thể lưu cấu hình hợp đồng.')
+      setError(saveError(err))
     } finally {
       setSaving(false)
     }
@@ -119,41 +154,44 @@ function SettingsForm({ version, companyPage, onSaved }) {
       {version ? <>
         <p>Phiên bản #{version.id} · {displayVietnameseTime(version.createdAt)} · Tài khoản cập nhật #{version.authorId}</p>
         <p>Mỗi lần lưu tạo một phiên bản cho lần phát hành tiếp theo. PDF đã phát hành giữ nguyên phiên bản của mình.</p>
-      </> : <div className="rental-contract-settings">
-        <p>Khởi tạo thông tin doanh nghiệp SmartFarm và bộ 19 điều khoản MF01 V1.0.</p>
-        <div className="app-ui-actions">
-          <button type="button" className="app-ui-button app-ui-button--primary" disabled={saving || dirty} onClick={initialize}>
-            {saving ? 'Đang xử lý…' : 'Khởi tạo cấu hình mặc định'}
+        {mode === 'view' && <div className="rental-terms-actions">
+          <button type="button" className="app-ui-button" onClick={() => openEditor('edit')}>
+            <Icon name="pencil" size={16} />Chỉnh sửa
           </button>
-        </div>
-      </div>}
+          <button type="button" className="app-ui-button app-ui-button--primary" onClick={() => openEditor('create')}>
+            <Icon name="plus" size={16} />Tạo phiên bản mới
+          </button>
+        </div>}
+      </> : <p>Nhập thông tin bên cho thuê và nội dung điều khoản để lưu phiên bản đầu tiên.</p>}
     </SectionCard>
-    {editing ? <form className="rental-contract-settings" onSubmit={save}>
-      {(companyPage || !version) && <SectionCard title={<span className="rental-settings-brand">
+    {mode !== 'view' ? <form className="rental-contract-settings" onSubmit={save} noValidate>
+      {(companyPage || !version || companyFields.some(([key]) => !initial[key].trim())) && <SectionCard title={<span className="rental-settings-brand">
         <span className="app-brand-mark app-brand-mark-image" aria-hidden="true"><img src="/images/smartfarm-logo.png" alt="" /></span>Thông tin doanh nghiệp</span>}>
         <fieldset disabled={saving} className="rental-settings-fields">
           {companyFields.map(([key, label, wide]) => <label key={key} className={wide ? 'rental-settings-wide' : undefined}>
-            {label}<input required maxLength={300} value={draft[key]} onChange={event => update(key, event.target.value)} />
+            {label}<input required value={draft[key]}
+              onChange={event => update(key, event.target.value)} />
           </label>)}
         </fieldset>
       </SectionCard>}
-      {(!companyPage || !version) && <SectionCard title="Nội dung điều khoản">
+      {(!companyPage || !version) && <SectionCard title={mode === 'edit' ? 'Chỉnh sửa điều khoản hiện hành' : 'Tạo phiên bản điều khoản mới'}>
+        {mode === 'edit' && <p>Nội dung sau khi chỉnh sửa sẽ được lưu thành phiên bản mới. Các hợp đồng đã phát hành không bị ảnh hưởng.</p>}
+        <p>Dùng tiêu đề dạng “Điều 1. Tên điều khoản”, tiếp theo là nội dung. Đánh số các điều liên tục.</p>
         <label className="rental-settings-terms">Điều khoản đã được phê duyệt
-          <textarea required rows={14} maxLength={32000} disabled={saving} value={draft.terms} onChange={event => update('terms', event.target.value)} />
+          <textarea required aria-describedby="terms-count" rows={16} disabled={saving} value={draft.terms} onChange={event => update('terms', event.target.value)} />
         </label>
+        <p id="terms-count" className={'rental-terms-count' + (draft.terms.length > termsLimit ? ' is-over' : '')}>
+          {draft.terms.length.toLocaleString('vi-VN')} / {termsLimit.toLocaleString('vi-VN')} ký tự
+        </p>
       </SectionCard>}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert" className="management-error">{error}</p>}
       <div className="app-ui-actions">
-        <button type="button" className="app-ui-button" disabled={saving || companyPage && !dirty} onClick={() => {
-          draftCache.delete(draftKey); setDraft(formValues(version)); setError('')
-          if (!companyPage && version) setEditing(false)
-        }}>Hủy thay đổi</button>
+        <button type="button" className="app-ui-button" disabled={saving || companyPage && !dirty} onClick={cancel}>{companyPage ? 'Hủy thay đổi' : 'Hủy'}</button>
         <button type="submit" className="app-ui-button app-ui-button--primary" disabled={saving || !dirty}>
           {saving ? 'Đang lưu…' : companyPage ? 'Lưu thay đổi' : 'Lưu phiên bản mới'}
         </button>
       </div>
-    </form> : <SectionCard title="Nội dung điều khoản" actions={<button type="button" className="app-ui-button app-ui-button--primary"
-      onClick={() => setEditing(true)}>Tạo phiên bản mới</button>}>
+    </form> : <SectionCard title="Nội dung điều khoản">
       <TermsContents text={version.terms} />
     </SectionCard>}
   </>
@@ -162,9 +200,12 @@ function SettingsForm({ version, companyPage, onSaved }) {
 function TermsContents({ text }) {
   const [expanded, setExpanded] = useState(false)
   const normalizedText = String(text ?? '').replace(/\r\n?/gu, '\n').trim()
-  const parts = normalizedText.split(/\n(?=\s*điều\s+\d+\b)/iu).map(part => part.trim()).filter(Boolean)
-  const intro = /^điều\s+\d+\b/iu.test(parts[0] ?? '') ? null : parts.shift()
-  const sections = parts
+  const headings = [...normalizedText.matchAll(/^[ \t]*(?:#{1,6}[ \t]+)?(Điều[ \t]+[0-9]+\.[ \t]+\S[^\n]*)/gimu)]
+  const intro = normalizedText.slice(0, headings[0]?.index ?? normalizedText.length).trim()
+  const sections = headings.map((heading, index) => ({
+    title: heading[1].trimEnd(),
+    body: normalizedText.slice(heading.index + heading[0].length, headings[index + 1]?.index ?? normalizedText.length).trim(),
+  }))
   return <>
     {intro && !expanded && <p className="rental-terms-text">{intro}</p>}
     {sections.length > 1 && <div className="rental-terms-toggle">
@@ -175,19 +216,13 @@ function TermsContents({ text }) {
     </div>}
     {expanded ? <div className="rental-terms-document">
       {intro && <p className="rental-terms-document-intro">{intro}</p>}
-      {sections.map((section, index) => {
-        const [title, ...lines] = section.split('\n')
-        return <section key={index} className="rental-terms-document-clause">
-          <h3>{title}</h3>
-          {lines.length > 0 && <div className="rental-terms-document-body">{lines.join('\n').trim()}</div>}
-        </section>
-      })}
-    </div> : sections.map((section, index) => {
-      const [title, ...lines] = section.trim().split('\n')
-      return <details key={index} className="rental-terms-section">
-        <summary>{title}</summary>{lines.length > 0 && <p className="rental-terms-text">{lines.join('\n')}</p>}
-      </details>
-    })}
+      {sections.map(({ title, body }, index) => <section key={index} className="rental-terms-document-clause">
+        <h3>{title}</h3>
+        <div className="rental-terms-document-body">{body}</div>
+      </section>)}
+    </div> : sections.map(({ title, body }, index) => <details key={index} className="rental-terms-section">
+      <summary>{title}</summary>{body && <p className="rental-terms-text">{body}</p>}
+    </details>)}
   </>
 }
 

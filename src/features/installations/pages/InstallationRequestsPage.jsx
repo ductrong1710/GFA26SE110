@@ -1,3 +1,4 @@
+import PaymentStatus from '../../payments/components/PaymentStatus'
 import { useState } from 'react'
 import { Tabs } from 'antd'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -24,7 +25,7 @@ const labels = {
   WAITING_CONFIRMATION: 'Chờ xác nhận hồ sơ lắp đặt',
   WAITING_CONTRACT_SIGNATURE: 'Chờ khách hàng xác nhận hợp đồng',
   READY_TO_ASSIGN: 'Chờ phân công', SUBMITTED: 'Chờ duyệt', RETURNED: 'Đã trả lại', ASSIGNED: 'Đã phân công',
-  PENDING_ACCEPTANCE: 'Chờ tiếp nhận', ACCEPTED: 'Đã tiếp nhận – Chờ chuẩn bị thiết bị',
+  PENDING_ACCEPTANCE: 'Chờ tiếp nhận', ACCEPTED: 'Chờ chuẩn bị',
   DECLINED: 'Đã từ chối – Chờ phân công lại', ACCEPTANCE_EXPIRED: 'Quá hạn – Chờ phân công lại',
   IN_PROGRESS: 'Đang lắp đặt', REPORT_SUBMITTED: 'Đã nộp báo cáo', OWNER_CONFIRMED: 'Khách hàng đã xác nhận',
   APPROVED: 'Đã nghiệm thu', REWORK: 'Cần chỉnh sửa',
@@ -287,7 +288,7 @@ function InstallationRequestDetail({ requestId }) {
         <DetailCard title="Xác nhận thanh toán" icon="check">
           {request.cropConversionId ? <p>Quyết toán trên hồ sơ chuyển cây sau khi nghiệm thu.</p>
             : request.zoneExpansionId ? <p>Thanh toán tiền thuê sau khi khách hàng nghiệm thu và xác nhận báo giá chính thức.</p> : request.payment ? <Facts fields={[
-            ['Trạng thái', 'Đã thanh toán qua PayOS'], ['Số tiền đã thanh toán', formatVnd(request.payment.amountPaidVnd)],
+            ['Trạng thái', <PaymentStatus status="SUCCEEDED" label="Đã thanh toán qua PayOS" />], ['Số tiền đã thanh toán', formatVnd(request.payment.amountPaidVnd)],
             ['Mã giao dịch', request.payment.orderCode], ['Thời điểm thanh toán', date(request.payment.paidAt)],
           ]} /> : <>
             <Facts fields={[['Xác nhận phương án', request.planConfirmationNote], ['Xác nhận đặt cọc', request.depositConfirmationNote],

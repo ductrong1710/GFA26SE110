@@ -12,7 +12,7 @@ export function InstallationBoundarySummary({ survey, geometry, devices = [], sh
     farm: { boundary: showActual && !survey.farmReadOnly ? geometry?.farm?.boundary : null },
     zones: survey.zones.map(zone => ({ id: zone.id, name: zone.name, boundary: showActual ? actual.find(item => item.zoneId === zone.id)?.shape.boundary : null })),
     nodes: devices.filter(device => device.latitude != null && device.longitude != null).map(device => ({
-      id: device.serialId, zoneId: device.zoneId, name: device.name, serial: device.serial, latitude: device.latitude, longitude: device.longitude,
+      id: device.serialId, zoneId: device.zoneId, name: device.name, sku: device.sku, typeId: device.typeId, deploymentRole: device.deploymentRole, serial: device.serial, latitude: device.latitude, longitude: device.longitude,
     })),
     reference: showReference ? { boundary: survey.boundary, zones: survey.zones.map(zone => ({ boundary: zone.boundary })) } : undefined,
   })

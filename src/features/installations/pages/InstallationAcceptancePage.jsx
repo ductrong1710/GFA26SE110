@@ -164,7 +164,7 @@ function AcceptancePosition({ device }) {
 
 function AcceptanceMap({ view }) {
   const key = JSON.stringify([view.farmBoundary, view.zones.map(({ id, name, boundary }) => ({ id, name, boundary })),
-    view.devices.map(({ serialId, zoneId, name, serial, latitude, longitude }) => ({ id: serialId, zoneId, name, serial, latitude, longitude }))])
+    view.devices.map(({ serialId, zoneId, name, sku, typeId, deploymentRole, serial, latitude, longitude }) => ({ id: serialId, zoneId, name, sku, typeId, deploymentRole, serial, latitude, longitude }))])
   const [boundary, zones, nodes] = useMemo(() => JSON.parse(key), [key])
   const farm = useMemo(() => ({ boundary }), [boundary])
   if (!boundary && !zones.some(zone => zone.boundary) && !nodes.some(node => node.latitude != null && node.longitude != null))

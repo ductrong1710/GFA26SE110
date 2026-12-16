@@ -70,3 +70,11 @@
   .rental-history-page-controls { width: 100%; justify-content: space-between; }
   .rental-company-snapshot { grid-template-columns: 1fr; gap: .75rem; }
 }
+
+.rental-terms-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: 1rem; }
+.rental-settings-terms textarea { width: 100%; min-height: 22rem; resize: vertical; line-height: 1.65; }
+.rental-terms-count { margin: .375rem 0 0; text-align: right; color: var(--ui-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.rental-terms-count.is-over { color: var(--ui-danger, #b42318); }
+@media (max-width: 480px) {
+  .rental-terms-actions .app-ui-button { padding-inline: .5rem; gap: .25rem; min-height: 44px; }
+}

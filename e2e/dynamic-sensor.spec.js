@@ -44,8 +44,15 @@ for (const width of [1440, 768, 390]) {
       return ok([])
     })
     await page.goto('/app/installation-jobs/41?work=devices')
-    const open = () => page.getByRole('button', { name: 'Cấu hình firmware cảm biến', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Công việc lắp đặt #41', exact: true })).toBeVisible()
+    const open = async () => {
+      const gatewayCard = page.getByRole('region', { name: 'Sensor Gateway A · Số sê-ri SG-102' })
+      const advanced = gatewayCard.getByText('Thông tin và cấu hình nâng cao', { exact: true })
+      await expect(advanced).toBeVisible()
+      if (!await advanced.evaluate(summary => summary.parentElement.open)) await advanced.click()
+      await gatewayCard.getByRole('button', { name: 'Cấu hình firmware cảm biến', exact: true }).click()
+    }
+    await expect(page.getByText('Công việc lắp đặt #41', { exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Nông trại A', level: 1, exact: true })).toBeVisible()
     await open()
     const dialog = page.getByRole('dialog', { name: 'Cấu hình phần mềm nhúng cảm biến', exact: true })
     await expect(dialog.getByRole('alert')).toContainText('Không thể hoàn tất yêu cầu. Vui lòng thử lại.')

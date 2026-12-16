@@ -18,7 +18,6 @@ function DepositEditor({ policy, latest, reload, close, saved }) {
   const [failure, setFailure] = useState(null)
   const valid = Number.isFinite(Number(rate)) && Number(rate) > 0 && Number(rate) <= 100 && reason.trim().length > 0 && reason.trim().length <= 500
   const rental = 165000
-  const cropFlex = 16500
   const deposit = Math.round(rental * Number(rate || 0) / 100)
 
   async function save() {
@@ -41,15 +40,11 @@ function DepositEditor({ policy, latest, reload, close, saved }) {
         <input type="number" required min="0.01" max="100" step="0.01" value={rate}
           onChange={event => setRate(event.target.value)} disabled={pending} />
       </label>
-      <p>Phí đăng ký CropFlex được thu 100% cùng tiền đặt cọc.</p>
       <dl className="technical-fee-preview">
         <div><dt>Ví dụ tiền thuê</dt><dd>{money(rental)}</dd></div>
         <div><dt>Tỷ lệ đặt cọc</dt><dd>{Number(rate || 0).toLocaleString('vi-VN')}%</dd></div>
-        <div><dt>Phí CropFlex Standard</dt><dd>{money(cropFlex)}</dd></div>
         <div><dt>Đặt cọc</dt><dd>{money(deposit)}</dd></div>
-        <div><dt>Thanh toán lần đầu</dt><dd>{money(deposit + cropFlex)}</dd></div>
         <div><dt>Còn lại</dt><dd>{money(rental - deposit)}</dd></div>
-        <div><dt>Hạn mức hỗ trợ CropFlex</dt><dd>{money(49500)} (không thu)</dd></div>
       </dl>
       <label>Lý do thay đổi *
         <textarea required maxLength={500} value={reason} disabled={pending} onChange={event => setReason(event.target.value)} />
@@ -76,7 +71,7 @@ export default function RentalDepositPolicy() {
     <SectionCard title="Chính sách đặt cọc hiện hành" actions={active && <button type="button" className="app-ui-button app-ui-button--primary" onClick={() => setEditing(active)}>Chỉnh sửa tỷ lệ đặt cọc</button>}>
       {active && <><p>{active.versionCode} · {time(active.effectiveAt)} · {active.updatedByName ?? 'Hệ thống'}</p>
         <p>Tỷ lệ đặt cọc: <strong>{(active.rateBps / 100).toLocaleString('vi-VN')}%</strong></p>
-        <p>Phí đăng ký CropFlex được thu 100% cùng tiền đặt cọc.</p></>}
+      </>}
     </SectionCard>
     <SectionCard title="Lịch sử phiên bản đặt cọc">
       <DataTable vietnamese rows={versions} clientPageSize={10} loading={query.loading} error={query.error?.message}

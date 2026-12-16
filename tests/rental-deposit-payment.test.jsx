@@ -42,6 +42,17 @@ function fixture(paymentStatus, status = 'WAITING_DEPOSIT', post = async () => u
   return request
 }
 
+it.each([
+  ['SUCCEEDED', 'DEPOSIT_CONFIRMED', 'success'],
+  ['PENDING', 'WAITING_DEPOSIT', 'warning'],
+  ['EXPIRED', 'WAITING_CUSTOMER_RESPONSE', 'danger'],
+  ['CANCELLED', 'CANCELLED', undefined],
+])('uses the payment color for %s on the deposit detail', async (payment, plan, expected) => {
+  fixture(payment, plan)
+  const field = (await screen.findByText('Trạng thái thanh toán')).nextElementSibling
+  expect(field.querySelector('.app-ui-status-badge').dataset.payment).toBe(expected)
+})
+
 it('retries the existing endpoint once after a known link failure without exposing any link', async () => {
   let resolve
   const request = fixture('FAILED', 'WAITING_DEPOSIT', () => new Promise(done => { resolve = done }))
@@ -174,4 +185,15 @@ it('shows the adjustment request and keeps the superseded checkout read-only exc
   expect(screen.queryByRole('button', { name: 'Hủy phương án thuê' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Gửi email thanh toán' }).disabled).toBe(true)
   expect(screen.getByRole('button', { name: 'Kiểm tra thanh toán với PayOS' })).toBeTruthy()
+})
+it('keeps the old fee visible for reconciliation and blocks another checkout', async () => {
+  const request = fixture('FAILED', 'WAITING_DEPOSIT', undefined, {
+    depositOverview: { paymentStatus: 'FAILED', rentalVnd: 165000, cropFlexFeeVnd: 16500 },
+    canRequestAdjustment: true,
+  })
+  expect(await screen.findByText(/Phương án cũ có phí CropFlex/)).toBeTruthy()
+  expect(screen.getByText('Phí CropFlex', { exact: true })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Điều chỉnh phương án thuê' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Thử tạo lại liên kết' })).toBeNull()
+  expect(request.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true)
 })

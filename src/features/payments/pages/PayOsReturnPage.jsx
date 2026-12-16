@@ -1,3 +1,4 @@
+import PaymentStatus from '../components/PaymentStatus'
 import { useEffect, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { api } from '../../../shared/api'
@@ -88,7 +89,7 @@ export default function PayOsReturnPage({ cancelled = false }) {
   return <main className="account-screen"><section className="account-form-panel"><div className="account-form-content">
     <h1>{title}</h1>
     {/^[a-fA-F0-9]{64}$/.test(token) ? <>
-      {!error && <p role="status">{message}</p>}
+      {!error && <p role="status">{['PENDING', 'EXPIRED'].includes(status) ? <PaymentStatus status={status} label={message} /> : message}</p>}
       {error && <p role="alert">{error}</p>}
       {status === 'RECONCILIATION_REQUIRED' && <p>Vui lòng không thanh toán lại cho đến khi nhân viên xác nhận kết quả.</p>}
       <button type="button" className="account-submit" disabled={loading} onClick={() => setRefresh(value => value + 1)}>Cập nhật trạng thái</button>

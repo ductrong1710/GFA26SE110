@@ -56,6 +56,7 @@ function RequestDialog({ path, scope, close }) {
 }
 
 export function CropFlexLimit({ balance }) {
+  if (!(balance?.limitVnd > 0)) return null
   return <dl className="farm-detail-grid">
     <div><dt>Gói CropFlex</dt><dd>{packages[balance.package] ?? 'Không mua'}</dd></div>
     <div><dt>Hạn mức ban đầu</dt><dd>{formatVnd(balance.limitVnd)}</dd></div>

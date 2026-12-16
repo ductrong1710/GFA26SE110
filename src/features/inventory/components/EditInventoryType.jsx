@@ -4,21 +4,19 @@ import { measurementLabels, useInstallationHardware } from '../../installations/
 import Icon from '../../../shared/components/Icon'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import CatalogProductImage from './CatalogProductImage'
-import FirmwareDriverField from './FirmwareDriverField'
+import { InventoryCategoryField } from './InventoryCategories'
 import { root, measurementsList } from '../utils/inventoryCatalog.js'
 import { HardwareProfileField } from './HardwareProfileField.jsx'
 
 export function EditInventoryType({ product, onClose, onSaved }) {
+  const [removeImage, setRemoveImage] = useState(false)
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState('')
   const [title, setTitle] = useState(product.title)
   const [deploymentRole, setDeploymentRole] = useState(product.deploymentRole ?? '')
   const [driverCode, setDriverCode] = useState(product.driverCode ?? '')
-  const [firmwareDriverId, setFirmwareDriverId] = useState(product.firmwareDriverId ?? 0)
-  const [sensorBoardCode, setSensorBoardCode] = useState(product.sensorBoardCode ?? '')
-  const hardware = useInstallationHardware()
+  const hardware = useInstallationHardware(deploymentRole === 'SENSOR')
   const drivers = hardware.data?.drivers ?? []
-  const boards = hardware.data?.boards ?? []
   const driver = deploymentRole === 'SENSOR' ? drivers.find(item => item.code === driverCode) : null
   const inputRef = useRef(null)
   const pending = useRef(false)
@@ -42,16 +40,14 @@ export function EditInventoryType({ product, onClose, onSaved }) {
       return
     }
     setImageError('')
+    setRemoveImage(false)
     setFile(candidate)
   }
 
   async function save(event) {
     event.preventDefault()
     if (pending.current || !title.trim()) return
-    if (firmwareDriverId && deploymentRole !== 'SENSOR') {
-      setError('Bỏ liên kết trình điều khiển phần mềm thiết bị trước khi đổi sang loại khác.')
-      return
-    }
+    if (deploymentRole === 'SENSOR' && !driver) return setError('Chọn loại cảm biến hợp lệ trước khi lưu.')
     const fields = new FormData(event.currentTarget)
     pending.current = true
     setSaving(true)
@@ -65,12 +61,18 @@ export function EditInventoryType({ product, onClose, onSaved }) {
       }) : null
       await api.put(root + '/products/' + product.id, {
         title: title.trim(),
-        measurements: driver?.measurements ?? (fields.get('measurements') ?? measurementsList(product.measurementsJson).join(';')).split(';').map(value => value.trim()).filter(Boolean),
+        ...(fields.has('categoryId') && {
+          categoryId: Number(fields.get('categoryId')) || null,
+          removeCategory: Boolean(product.categoryId) && fields.get('categoryId') === '',
+        }),
+        ...(removeImage ? { removeImage: true } : {}),
+        measurements: driver?.measurements ?? (deploymentRole === 'OTHER'
+          ? fields.get('measurements').split(';').map(value => value.trim()).filter(Boolean)
+          : deploymentRole === (product.deploymentRole ?? '') ? measurementsList(product.measurementsJson) : []),
         technicalSpecifications: fields.get('technicalSpecifications'),
         deploymentRole,
         driverCode: deploymentRole === 'SENSOR' ? driverCode : '',
-        sensorBoardCode: deploymentRole === 'SENSOR_GATEWAY' ? sensorBoardCode : '',
-        firmwareDriverId,
+        sensorBoardCode: deploymentRole === 'SENSOR_GATEWAY' ? undefined : '',
         image,
       })
       onSaved()
@@ -91,13 +93,15 @@ export function EditInventoryType({ product, onClose, onSaved }) {
         <div className="inventory-type-preview">
           {file && preview ? <img src={preview} alt="Ảnh vừa chọn" onError={() => {
             setFile(null); setImageError('Không thể mở ảnh. Vui lòng chọn tệp PNG hoặc JPEG hợp lệ.')
-          }} /> : product.hasImage ? <CatalogProductImage inventory product={product} /> : <Icon name="sensor" size={32} />}
+          }} /> : product.hasImage && !removeImage ? <CatalogProductImage inventory product={product} /> : <Icon name="sensor" size={32} />}
         </div>
         <input ref={inputRef} hidden type="file" accept="image/png,image/jpeg" onChange={chooseImage} disabled={saving} />
         <div className="app-ui-actions">
           <button type="button" className="app-ui-button" disabled={saving} onClick={() => inputRef.current.click()}>
-            <Icon name="upload" size={16} /> Thay đổi ảnh
+            <Icon name="upload" size={16} /> {product.hasImage ? 'Thay đổi ảnh' : 'Tải ảnh lên'}
           </button>
+          {product.hasImage && !product.published && !file && <button type="button" className="app-ui-button" disabled={saving}
+            onClick={() => setRemoveImage(value => !value)}>{removeImage ? 'Hoàn tác xóa ảnh' : 'Xóa ảnh'}</button>}
           {file && <button type="button" className="app-ui-button" disabled={saving} onClick={() => {
             setFile(null); setImageError('')
           }} aria-label="Xóa ảnh vừa chọn" title="Xóa ảnh vừa chọn"><Icon name="close" size={16} /></button>}
@@ -111,6 +115,7 @@ export function EditInventoryType({ product, onClose, onSaved }) {
         </span></label>
         <label>Tên thiết bị<input name="title" value={title} onChange={event => setTitle(event.target.value)}
           required maxLength={200} disabled={saving} /></label>
+        <InventoryCategoryField categoryId={product.categoryId} disabled={saving} />
         <label>Loại nghiệp vụ<select name="deploymentRole" value={deploymentRole} onChange={event => setDeploymentRole(event.target.value)} disabled={saving}>
           <option value="">Chưa phân loại</option>
           <option value="UAV">UAV</option>
@@ -119,13 +124,11 @@ export function EditInventoryType({ product, onClose, onSaved }) {
           <option value="SENSOR">Cảm biến</option>
           <option value="OTHER">Thiết bị khác</option>
         </select></label>
-        {hardware.error && ['SENSOR', 'SENSOR_GATEWAY'].includes(deploymentRole) && <p role="alert">Chưa tải được catalog phần cứng. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
-        {deploymentRole === 'SENSOR' && <HardwareProfileField label="Trình điều khiển cảm biến" options={drivers} value={driverCode} onChange={setDriverCode} disabled={saving || !drivers.length} />}
-        {deploymentRole === 'SENSOR_GATEWAY' && <HardwareProfileField label="Cấu hình bo mạch bộ thu dữ liệu cảm biến" options={boards} value={sensorBoardCode} onChange={setSensorBoardCode} disabled={saving || !boards.length} />}
-        {(deploymentRole === 'SENSOR' || firmwareDriverId > 0) && <FirmwareDriverField value={firmwareDriverId}
-          current={product.firmwareDriver} onChange={setFirmwareDriverId} compatible={deploymentRole === 'SENSOR'} disabled={saving} />}
-        {deploymentRole === 'SENSOR' && driverCode ? <p>Chức năng đo theo trình điều khiển: {(driver?.measurements ?? measurementsList(product.measurementsJson)).map(code => measurementLabels[code] ?? code).join(' · ')}</p> :
-          <label>Chức năng đo<textarea name="measurements" rows={4} defaultValue={measurementsList(product.measurementsJson).join('; ')}
+        {hardware.error && deploymentRole === 'SENSOR' && <p role="alert">Chưa tải được catalog phần cứng. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
+        {deploymentRole === 'SENSOR' && <HardwareProfileField label="Loại cảm biến" options={drivers} value={driverCode}
+          onChange={setDriverCode} loading={hardware.loading} disabled={saving || !drivers.length} />}
+        {driver && <p>Chức năng đo · {driver.measurements.map(code => measurementLabels[code] ?? code).join(' · ')}</p>}
+        {deploymentRole === 'OTHER' && <label>Chức năng đo<textarea name="measurements" rows={4} defaultValue={product.deploymentRole === 'OTHER' ? measurementsList(product.measurementsJson).join('; ') : ''}
             placeholder="Ví dụ: Nhiệt độ không khí; Độ ẩm không khí" disabled={saving} /></label>}
         <label>Thông số kỹ thuật<textarea name="technicalSpecifications" rows={4} maxLength={2000}
           defaultValue={product.technicalSpecifications ?? ''} disabled={saving} /></label>
@@ -134,7 +137,7 @@ export function EditInventoryType({ product, onClose, onSaved }) {
     </form>
     <footer>
       <button type="button" className="app-ui-button" disabled={saving} onClick={onClose}>Hủy</button>
-      <button form="inventory-type-form" className="app-ui-button app-ui-button--primary" disabled={saving || !title.trim()}>
+      <button form="inventory-type-form" className="app-ui-button app-ui-button--primary" disabled={saving || !title.trim() || (deploymentRole === 'SENSOR' && !driver)}>
         <Icon name="check" size={16} /> {saving ? 'Đang lưu…' : 'Lưu thay đổi'}
       </button>
     </footer>

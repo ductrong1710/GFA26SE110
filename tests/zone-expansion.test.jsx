@@ -10,11 +10,11 @@ afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 const endpoint = '/api/zone-expansions/5'
 const quote = {
-  version: 2, sha256: 'new-zone-hash', expiresAt: '2099-07-01T01:00:00Z', amountVnd: 16500,
+  version: 2, sha256: 'new-zone-hash', expiresAt: '2099-07-01T01:00:00Z', amountVnd: 15000,
   snapshot: {
     term: { start: '2027-06-01', end: '2027-06-10', capped: true, price: { months: 0, days: 9, amountVnd: 15000 } },
     devices: [{ snapshot: { publicContentId: 3, productName: 'Cảm biến', sku: 'DHT11', quantity: 1, monthlyRentVnd: 50000 } }],
-    cropFlex: { packageCode: 'STANDARD', enrollmentFeeVnd: 1500, supportLimitVnd: 4500 }, requestedMonths: 1, requestedDays: 5,
+    cropFlex: null, requestedMonths: 1, requestedDays: 5,
   },
 }
 const request = { id: 5, farmName: 'Nông trại A', zoneName: 'Zone mới', contractId: 2, months: 1, days: 5,
@@ -45,6 +45,18 @@ it('confirms the specific estimate without checkout and displays the capped term
   }))
 })
 
+it('allows declining an obsolete estimate with a retired package', async () => {
+  const legacy = { ...quote, amountVnd: 16500, snapshot: { ...quote.snapshot,
+    cropFlex: { packageCode: 'STANDARD', enrollmentFeeVnd: 1500, supportLimitVnd: 4500 } } }
+  const http = show({ ...request, estimate: legacy })
+  const decline = await screen.findByRole('button', { name: 'Từ chối báo giá' })
+  expect(screen.queryByRole('button', { name: 'Xác nhận báo giá' })).toBeNull()
+  fireEvent.click(decline)
+  await waitFor(() => expect(http).toHaveBeenCalledWith(endpoint + '/estimate/decision', {
+    method: 'POST', body: { version: 2, sha256: quote.sha256, accepted: false },
+  }))
+})
+
 it('requires reconciliation before issuing another checkout', async () => {
   const http = show({ ...request, status: 'AwaitingPayment', final: { ...quote, acceptedAt: '2027-06-01T00:00:00Z' } }, [
     { orderCode: '123', status: 'RECONCILIATION_REQUIRED', amountVnd: 16500 },
@@ -55,6 +67,27 @@ it('requires reconciliation before issuing another checkout', async () => {
   await waitFor(() => expect(http).toHaveBeenCalledWith(endpoint + '/payments/123/reconcile', {
     method: 'POST', body: undefined,
   }))
+})
+
+it('offers a new rental quote before accepting outdated terms', async () => {
+  const http = show({ ...request, status: 'FinalQuote', final: { ...quote, termsReviewRequired: true } })
+  const replace = await screen.findByRole('button', { name: 'Tính báo giá chính thức' })
+  expect(screen.queryByRole('button', { name: 'Xác nhận báo giá' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Thanh toán tiền thuê' })).toBeNull()
+  await waitFor(() => expect(replace.disabled).toBe(false))
+  fireEvent.click(replace)
+  await waitFor(() => expect(http).toHaveBeenCalledWith(endpoint + '/final-quote', { method: 'POST', body: undefined }))
+})
+
+it('exposes the existing PayOS order when an accepted quote uses outdated terms', async () => {
+  const checkoutUrl = 'https://checkout.example.test/123'
+  show({ ...request, status: 'AwaitingPayment', final: { ...quote, termsReviewRequired: true } }, [
+    { orderCode: '123', status: 'PENDING', amountVnd: 16500, checkoutUrl, expiresAt: '2099-07-01T01:00:00Z' },
+  ])
+  const checkout = await screen.findByRole('link', { name: 'Mở trang thanh toán PayOS' })
+  expect(checkout.getAttribute('href')).toBe(checkoutUrl)
+  expect(screen.queryByRole('button', { name: 'Thanh toán tiền thuê' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Tính báo giá chính thức' })).toBeNull()
 })
 
 it('uses whole calendar months and leap days in the estimate preview', () => {

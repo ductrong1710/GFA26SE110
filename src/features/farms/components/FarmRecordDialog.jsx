@@ -41,7 +41,7 @@ export default function FarmRecordDialog({ kind, record, farm, farms, onSave, on
         {kind === 'zone' && <label>Nông trại<select aria-label="Nông trại" name="farmId" value={values.farmId} onChange={change} disabled={Boolean(record)} required>{farms.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
         {field('name', 'Tên', { required: true, maxLength: 120 })}
         <label>Mô tả<textarea name="description" value={values.description} onChange={change} maxLength={500} rows={3} /></label>
-        {!farm?.boundaryReadOnly || !record ? <><BoundaryEditorMap boundary={values.boundary} parentBoundary={kind === 'zone' ? parentFarm?.boundary : null}
+        {!farm?.boundaryReadOnly || !record ? <><BoundaryEditorMap zoneName={values.name} boundary={values.boundary} parentBoundary={kind === 'zone' ? parentFarm?.boundary : null}
           center={values} onChange={changeBoundary} onValidityChange={setBoundaryValid} isZone={kind === 'zone'} />
         <div className="farm-form-pair">{field('latitude', 'Vĩ độ tâm', { type: 'number', min: -90, max: 90, step: 'any', readOnly: Boolean(values.boundary) })}{field('longitude', 'Kinh độ tâm', { type: 'number', min: -180, max: 180, step: 'any', readOnly: Boolean(values.boundary) })}</div>
         <p className="farm-form-note">Tọa độ tâm được tính từ ranh giới. Hồ sơ cũ có thể chỉ lưu tọa độ tâm.</p></>

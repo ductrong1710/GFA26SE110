@@ -101,7 +101,6 @@ export default function ProposalPanel({ consultationId, editable = false, canCon
       { key: 'deviceType', header: 'Thiết bị', render: (value, line) => <span><strong>{value}</strong>
         {line.productName && <small>{line.productName}{line.priceRevision != null && <> · Phiên bản giá {line.priceRevision}</>}</small>}</span> },
       { key: 'surveyZoneId', header: 'Khu vực khảo sát', render: value => '#' + value },
-      { key: 'installationLocation', header: 'Vị trí lắp đặt' },
       { key: 'quantity', header: 'Số lượng', align: 'end' },
       { key: 'monthlyRentVnd', header: 'Đơn giá thuê/tháng', align: 'end', render: value => value == null ? '—' : formatVnd(value) },
     ]} />
@@ -152,7 +151,6 @@ export default function ProposalPanel({ consultationId, editable = false, canCon
           {products.map(entry => <option key={entry.id} value={entry.id}>{entry.title} · {formatVnd(entry.estimatedMonthlyRentVnd)}/tháng</option>)}
         </select></label>
         <label>Số lượng<input required type="number" min="1" max="1000" step="1" {...lineField(index, 'quantity')} /></label>
-        <label>Vị trí lắp đặt<textarea required maxLength={1000} {...lineField(index, 'installationLocation')} /></label>
         </div>{draft.lines.length > 1 && <button type="button" onClick={() => setDraft({ ...draft, lines: draft.lines.filter((_, i) => i !== index) })}>Xóa thiết bị {index + 1}</button>}
       </fieldset>)}
       <button type="button" disabled={draft.lines.length >= 100} onClick={() => setDraft({ ...draft, lines: [...draft.lines, emptyLine()] })}>Thêm thiết bị đề xuất</button>
@@ -180,7 +178,7 @@ function ApprovedRentalDetails({ proposal }) {
   return <>
     <dl className="consultation-visit__facts consultation-proposal__totals">
       <div><dt>Tổng tiền thuê</dt><dd>{formatVnd(proposal.rentalTotalVnd)}</dd></div>
-      <div><dt>Tổng phí CropFlex</dt><dd>{formatVnd(proposal.cropFlexFeeVnd)}</dd></div>
+      {proposal.cropFlexFeeVnd > 0 && <div><dt>Tổng phí CropFlex</dt><dd>{formatVnd(proposal.cropFlexFeeVnd)}</dd></div>}
       <div><dt>Tổng chi phí thuê</dt><dd>{formatVnd(proposal.totalVnd)}</dd></div>
     </dl>
     {proposal.planConfirmedAt && <p>Quản trị viên #{proposal.planConfirmedByUserId} duyệt báo cáo lúc {displayTime(proposal.planConfirmedAt)}.</p>}
@@ -190,8 +188,10 @@ function ApprovedRentalDetails({ proposal }) {
         {zone.rentalMonths != null && <div><dt>Thời hạn thuê</dt><dd>{zone.rentalMonths} tháng</dd></div>}
         <div><dt>Tiền thuê mỗi tháng</dt><dd>{formatVnd(zone.monthlyRentalVnd)}</dd></div>
         <div><dt>Tiền thuê toàn kỳ</dt><dd>{formatVnd(zone.rentalTotalVnd)}</dd></div>
-        <div><dt>Gói CropFlex</dt><dd>{zone.cropFlex?.packageCode === 'NONE' || !zone.cropFlex ? 'Không mua' : zone.cropFlex.packageCode}</dd></div>
-        <div><dt>Phí CropFlex</dt><dd>{formatVnd(zone.cropFlexFeeVnd)}</dd></div>
+        {zone.cropFlexFeeVnd > 0 && <>
+          <div><dt>Gói CropFlex</dt><dd>{zone.cropFlex?.packageCode}</dd></div>
+          <div><dt>Phí CropFlex</dt><dd>{formatVnd(zone.cropFlexFeeVnd)}</dd></div>
+        </>}
         {zone.cropFlex?.policyVersionCode && <div><dt>Chính sách CropFlex</dt><dd>{zone.cropFlex.policyVersionCode}</dd></div>}
         {zone.cropFlex?.supportLimitVnd > 0 && <div><dt>Hạn mức hỗ trợ</dt><dd>{formatVnd(zone.cropFlex.supportLimitVnd)}</dd></div>}
       </dl>

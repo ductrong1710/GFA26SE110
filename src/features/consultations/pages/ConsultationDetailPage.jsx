@@ -200,7 +200,7 @@ function ConsultationDetail({ id }) {
   </>
   const hasDossier = row?.history.some(item => item.action === 'DEPOSIT_CONFIRMED') || Boolean(dossier)
   const assigning = ['NEW', 'PENDING_ACCEPTANCE', 'NEEDS_REASSIGNMENT'].includes(row?.status)
-  const rentalPaid = approvedRental?.status === 'DEPOSIT_CONFIRMED' ||
+  const rentalPaid = ['DEPOSIT_CONFIRMED', 'SUBMITTED'].includes(approvedRental?.status) ||
     approvedRental?.depositOverview?.paymentStatus === 'SUCCEEDED'
   const currentPhase = assigning ? 0 : admin
     ? hasDossier || rentalPaid ? 5 : depositStep ? 4 : hasSurvey ? 3 : canSurvey ? 2 : 1

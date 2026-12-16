@@ -125,7 +125,8 @@ async function setup(request, code, finishReturn = false, pending = false) {
 }
 
 async function expectReassignmentUnavailable(page) {
-  await page.getByRole('button', { name: 'Tổng quan hồ sơ', exact: true }).click()
+  await page.bringToFront()
+  await page.getByRole('button', { name: 'Tổng quan hồ sơ', exact: true }).click({ timeout: 45000 })
   await expect(page.getByRole('button', { name: /^Phân công(?: lại)?(?: AE)?$/ })).toHaveCount(0)
 }
 
@@ -176,8 +177,18 @@ test('BE03 · engineer proposes a new appointment after customer agreement', asy
   await adminPage.reload()
   await adminPage.getByRole('button', { name: 'Duyệt báo giá' }).click()
   await expect.poll(async () => (await f.current()).reviewStatus).toBe('APPROVED')
-  await adminPage.getByRole('button', { name: 'Chốt lịch và thông báo kỹ sư' }).click()
+  await expect(adminPage.getByRole('button', { name: 'Chốt lịch và thông báo kỹ sư' })).toHaveCount(0)
   await expect.poll(async () => Boolean((await f.current()).scheduledAt)).toBe(true)
+  await f.notified(f.original, 'Đã chốt lịch tư vấn tại vườn')
+  for (const width of [1440, 390]) {
+    await adminPage.setViewportSize({ width, height: 900 })
+    const notice = adminPage.getByText('Hệ thống đã chốt lịch khảo sát và thông báo cho kỹ sư.')
+    await expect(notice).toBeVisible()
+    await notice.scrollIntoViewIfNeeded()
+    await expect(notice).toBeInViewport()
+    await expect(adminPage.getByRole('button', { name: 'Chốt lịch và thông báo kỹ sư' })).toHaveCount(0)
+    await adminPage.screenshot({ path: '.local/b031-scheduled-' + width + '.png', animations: 'disabled' })
+  }
   expect(new Date((await f.current()).proposedAt).toISOString()).toBe(new Date(newTime + '+07:00').toISOString())
   expect((await f.current()).payment).toMatchObject({ reference: f.receipt.reference, paidAmountVnd: 100000 })
   expect(f.paymentRows()).toBe('1|0')
@@ -274,7 +285,7 @@ test('FIX01–03, FIX09 · blocks reassignment and preserves data without a curr
   await adminPage.getByRole('button', { name: 'Lịch khảo sát', exact: true }).click()
   await approve.click()
   await expect.poll(async () => (await f.current()).reviewStatus).toBe('APPROVED')
-  expect((await f.current()).scheduledAt).toBeNull()
+  expect((await f.current()).scheduledAt).toBeTruthy()
   await assertBlocked()
   await expectReassignmentUnavailable(adminPage)
 })

@@ -32,7 +32,7 @@ export function containsDraftSnapshot(expected, actual) {
 }
 
 export const serializeZone = ({ expansionTerm: _preview, ...zone }) => ({ ...zone, declaredAreaHa: number(zone.declaredAreaHa), rentalMonths: number(zone.rentalMonths),
-  cropFlexSnapshot: null,
+  cropFlex: null, cropFlexSnapshot: null,
   deviceRecommendations: (zone.deviceRecommendations ?? []).map(item => ({
     ...item, publicContentId: number(item.publicContentId), quantity: number(item.quantity) ?? 0,
   })) })

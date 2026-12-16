@@ -13,10 +13,21 @@ const noAction = () => {}
 
 const emptyShape = { boundary: null, method: '', confirmedOnSite: false, points: [] }
 
+function boundaryInput(shape) {
+  if (!shape) return null
+  const { boundary, method, confirmedOnSite, points } = shape
+  return { boundary, method, confirmedOnSite, points }
+}
+
 const emptySlots = []
+const toleranceLabels = {
+  WITHIN: 'Trong giới hạn',
+  REVIEW: 'Cần kiểm tra và giải trình',
+  LARGE: 'Sai lệch lớn · Đo lại hoặc giải trình',
+}
 
 export default function InstallationBoundaryEditor({ view, onSave, pending, error, workspace: suppliedWorkspace,
-  scope, onScopeChange, workspaceLayout = false, draftKey }) {
+  scope, onScopeChange, scopeControl, workspaceLayout = false, draftKey }) {
   const localWorkspace = useRef({})
   const workspace = suppliedWorkspace ?? localWorkspace
   const survey = view.surveyGeometry
@@ -101,8 +112,15 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
       pair.reduce((sum, point) => sum + point.longitude, 0) / pair.length,
     ] })
   }, [comparisonRows, selected])
-  const aeArea = reference ? calculatePolygonArea(reference) : selectedZone ? selectedZone.surveyAreaM2 : survey.areaM2
-  const actualArea = shape.confirmedOnSite ? shape.areaM2 : null
+  const saved = selectedZone ? view.actualGeometry?.zones?.find(zone => zone.zoneId === zoneId)?.shape : view.actualGeometry?.farm
+  const result = shape.confirmedOnSite && shape.boundary && saved?.confirmedOnSite &&
+    JSON.stringify(saved.boundary?.coordinates) === JSON.stringify(shape.boundary?.coordinates)
+    ? saved.comparison : null
+  const metrics = result?.metrics
+  const tolerance = result?.tolerance
+  const needsNote = tolerance === 'REVIEW' || tolerance === 'LARGE'
+  const aeArea = metrics?.surveyAreaM2 ?? (reference ? calculatePolygonArea(reference) : selectedZone ? selectedZone.surveyAreaM2 : survey.areaM2)
+  const actualArea = metrics?.actualAreaM2 ?? (shape.confirmedOnSite ? shape.areaM2 : null)
   const deltaArea = aeArea != null && actualArea != null ? actualArea - aeArea : null
   function updateGeometry(updated) {
     workspace.current = { ...workspace.current, geometry: updated, modes: modes.current }
@@ -256,7 +274,18 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
   const coords = point => point ? <>{point.latitude.toFixed(6)}<br />{point.longitude.toFixed(6)}</> : '—'
   const comparison = <>
     <h3>Đối chiếu tọa độ ranh giới</h3>
-    <p>Đối chiếu tự động theo vị trí địa lý · {shape.confirmedOnSite ? 'Kết quả cuối cùng' : 'Kết quả tạm tính'}</p>
+    <p>Trong giới hạn khi lệch ranh giới tối đa 3 m và chênh diện tích tối đa 5%. Trên 5 m là sai lệch lớn.</p>
+    {shape.confirmedOnSite && <div className="installation-tolerance" data-level={tolerance} role="status">
+      {metrics && tolerance ? <>
+        <strong>{toleranceLabels[tolerance]}</strong>
+        <span>Ranh giới · {formatDistance(metrics.hausdorffDistanceMeters)} / 3 m{metrics.hausdorffDistanceMeters > 3 ? ' (vượt)' : ' (đạt)'}</span>
+        {Number.isFinite(metrics.areaDifferencePercent) && <span>Chênh diện tích · {metrics.areaDifferencePercent.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}% / 5%{metrics.areaDifferencePercent > 5 ? ' (vượt)' : ' (đạt)'}</span>}
+        {currentDiscrepancy.changesAgreedScope ? <span>Thay đổi phạm vi thuê cần giải trình riêng.</span>
+          : needsNote && <span>Hãy lưu giải trình cho phạm vi này trước khi gửi báo cáo nếu vẫn vượt ngưỡng.</span>}
+      </> : result?.status === 'INSUFFICIENT_DATA' ? 'Chưa đủ dữ liệu để đánh giá sai lệch.'
+        : 'Bấm Lưu ranh giới để nhận kết quả xác minh.'}
+    </div>}
+    <p>Đối chiếu từng cặp điểm · Tham khảo</p>
     {visibleRows.length ? <div className="boundary-point-list" style={{ overflowX: 'auto' }}>
       <table aria-label="Đối chiếu tọa độ ranh giới"><thead><tr>
         <th scope="col">Điểm KTV</th><th scope="col">Tọa độ KTV</th><th scope="col">Điểm AE tương ứng</th>
@@ -275,7 +304,7 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
     <dl className="site-work-progress__facts">
       <div><dt>Số cặp điểm</dt><dd>{pairCount}</dd></div>
       <div><dt>Sai lệch trung bình</dt><dd>{distances.length ? formatDistance(distances.reduce((sum, value) => sum + value, 0) / distances.length) : '—'}</dd></div>
-      <div><dt>Sai lệch lớn nhất</dt><dd>{distances.length ? formatDistance(Math.max(...distances)) : '—'}</dd></div>
+      <div><dt>Sai lệch cặp điểm lớn nhất</dt><dd>{distances.length ? formatDistance(Math.max(...distances)) : '—'}</dd></div>
     </dl>
   </>
   function updateDiscrepancy(change) {
@@ -288,13 +317,13 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
       { ...currentDiscrepancy, ...change, zoneId },
     ] })
   }
-  const notes = <><label>Sai lệch so với khảo sát<textarea maxLength={4000} value={currentDiscrepancy.discrepancy ?? ''}
+  const notes = <><label>Sai lệch so với khảo sát{needsNote && ' (cần giải trình trước khi gửi báo cáo)'}<textarea maxLength={4000} value={currentDiscrepancy.discrepancy ?? ''}
       onChange={event => updateDiscrepancy({ discrepancy: event.target.value })} /></label>
     <label className="management-check"><input type="checkbox" checked={Boolean(currentDiscrepancy.changesAgreedScope)}
       onChange={event => updateDiscrepancy({ changesAgreedScope: event.target.checked })} /> Sai lệch ảnh hưởng phạm vi thuê đã thỏa thuận</label>
     {currentDiscrepancy.changesAgreedScope && !currentDiscrepancy.discrepancy?.trim() &&
       <p role="status">Nhập mô tả sai lệch trước khi lưu lên hệ thống.</p>}</>
-  const areaComparison = <section className="installation-workspace-panel"><h3>Đối chiếu diện tích</h3>
+  const areaComparison = <section className="installation-workspace-panel installation-comparison"><h3>Đối chiếu diện tích</h3>
       <dl className="site-work-progress__facts">
         <div><dt>Diện tích khảo sát AE</dt><dd>{area(aeArea)}</dd></div>
         <div><dt>Diện tích thực đo KTV</dt><dd>{actualArea == null ? 'Chưa hoàn tất' : area(actualArea)}</dd></div>
@@ -306,17 +335,13 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
     </section>
   const editor = <form id={workspaceLayout ? validationId + '-form' : undefined} className="management-form" onSubmit={event => {
     event.preventDefault()
-    if (canSave) onSave(survey.farmReadOnly ? { ...saveGeometry, farm: null } : saveGeometry)
+    if (canSave) onSave({
+      ...saveGeometry,
+      farm: survey.farmReadOnly ? null : boundaryInput(saveGeometry.farm),
+      zones: saveGeometry.zones.map(zone => ({ ...zone, shape: boundaryInput(zone.shape) })),
+    })
   }}>
-    {workspaceLayout && <>
-      <div><strong>Tiến độ thu thập tọa độ</strong><p>{points.length}/{aePoints.length || '—'} điểm</p></div>
-      <div><strong>Vị trí GPS hiện tại</strong>
-        <p>{gps ? gps.latitude.toFixed(6) + ', ' + gps.longitude.toFixed(6) : 'Chưa lấy vị trí'}</p>
-        {gps && <p>Độ chính xác GPS: ±{gps.accuracy?.toLocaleString('vi-VN', { maximumFractionDigits: 1 }) ?? '—'} m</p>}
-        {gps?.accuracy >= 100 && <p role="alert">Độ chính xác GPS thấp. Hãy thử đo lại hoặc nhập tọa độ thủ công.</p>}
-      </div>
-
-    </>}
+    {workspaceLayout && <span>Đã xác nhận <strong>{points.length} điểm</strong> · AE có {aePoints.length} điểm</span>}
     {workspaceLayout && <div className="app-ui-actions">
       <button type="button" className="app-ui-button" disabled={pending || gpsBusy}
         onClick={() => shape.method ? setRestart(true) : restartMeasurement()}>Đo lại từ đầu</button>
@@ -354,7 +379,12 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
       showSourceNote={!workspaceLayout}
       activePointId={workspaceLayout && activeFocus?.side === 'measured' ? points.find((_, index) => slotForIndex(index) === activeFocus.index)?.id : undefined}
       onActivePointChange={workspaceLayout ? id => focusPoint(slotForIndex(points.findIndex(point => point.id === id))) : undefined}
-      {...(workspaceLayout ? { slotForIndex, nextSlot, onDeletePoint: deletePoint, locked: shape.confirmedOnSite,
+      gpsInfo={workspaceLayout ? <div><strong>Vị trí GPS hiện tại</strong>
+        <p>{gps ? gps.latitude.toFixed(6) + ', ' + gps.longitude.toFixed(6) : 'Chưa lấy vị trí'}</p>
+        {gps && <p>Độ chính xác GPS: ±{gps.accuracy?.toLocaleString('vi-VN', { maximumFractionDigits: 1 }) ?? '—'} m</p>}
+        {gps?.accuracy >= 100 && <p role="alert">Độ chính xác GPS thấp. Hãy thử đo lại hoặc nhập tọa độ thủ công.</p>}
+      </div> : undefined}
+      {...(workspaceLayout ? { separateMethods: true, slotForIndex, nextSlot, onDeletePoint: deletePoint, locked: shape.confirmedOnSite,
         hasVacancies: vacantSlots.length > 0 } : {})}
       pendingPoint={pendingPoint?.point} replacementPointId={pendingPoint?.replacementPointId} onPendingChange={setPendingPoint}
       finishDisabled={workspaceLayout && !canFinish}
@@ -372,7 +402,7 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
         setFocus(null)
         updatePoints(reorderedPoints)
       }}>Sắp lại 4 điểm quanh ranh giới</button>}
-    {!workspaceLayout && ['MANUAL', 'SURVEY_EDITED'].includes(shape.method) && <BoundaryEditorMap key={selected + ':' + editorVersion} vietnamese
+    {!workspaceLayout && ['MANUAL', 'SURVEY_EDITED'].includes(shape.method) && <BoundaryEditorMap key={selected + ':' + editorVersion} zoneName={selectedZone?.name} vietnamese
       boundary={shape.boundary} parentBoundary={selectedZone ? parent : null} center={survey}
       isZone={Boolean(selectedZone)} onChange={updateBoundary} onValidityChange={setEditorValid} />}
     {!workspaceLayout && shape.method === 'GPS' && !hasGps(shape) && <p>Đo GPS ít nhất một điểm để xác nhận theo phương thức này.</p>}
@@ -391,22 +421,30 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
     {!workspaceLayout && <button className="app-ui-button app-ui-button--primary" disabled={!canSave}>Lưu nháp ranh giới</button>}
   </form>
   if (!workspaceLayout) return editor
-  return <div className="installation-workspace-columns">
-    <div className="installation-boundary-review">
-    <section className="installation-workspace-map">
-      <h2>Bản đồ thực địa</h2>
-      <label>Lớp ranh giới <select value={layers} onChange={event => setLayers(event.target.value)}>
-        <option value="both">Đối chiếu AE và KTV</option><option value="reference">Ranh giới AE · nét đứt</option>
-        <option value="actual">Ranh giới KTV · nét liền</option>
-      </select></label>
-      <p>GPS hiện tại · Xanh dương | Điểm AE · Xám | Điểm KTV · Xanh lá</p>
-      <button type="button" className="app-ui-button" disabled={!gps}
-        onClick={() => setFocus({ scope: selected, center: [gps.latitude, gps.longitude] })}>Định vị GPS đã lấy</button>
-      <InstallationBoundaryMap reference={reference} actual={shape.boundary} completed={shape.confirmedOnSite} aePoints={aePoints}
-        points={points} focus={activeFocus} activePair={activePair} {...{ pendingPoint, gps, layers, markerRevision, slotForIndex, nextSlot }}
-        editable={!pending && !gpsBusy && !shape.confirmedOnSite} onFocus={focusPoint} onAdjust={setAdjustment} />
-    </section>
-    <section className="installation-workspace-panel">{comparison}</section>
+  return <div className="installation-boundary-review">
+    <div className="installation-workspace-columns">
+      <section className="installation-workspace-map">
+        <h2>Bản đồ thực địa</h2>
+        <div className="installation-map-controls">
+          {scopeControl}
+          <label>Lớp ranh giới <select value={layers} onChange={event => setLayers(event.target.value)}>
+            <option value="both">Đối chiếu AE và KTV</option><option value="reference">Ranh giới AE · nét đứt</option>
+            <option value="actual">Ranh giới KTV · nét liền</option>
+          </select></label>
+        </div>
+        <p>GPS · Xanh dương | Ranh giới AE · Nét đứt trắng | Ranh giới KTV · Nét liền</p>
+        <button type="button" className="app-ui-button" disabled={!gps}
+          onClick={() => setFocus({ scope: selected, center: [gps.latitude, gps.longitude] })}>Định vị GPS đã lấy</button>
+        <InstallationBoundaryMap zone={selectedZone}
+          farmReference={selectedZone ? survey.boundary : null}
+          farmActual={selectedZone ? geometry.farm?.boundary ?? view.farmBoundary : null}
+          reference={reference} actual={shape.boundary} completed={shape.confirmedOnSite} aePoints={aePoints}
+          points={points} focus={activeFocus} activePair={activePair} {...{ pendingPoint, gps, layers, markerRevision, slotForIndex, nextSlot }}
+          editable={!pending && !gpsBusy && !shape.confirmedOnSite} onFocus={focusPoint} onAdjust={setAdjustment} />
+      </section>
+      <section className="installation-workspace-panel"><h2>Điểm đo thực tế</h2>{editor}</section>
+    </div>
+    <section className="installation-workspace-panel installation-comparison">{comparison}</section>
     {areaComparison}
     <section className="installation-workspace-panel management-form installation-boundary-notes">
       {notes}
@@ -416,7 +454,5 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
           disabled={!canSave || !shape.confirmedOnSite}>Lưu ranh giới</button>
       </div>
     </section>
-    </div>
-    <section className="installation-workspace-panel"><h2>Điểm đo thực tế</h2>{editor}</section>
   </div>
 }

@@ -1,3 +1,4 @@
+import PaymentStatus from '../../payments/components/PaymentStatus'
 import { Link } from 'react-router-dom'
 import { SectionCard } from '../../../shared/ui'
 import { formatVnd } from '../../../shared/utils/display'
@@ -26,12 +27,13 @@ export function RentalDepositSummary({ proposal }) {
         : rentalPaymentLabels[deposit?.paymentStatus ?? 'NOT_CREATED']
   const fields = [
     ['Tổng tiền thuê thiết bị', formatVnd(deposit?.rentalVnd ?? proposal.rentalTotalVnd)],
-    ['Tổng phí CropFlex', formatVnd(deposit?.cropFlexFeeVnd ?? proposal.cropFlexFeeVnd)],
+    ...((deposit?.cropFlexFeeVnd ?? proposal.cropFlexFeeVnd) > 0 ? [['Tổng phí CropFlex', formatVnd(deposit?.cropFlexFeeVnd ?? proposal.cropFlexFeeVnd)]] : []),
     ['Tỷ lệ đặt cọc đã chốt', deposit?.rateBps == null ? 'Chưa xác lập' : (deposit.rateBps / 100).toLocaleString('vi-VN') + '%'],
     ['Tiền đặt cọc thuê thiết bị', formatVnd(deposit?.depositVnd)],
     ['Thanh toán lần đầu', formatVnd(deposit?.initialPaymentVnd)],
     ['Tiền thuê còn lại', formatVnd(deposit?.remainingVnd)],
-    ['Trạng thái thanh toán', status],
+    ['Trạng thái thanh toán', ['SUPERSEDED', 'CANCELLED', 'WAITING_CUSTOMER_RESPONSE'].includes(proposal.status)
+      ? status : <PaymentStatus status={proposal.status === 'DEPOSIT_CONFIRMED' ? 'SUCCEEDED' : deposit?.paymentStatus} label={status} />],
     ['Trạng thái giữ kho', rentalHoldLabels[deposit?.holdStatus] ?? 'Chưa có lượt giữ kho'],
   ]
   return <SectionCard title="Tóm tắt đặt cọc thuê thiết bị" className="consultation-deposit-summary"

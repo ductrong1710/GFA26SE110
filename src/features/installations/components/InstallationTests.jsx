@@ -38,7 +38,7 @@ const stateLabel = attempt => attempt.state === 'Synchronized'
   ? passedCount(attempt) === sensorCount(attempt) && sensorCount(attempt) > 0 ? 'Kiểm thử đạt' : 'Kiểm thử chưa đạt'
   : attempt.state === 'Syncing' ? attempt.deadlineAt ? 'Đang đồng bộ' : 'Đang chờ kết nối' : states[attempt.state]
 
-export default function InstallationTests({ jobId, revision, canWork, farmName, farmBoundary, activeSensors, onRemediate, onReport }) {
+export default function InstallationTests({ jobId, revision, canWork, requiresMount, farmName, farmBoundary, activeSensors, onRemediate, onReport }) {
   const path = '/api/installation-jobs/' + jobId + '/field-work/tests'
   const query = useApiQuery(path, signal => api.request(path, { signal, toast: false }), true, 3000)
   const [selected, setSelected] = useState('')
@@ -56,7 +56,7 @@ export default function InstallationTests({ jobId, revision, canWork, farmName, 
   const passed = result?.filter(item => item.status === 'Passed').length ?? 0
   const total = attempt ? sensorCount(attempt) : 0
   const deadline = attempt?.deadlineAt
-  const canPrepare = canWork && latest && (!attempt || !active.includes(attempt.state) ||
+  const canPrepare = canWork && !requiresMount && latest && (!attempt || !active.includes(attempt.state) ||
     (attempt.state === 'RetryAvailable' && attempt.fromCurrentTrip === false))
   const canRetry = canWork && latest && attempt?.state === 'RetryAvailable' && attempt.fromCurrentTrip !== false && attempt.retriesUsed < 3
 
@@ -163,7 +163,8 @@ export default function InstallationTests({ jobId, revision, canWork, farmName, 
       })}</ul>}
     </li>
   }
-  return <SectionCard title="Kiểm thử lắp đặt" className="installation-test-panel" actions={attempt && <>
+  return <SectionCard title="Kiểm thử lắp đặt" description={requiresMount
+    ? 'Cần ghép Raspberry Pi với UAV trước khi chuẩn bị kiểm thử bay.' : undefined} className="installation-test-panel" actions={attempt && <>
     <button type="button" className="app-ui-button" onClick={() => setHistory(true)}>Xem lịch sử kiểm thử</button>
     {!latest && <button type="button" className="app-ui-button" onClick={() => setSelected('')}>Về lần mới nhất</button>}
   </>}>

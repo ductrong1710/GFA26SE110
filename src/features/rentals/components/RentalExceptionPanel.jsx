@@ -1,3 +1,4 @@
+import PaymentStatus from '../../payments/components/PaymentStatus'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../../../shared/api'
@@ -53,7 +54,7 @@ export default function RentalExceptionPanel({ path, status, revision, busy, onA
         </li>)}</ul> : <p>Chưa có lượt giữ kho.</p>}
         <h3>Giao dịch PayOS</h3>
         {data.payments.length ? <ul>{data.payments.map(payment => <li key={payment.orderCode}>
-          <strong>Giao dịch #{payment.orderCode}</strong> · {paymentStates[payment.status] ?? 'Không xác định'} · Báo giá v{payment.quoteVersion}
+          <strong>Giao dịch #{payment.orderCode}</strong> · <PaymentStatus status={payment.status} label={paymentStates[payment.status] ?? 'Không xác định'} /> · Báo giá v{payment.quoteVersion}
           <dl>
             <dt>Giá trị yêu cầu</dt><dd>{amount(payment.amountVnd)}</dd>
             <dt>Số tiền đã xác minh</dt><dd>{amount(payment.verifiedAmountVnd)}</dd>

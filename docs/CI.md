@@ -102,7 +102,7 @@ review.
 ### Local follow-up: static review only (UNVERIFIED)
 
 The follow-up starts from Frontend `c8a8118174933b992f387f7b03d7a318f8744f6b`
-and Backend `831d329d7ac726767e1d0cb661560a9a0121819c`. The earlier results above
+and Backend `9927e7384c11381a915aadc7ce0ea0801ae5b476`. The earlier results above
 predate these edits. No tests, build, lint, browser, API, database or workflow were
 run for this follow-up, and no changes were pushed.
 
@@ -127,14 +127,13 @@ run for this follow-up, and no changes were pushed.
 `publishFarmKitFixture` imports one UAV and one UAV Gateway, assigns each role via
 `PUT /api/admin/inventory/products/{id}`, publishes rentable products, and checks
 role, quantity and rent in the engineer rental catalog. `inventory-catalog` seeds
-these only after its initial catalog/pagination assertions. The online, onsite
-and PostgreSQL CropFlex fixtures also prepare this kit before opening the report.
+these only after its initial catalog/pagination assertions. The online and onsite fixtures also prepare this kit before opening the report.
 
 `farmKitProposal` supplies the two public product IDs with quantity one, independently
 of optional Zone Sensor Gateways. Farm landing/mount arrays remain empty: actual
 Farm placement belongs to the technician workflow. Zone device point, gateway,
 serial and GPS checks remain intact. Farm rent uses the longest Zone term; the
-original Zone CropFlex fees, stock-conflict checks and immutable price snapshots
+stock-conflict checks and immutable rental price snapshots
 remain asserted. Report total assertions include the added Farm rent.
 
 The ON_SITE helper fills the actual form, selects onsite source information,
@@ -149,7 +148,7 @@ return, approval and return-trip steps still require execution evidence.
 `mf01-browser.yml` applies to same-repository pull requests targeting `FrontEnd`,
 including `fix/frontend-ci-ui-suite`; there is no literal feature-branch gate.
 It pairs the exact PR head SHA with Backend
-`831d329d7ac726767e1d0cb661560a9a0121819c` (PR #43 repair baseline). Advance that pin
+`8ad12832aa222dcc39116c1452a0df40a52ecbaf` (variable rental terms and PDF article counts). Advance that pin
 explicitly when the paired Backend contract changes. Each job records both SHAs.
 
 - **Mock UI:** Windows native disposable harness, API 5189 / frontend 5179,
@@ -164,13 +163,18 @@ explicitly when the paired Backend contract changes. Each job records both SHAs.
   Each entry sets only its corresponding fixture flag; the runner sets
   `E2E_PAID_FIXTURE=1`. SQL-assisted fixtures receive the native `psql` path.
 
-`report-crop-flex.spec.js` contains one mock and one PostgreSQL case. The
-`E2E_SUITE` filters in `playwright.config.js` assign each to its corresponding job;
-no assertion or case is removed. Without `E2E_SUITE`, local selection is unchanged.
 Paid deposit/notices share a spec with existing fixture guards: skipped cases are
 not coverage and must be reported separately from executed cases.
 
-The workflow changes have not been uploaded or executed. Runner prerequisites,
-complete case counts, downstream paid actions, layout and runtime behavior remain
-UNVERIFIED. `git diff --check` is only a whitespace/conflict-diff check, not test,
-syntax, build or CI evidence.
+The hosted matrix is UNVERIFIED for the CropFlex retirement. Local Edge runs
+covered the paired PostgreSQL online rental report, desktop and mobile survey
+validation, multi-Zone review, and the remaining pricing tabs at 1440, 768 and
+390 px. The pricing and responsive validation cases use API fixtures.
+
+### Rental-only contracts after CropFlex retirement
+
+The regression exercises Admin staging, explicit terms approval, owner confirmation and rental-only deposit calculations. It also verifies the historic fee blocks a new checkout while the existing recorded transaction remains available. Use the disposable PostgreSQL harness with PayOS mock and the test mailbox.
+
+### SmartFarm V3.0 contracts
+
+The isolated contract fixtures load the official 19-article template through the terms API. The contract suite verifies 30% and 40% deposit snapshots, the edition and demonstration label, signature hashes and preserved history. Set SMARTFARM_V3_PDF_OUTPUT for sample exports from the PostgreSQL integration test. The browser exercises Admin review and approval plus FarmOwner signing and the paid installation workflow.

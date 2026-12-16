@@ -3,9 +3,36 @@ import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { restrictBrowserApi } from './test-isolation.js'
 
+export async function approveAllocation({ read, write, technician, adminAccount, stockPath, quantities }) {
+  expect(quantities.report.status).toBe('AllocationPending')
+  await write(adminAccount, '/admin/inventory/stock-requests/' + quantities.report.id + '/review',
+    { expectedVersion: quantities.report.version, expectedJobRevision: quantities.jobRevision, approve: true })
+  const allocated = await read(technician, stockPath)
+  expect(allocated.report.status).toBe('Allocated')
+  const entries = allocated.report.entries
+  for (const line of allocated.requirements) {
+    const entry = entries.find(row => row.proposalLineId === line.lineId && row.typeId === line.typeId)
+    expect(entry.serials).toHaveLength(line.quantity)
+  }
+  const serials = entries.flatMap(row => row.serials)
+  expect(new Set(serials).size).toBe(serials.length)
+  const spare = entries.filter(row => row.proposalLineId == null)
+  expect(spare).toHaveLength(1)
+  expect(spare[0].serials).toHaveLength(1)
+  return allocated
+}
+
+export async function confirmPickup(write, technician, stockPath, allocated) {
+  const received = await write(technician, stockPath + '/receive', {
+    expectedRevision: allocated.jobRevision, reportId: allocated.report.id, receivedInFull: true,
+  })
+  expect(received.jobStatus).toBe('READY_TO_TRAVEL')
+  expect(received.receivedAt).toBeTruthy()
+}
+
 export async function verifyInstallationReturnVisit({ api, request, data, read, write, auth, adminAccount, technician, field,
   image, placed, mobileGateway, stationaryGateways, gatewayCredentials, configurations, syncFieldSensors,
-  stockPath, officeCode, appointmentAt, firstSpare, returnMain, returnSpare, admin, browser, baseURL, testInfo }) {
+  stockPath, officeCode, appointmentAt, firstSpare, visitStock, admin, browser, baseURL, testInfo }) {
   const gatewayHeaders = gatewayCredentials.get(mobileGateway.serialId)
   const progress = () => read(technician, field)
   const revision = async () => (await progress()).revision
@@ -62,7 +89,7 @@ export async function verifyInstallationReturnVisit({ api, request, data, read, 
   const stationary = stationaryGateways.find(device => device.zoneId === cluster.configuration.zoneId)
   const place = async (serialId, template) => change('/devices/' + serialId, {
     kind: 'sensor', latitude: template.latitude, longitude: template.longitude, functionalCheck: false,
-    proposedPointKey: template.proposedPointKey,
+    rawGpsLatitude: template.latitude, rawGpsLongitude: template.longitude,
   }, 'PUT')
   async function configure(items) {
     const config = await change('/connections/sensor-gateways/' + stationary.serialId,
@@ -103,25 +130,25 @@ export async function verifyInstallationReturnVisit({ api, request, data, read, 
   const requested = await read(technician, stockPath)
   expect(requested.requiresQuantityApproval).toBe(true)
   expect(requested.requirements).toEqual([expect.objectContaining({ lineId: line.lineId, quantity: 1 })])
-  const entries = [{ proposalLineId: line.lineId, typeId: line.typeId, serials: [returnMain] },
-    { typeId: line.typeId, serials: [returnSpare], reason: 'Dự phòng khi lắp lại' }]
+  const entries = [{ proposalLineId: line.lineId, typeId: line.typeId, serials: [visitStock[1]] },
+    { typeId: line.typeId, serials: [visitStock[2]], reason: 'Dự phòng khi lắp lại' }]
   const submitStock = async planned => request.post(api + '/api' + stockPath + '/submit',
     { headers: auth(technician), data: { expectedRevision: await revision(), entries: planned } })
   expect((await submitStock(entries)).status()).toBe(409)
   const quantities = await write(technician, stockPath + '/quantities', { expectedRevision: await revision(),
     spares: [{ typeId: line.typeId, quantity: 1, reason: 'Dự phòng khi lắp lại' }] })
-  await write(adminAccount, '/admin/inventory/stock-requests/' + quantities.report.id + '/review',
-    { expectedVersion: quantities.report.version, approve: true })
+  const allocated = await approveAllocation({ read, write, technician, adminAccount, stockPath, quantities })
+  const returnMain = allocated.report.entries.find(entry => entry.proposalLineId === line.lineId).serials[0]
+  const returnSpare = allocated.report.entries.find(entry => entry.proposalLineId == null).serials[0]
+  expect([returnMain, returnSpare]).not.toContain(failed.serial)
   expect((await submitStock(entries)).status()).toBe(409)
   const plan = (await progress()).trips.at(-1).plan
   await writeFile(process.env.E2E_PAID_CLOCK_FILE, String(Date.parse(plan.earliestDepartureAt) + 1000))
   expect((await submitStock([{ ...entries[0], serials: [failed.serial] }, entries[1]])).status()).toBe(409)
-  const stocked = await data(await submitStock(entries))
   const beforeDeparture = await request.post(api + '/api' + field + '/trip/depart',
     { headers: auth(technician), data: { expectedRevision: await revision() } })
   expect(beforeDeparture.status()).toBe(409)
-  await write(adminAccount, '/admin/inventory/stock-requests/' + stocked.report.id + '/review',
-    { expectedVersion: stocked.report.version, approve: true })
+  await confirmPickup(write, technician, stockPath, allocated)
   await change('/trip/depart')
   await writeFile(process.env.E2E_PAID_CLOCK_FILE, String(Date.parse(returnAt) + 1000))
   await change('/trip/arrive', { images: [image] })
@@ -132,7 +159,7 @@ export async function verifyInstallationReturnVisit({ api, request, data, read, 
   const final = await sync([completedConfiguration, companion])
   expect(final.snapshot.isPartial).toBe(false)
   expect((await progress()).trips.map(trip => trip.number)).toEqual([1, 2])
-  return final
+  return { attempt: final, returnSpare }
 }
 
 export async function verifyReturnVisitSchedule({ api, request, admin, adminAccount, technician, field, testInfo }) {

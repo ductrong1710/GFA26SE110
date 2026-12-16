@@ -8,7 +8,7 @@ export function StockReturnDialog({ rows, retained, job, pending, error, save, c
   const [reasons, setReasons] = useState({})
   const checkedGood = rows.filter(row => (row.canReturnGood ?? row.condition === 'good') &&
     row.condition !== 'damaged' && !conditions[row.serialId])
-  const needsReason = row => row.condition !== 'damaged' && conditions[row.serialId] === 'damaged'
+  const needsReason = row => row.requiresMissingReason && conditions[row.serialId] === 'missing' || row.condition !== 'damaged' && conditions[row.serialId] === 'damaged'
   return <ManagementDialog title="Xác nhận đã về trụ sở" closeLabel="Đóng" onClose={close} closeDisabled={pending}>
     <form className="management-form" onSubmit={event => {
       event.preventDefault()
@@ -29,7 +29,7 @@ export function StockReturnDialog({ rows, retained, job, pending, error, save, c
       {Object.keys(stockReturnLabels).map(key => {
         const candidates = rows.filter(row => row.condition === key)
         return candidates.length > 0 && <fieldset key={key}>
-          <legend>{key === 'good' ? 'Spare chưa sử dụng' : key === 'damaged' ? 'Thiết bị đã báo lỗi' : 'Thiết bị chính chưa lắp'}</legend>
+          <legend>{key === 'good' ? 'Dự phòng chưa sử dụng' : key === 'damaged' ? 'Thiết bị đã báo lỗi' : 'Thiết bị chính chưa lắp'}</legend>
           {candidates.map(row => <div key={row.serialId}><DeviceIdentifier label="Số sê-ri" value={row.serial} /><label>{row.name}
             <select disabled={pending} required value={conditions[row.serialId] ?? ''} onChange={event => setConditions(previous => ({
               ...previous, [row.serialId]: event.target.value,
@@ -40,7 +40,7 @@ export function StockReturnDialog({ rows, retained, job, pending, error, save, c
               <option value="missing">{stockReturnLabels.missing}</option>
             </select>
           </label>
-          {needsReason(row) && <label>Nguyên nhân hỏng<textarea disabled={pending} required maxLength={900} value={reasons[row.serialId] ?? ''}
+          {needsReason(row) && <label>{conditions[row.serialId] === 'missing' ? 'Lý do chưa thu hồi hoặc thất lạc' : 'Nguyên nhân hỏng'}<textarea disabled={pending} required maxLength={900} value={reasons[row.serialId] ?? ''}
             onChange={event => setReasons(previous => ({ ...previous, [row.serialId]: event.target.value }))} /></label>}
           </div>)}
         </fieldset>
@@ -52,4 +52,36 @@ export function StockReturnDialog({ rows, retained, job, pending, error, save, c
       </div>
     </form>
   </ManagementDialog>
+}
+
+export function WarehouseReturns({ view, pending, change, error }) {
+  const [selected, setSelected] = useState([])
+  const rows = view.warehousePending ?? []
+  const totals = view.stockSummary
+  if (!totals) return null
+  const items = rows.filter(row => selected.includes(row.serialId))
+  const good = rows.filter(row => row.condition === 'good')
+  return <section>
+    <h3>Đối soát thiết bị</h3>
+    <p>Đã nhận {totals.received} · Đã lắp {totals.installed} · Dự phòng đã dùng {totals.spareUsed} · Dự phòng chưa dùng {totals.spareUnused}</p>
+    <p>Hỏng {totals.damaged} · Chưa thu hồi hoặc thất lạc {totals.missing} · Cần hoàn trả {totals.pending}</p>
+    {rows.length > 0 && <fieldset disabled={pending}>
+      <legend>Chờ kho xác nhận ({rows.length})</legend>
+      {view.canReview && good.length > 0 && <button type="button" className={button}
+        onClick={() => setSelected(good.map(row => row.serialId))}>Chọn tất cả thiết bị tốt ({good.length})</button>}
+      {rows.map(row => <p key={row.serialId}><label>
+        {view.canReview && <input type="checkbox" checked={selected.includes(row.serialId)}
+          onChange={e => setSelected(e.target.checked ? [...selected, row.serialId] : selected.filter(id => id !== row.serialId))} />}
+        {' '}{row.name} · {row.sku} · {row.serial} · {stockReturnLabels[row.condition]} {row.reason}
+      </label></p>)}
+      {view.canReview && <>
+        <p>Chỉ xác nhận sau khi kiểm tra thực tế. Thiết bị hỏng hoặc chưa thu hồi sẽ không trở lại tồn khả dụng.</p>
+        <button type="button" className={primary} disabled={!items.length || pending}
+          onClick={() => change('/devices/receive-batch', { stockReturns: items.map(({ serialId, condition }) => ({ serialId, condition })) })}>
+          Xác nhận đối soát ({items.length})
+        </button>
+        {error && <p role="alert">{error}</p>}
+      </>}
+    </fieldset>}
+  </section>
 }

@@ -117,6 +117,13 @@ finally {
     foreach ($process in @($webProcess, $apiProcess, $mailProcess)) {
         if ($process -and !$process.HasExited) { Stop-Process -Id $process.Id; $process.WaitForExit() }
     }
-    foreach ($key in $settings.Keys) { [Environment]::SetEnvironmentVariable($key, $previous[$key]) }
+    # PowerShell can coerce $null to an empty string, which overrides Boolean appsettings in later specs.
+    foreach ($key in $settings.Keys) {
+        if ($null -eq $previous[$key]) {
+            [Environment]::SetEnvironmentVariable($key, [NullString]::Value)
+        } else {
+            [Environment]::SetEnvironmentVariable($key, $previous[$key])
+        }
+    }
     Pop-Location
 }

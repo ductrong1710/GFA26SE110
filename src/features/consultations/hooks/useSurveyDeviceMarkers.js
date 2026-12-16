@@ -1,3 +1,4 @@
+import { sensorColor } from '../../../shared/utils/mapColors.js'
 import { useEffect } from 'react'
 import L from 'leaflet'
 
@@ -21,7 +22,7 @@ export function useSurveyDeviceMarkers(mapRef, devicePoints, onPlaceDevice) {
         { color: '#2563eb', weight: 2, interactive: false }).addTo(group)
       const label = document.createElement('span')
       label.textContent = point.label
-      L.circleMarker(location, { radius: 6, color: '#176449', weight: 2, fillOpacity: 0.9, interactive: true })
+      L.circleMarker(location, { radius: 6, color: '#fff', fillColor: sensorColor(point), weight: 2, fillOpacity: 0.9, interactive: true })
         .bindTooltip(label).addTo(group)
     }
     return () => group.remove()

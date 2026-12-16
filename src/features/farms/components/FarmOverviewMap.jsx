@@ -1,3 +1,4 @@
+import { sensorColor, statusRing, zoneColor } from '../../../shared/utils/mapColors.js'
 import { useId } from 'react'
 import GeographicFarmMap from './GeographicFarmMap'
 
@@ -46,7 +47,7 @@ export default function FarmOverviewMap({ farm, zones, nodes, mission }) {
         const plot = layout[index]
         const [name, description] = zone.name.split(' — ')
         return <g key={zone.id}>
-          <path d={plot.path} fill={plot.fill} stroke="#b4c8af" strokeWidth="1.5" />
+          <path d={plot.path} fill={zoneColor(zone)} fillOpacity=".12" stroke={zoneColor(zone)} strokeWidth="3" />
           <path d={plot.path} fill={`url(#${id}-rows)`} />
           <text x={plot.x} y={plot.y} className="owner-map-zone">{name}</text>
           <text x={plot.x} y={plot.y + 18} className="owner-map-crop">{description}</text>
@@ -57,7 +58,7 @@ export default function FarmOverviewMap({ farm, zones, nodes, mission }) {
       {points.map((point) => <g key={point.id}>
         <title>{point.deviceCode}: {!point.isActive ? 'Đã tắt' : point.status === 'ONLINE' ? 'Trực tuyến' : 'Mất kết nối'}</title>
         <circle cx={point.x} cy={point.y} r="8" fill="white" />
-        <circle cx={point.x} cy={point.y} r="5" fill={!point.isActive ? '#718078' : point.status === 'ONLINE' ? '#176346' : '#be4940'} />
+        <circle cx={point.x} cy={point.y} r="5" fill={sensorColor(point)} stroke={statusRing(point)} strokeWidth="2" />
         {point.status === 'OFFLINE' && <path d={`M${point.x - 2} ${point.y - 2}l4 4m0-4-4 4`} stroke="white" strokeWidth="1.2" />}
       </g>)}
       {currentPosition && <g transform={`translate(${currentPosition.x},${currentPosition.y - 20})`}>
@@ -68,7 +69,7 @@ export default function FarmOverviewMap({ farm, zones, nodes, mission }) {
       <g transform="translate(607 22)"><path d="M0 23V4m-4 7 4-7 4 7" stroke="#60796b" fill="none" /><text y="0" textAnchor="middle" className="owner-map-crop">N</text></g>
       <text x="40" y="340" className="owner-map-crop">Sơ đồ minh họa nông trại</text>
     </svg>
-    <div className="owner-map-legend"><span><i />Cảm biến trực tuyến</span><span><i className="is-offline" />Cảm biến mất kết nối</span>{nodes.some(({ isActive }) => !isActive) && <span><i className="is-disabled" />Cảm biến đã tắt</span>}{mission && <><span><i className="is-route" />Đường bay đang thực hiện</span><span><i className="is-uav" />Vị trí thu thập gần nhất của thiết bị bay</span></>}</div>
+    <div className="owner-map-legend"><span><i />Viền xanh · Trực tuyến</span><span><i className="is-offline" />Viền đỏ · Mất kết nối</span>{nodes.some(({ isActive }) => !isActive) && <span><i className="is-disabled" />Viền xám · Đã tắt</span>}{mission && <><span><i className="is-route" />Đường bay đang thực hiện</span><span><i className="is-uav" />Vị trí thu thập gần nhất của thiết bị bay</span></>}</div>
   </div>
 }
 

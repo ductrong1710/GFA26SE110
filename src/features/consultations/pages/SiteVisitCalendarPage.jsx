@@ -1,3 +1,4 @@
+import PaymentStatus from '../../payments/components/PaymentStatus'
 import { useState } from 'react'
 import { Calendar, ConfigProvider } from 'antd'
 import { Link } from 'react-router-dom'
@@ -32,6 +33,7 @@ function VisitTime({ label, value }) {
 }
 
 function VisitStatus({ status }) {
+  if (status === 'PENDING_PAYMENT') return <PaymentStatus status={status} label={statuses[status][0]} />
   const [label, tone] = statuses[status] ?? ['Không xác định', 'neutral']
   return <span className="app-ui-status-badge" data-tone={tone}>
     <span className="app-ui-badge-dot" aria-hidden="true" />{label}

@@ -1,3 +1,4 @@
+import PaymentStatus from '../../payments/components/PaymentStatus'
 import { StatusBadge } from '../../../shared/ui'
 import Icon from '../../../shared/components/Icon'
 import { vietnamDateTimeInput } from '../../../shared/utils/display'
@@ -17,7 +18,7 @@ export function VisitReport({ current }) {
       <VisitFact label={current.scheduledAt ? 'Lịch tư vấn đã chốt (giờ Việt Nam)' : 'Lịch tư vấn dự kiến (giờ Việt Nam)'}>
         {current.proposedAt ? date(current.proposedAt) : 'Chưa cung cấp'}
       </VisitFact>
-      <VisitFact label="Thanh toán">{paymentLabels[current.paymentStatus] ?? 'Không xác định'}</VisitFact>
+      <VisitFact label="Thanh toán"><PaymentStatus status={current.paymentStatus} label={paymentLabels[current.paymentStatus] ?? 'Không xác định'} /></VisitFact>
       <VisitFact label="Chốt lịch">{current.reviewStatus === 'WITHDRAWN' ? 'Đã giải phóng lịch' : current.scheduledAt ? 'Đã chốt lịch' : 'Chưa chốt'}</VisitFact>
     </dl>
     {current.changeReason && showDecisionDetails && <dl className="consultation-visit__feedback"><VisitFact label="Lý do thay đổi hình thức tư vấn">{current.changeReason}</VisitFact></dl>}

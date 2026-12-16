@@ -108,7 +108,7 @@ try {
       return url.origin === 'http://127.0.0.1:5183' ? route.continue() : route.abort()
     })
     await page.goto('http://127.0.0.1:5183/__bootstrap_fixture?installation')
-    await expect(page.getByRole('heading', { name: 'Kết nối thiết bị' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Cấu hình và kiểm tra IoT' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Thiết lập thiết bị' })).toHaveCount(3)
     assert.deepEqual(calls, [])
     await page.getByRole('region', { name: 'ESP chưa liên kết · Số sê-ri SG-D' }).getByRole('button', {name:'Thiết lập thiết bị'}).click()

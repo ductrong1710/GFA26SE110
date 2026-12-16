@@ -42,7 +42,7 @@ A feature creates only the subfolders it uses: `pages`, `components`, `hooks`, `
 | `rentals` | Hợp đồng điện tử, điều khoản, mở rộng Zone, bổ sung, gia hạn và thu hồi. |
 | `payments` | Đặt cọc, thông tin PayOS và trang quay về thanh toán. |
 | `farms` | Trang trại/khu vực, quyền truy cập và hồ sơ khảo sát. |
-| `crop-management` | Mùa vụ, hỗ trợ cây trồng, CropFlex và chuyển đổi cây. |
+| `crop-management` | Mùa vụ, hỗ trợ cây trồng và chuyển đổi cây. Quyền lợi CropFlex hiện ở hồ sơ đã mua từ trước. |
 | `devices` | Thiết bị, gateway, metadata và credential dialog. |
 | `sensors` | Node, channel, cấu hình động, ngưỡng và lịch sử. |
 | `missions` | Lập kế hoạch UAV/ground collection, tuyến, thực thi và theo dõi mission. |

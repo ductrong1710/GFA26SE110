@@ -17,6 +17,7 @@ export default function PaidInstallationDossier({ proposalId, onConfirmed, reque
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const data = query.data
+  const needsConfirmation = data?.status === 'WAITING_CONFIRMATION' && !data.installationRequestId
   const surveyZones = useMemo(() => data?.zones.map(zone => ({
     ...data.survey.zones.find(x => x.key === zone.sourceZoneKey), surveyZoneId: zone.surveyZoneId,
   })) ?? [], [data])
@@ -28,7 +29,7 @@ export default function PaidInstallationDossier({ proposalId, onConfirmed, reque
 
   async function confirm(event) {
     event.preventDefault()
-    if (busy || !data || data.accountStatus === 'BLOCKED' || data.installationRequestId) return
+    if (busy || !needsConfirmation || data.accountStatus === 'BLOCKED') return
     setBusy(true)
     setError('')
     try {
@@ -43,7 +44,7 @@ export default function PaidInstallationDossier({ proposalId, onConfirmed, reque
 
   if (accountActionOnly) {
     if (query.error) return <ApiState vietnamese {...query} />
-    if (!data || data.installationRequestId || data.accountStatus === 'EXISTING') return null
+    if (!needsConfirmation || data.accountStatus === 'EXISTING') return null
     const canCreate = Boolean(data.email && data.accountStatus === 'NEW')
     return <SectionCard title="Tài khoản khách hàng" description={data.email}
       actions={canCreate && <button type="button" className="app-ui-button app-ui-button--primary" disabled={busy} onClick={confirm}>
@@ -59,7 +60,7 @@ export default function PaidInstallationDossier({ proposalId, onConfirmed, reque
   return <SectionCard title="Hồ sơ lắp đặt" className="consultation-dossier">
     <ApiState vietnamese {...query} />
     {data && <div className="consultation-dossier__body">
-      <p className="consultation-dossier__status" role="status">{data.status === 'CONFIRMED' ? 'Đã xác nhận hồ sơ lắp đặt' : 'Chờ xác nhận hồ sơ lắp đặt'}</p>
+      <p className="consultation-dossier__status" role="status">{needsConfirmation ? 'Đã nhận cọc nhưng hồ sơ lắp đặt chưa được xác nhận. Kiểm tra thông tin trước khi xác nhận thủ công.' : 'Đã xác nhận hồ sơ lắp đặt'}</p>
       <section>
         <h3>Thông tin khách hàng</h3>
         <DossierFacts fields={[
@@ -83,7 +84,7 @@ export default function PaidInstallationDossier({ proposalId, onConfirmed, reque
           ...(zone.devices.some(device => device.termTotalVnd != null)
             ? [{ key: 'termTotalVnd', header: 'Thành tiền', align: 'end', render: formatVnd }] : []),
         ]} />
-        {zone.cropFlex && <div className="consultation-dossier__cropflex">
+        {zone.cropFlex?.enrollmentFeeVnd > 0 && <div className="consultation-dossier__cropflex">
           <h5>CropFlex</h5>
           <DossierFacts fields={[
             ['Gói', zone.cropFlex.packageCode], ['Phí', formatVnd(zone.cropFlex.enrollmentFeeVnd)],
@@ -97,7 +98,7 @@ export default function PaidInstallationDossier({ proposalId, onConfirmed, reque
       <div className="consultation-dossier__payment">
       <section><h4>Chi tiết các khoản tiền</h4><DossierFacts fields={[
         ['Tổng tiền thuê', formatVnd(data.payment.rentalVnd)], ['Đặt cọc', formatVnd(data.payment.depositVnd)],
-        ['Phí CropFlex', formatVnd(data.payment.cropFlexFeeVnd)], ['Đã thanh toán', formatVnd(data.payment.amountPaidVnd)],
+        ...(data.payment.cropFlexFeeVnd > 0 ? [['Phí CropFlex', formatVnd(data.payment.cropFlexFeeVnd)]] : []), ['Đã thanh toán', formatVnd(data.payment.amountPaidVnd)],
         ['Tiền thuê còn lại', formatVnd(data.payment.remainingVnd)],
       ]} /></section>
       <section><h4>Thông tin giao dịch và xác nhận</h4><DossierFacts fields={[
@@ -110,10 +111,10 @@ export default function PaidInstallationDossier({ proposalId, onConfirmed, reque
       </section>
       <div className="app-ui-actions consultation-dossier__actions">
       {data.installationRequestId
-        ? <Link className="app-ui-button" to={requestLink?.(data.installationRequestId) ?? `/app/installation-requests/${data.installationRequestId}`}>Mở yêu cầu để phân công KTV</Link>
-        : <button type="button" className="app-ui-button app-ui-button--primary" disabled={data.accountStatus === 'BLOCKED'} onClick={open}>Xác nhận hồ sơ lắp đặt</button>}
+        ? <Link className="app-ui-button" to={requestLink?.(data.installationRequestId) ?? `/app/installation-requests/${data.installationRequestId}`}>Mở yêu cầu lắp đặt</Link>
+        : needsConfirmation && <button type="button" className="app-ui-button app-ui-button--primary" disabled={data.accountStatus === 'BLOCKED'} onClick={open}>Xác nhận hồ sơ lắp đặt</button>}
       </div>
-      {dialog && <ManagementDialog title="Xác nhận hồ sơ lắp đặt" onClose={() => setDialog(false)} closeDisabled={busy} closeLabel="Đóng">
+      {dialog && needsConfirmation && <ManagementDialog title="Xác nhận hồ sơ lắp đặt" onClose={() => setDialog(false)} closeDisabled={busy} closeLabel="Đóng">
         <form className="management-form" onSubmit={confirm}>
           <p>{data.accountStatus === 'NEW' ? 'Sẽ cấp tài khoản chủ nông trại.' : 'Sẽ sử dụng tài khoản chủ nông trại hiện có.'}</p>
           <p>Sẽ tạo trang trại và các khu vực mới từ báo cáo đã duyệt.</p>

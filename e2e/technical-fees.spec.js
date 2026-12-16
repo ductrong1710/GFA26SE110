@@ -26,7 +26,10 @@ test('Admin manages technical fees on isolated PostgreSQL', async ({ page, reque
   }
 
   await setup(page)
-  await expect(page.getByRole('tab')).toHaveCount(4)
+  const pricingTabs = page.getByRole('tablist', { name: 'Biểu phí dịch vụ' })
+  await expect(pricingTabs.getByRole('tab')).toHaveText([
+    'Biểu phí di chuyển', 'Biểu phí kỹ thuật', 'Đặt cọc thuê thiết bị',
+  ])
   await expect(page.getByRole('tab', { name: 'Đặt cọc thuê thiết bị', exact: true })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Biểu phí di chuyển' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('table', { name: 'Biểu phí đang áp dụng' })).toBeVisible()

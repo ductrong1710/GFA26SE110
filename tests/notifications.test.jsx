@@ -116,6 +116,16 @@ test.each([
   expect(screen.queryByRole('link', { name: new RegExp(label) })).toBeNull()
 })
 
+test.each([
+  ['Cần đối soát thiết bị tại kho', 'Nhiệm vụ #2 · yêu cầu #3.', '3'],
+  ['Yêu cầu cấp phát', 'Nhiệm vụ #2 · yêu cầu #3 đang chờ duyệt.', '3'],
+  ['Yêu cầu xuất kho chờ duyệt', 'Yêu cầu xuất kho #18 của nhiệm vụ lắp đặt #2 đã được gửi.', '18'],
+])('opens the stock request by report ID for %s', (subject, message, reportId) => {
+  const notice = { id: 91, subject, message, status: 'READ' }
+  render(<MemoryRouter><NotificationsPanel notifications={{ latest: [notice], pending: null }} /></MemoryRouter>)
+  expect(screen.getByRole('link', { name: new RegExp(subject) }).getAttribute('href')).toBe('/app/inventory/stock-requests/' + reportId)
+})
+
 test('links the successful payment to the consultation and exact order', () => {
   const notice = { ...rows[0], subject: 'Khách hàng đã đặt cọc thuê thiết bị',
     message: 'Yêu cầu tư vấn #42: Khách hàng Nguyễn Văn A đã thanh toán đặt cọc thuê thiết bị 66.000 VNĐ lúc 30/11/2026 15:00 (UTC+7). Phương án #7, giao dịch #22.' }

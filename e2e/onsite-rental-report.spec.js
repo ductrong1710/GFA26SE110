@@ -20,8 +20,10 @@ test.use({ actionTimeout: 12000 })
 
 test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock' : 'completes a free site visit and approves a rental survey during the return trip', async ({ browser, request, baseURL }) => {
   const api = process.env.E2E_API_URL
-  const connection = /^Host=127\.0\.0\.1;Port=(\d+);Database=postgres;Username=auth_test;Password=([^;]+);/.exec(process.env.TEST_POSTGRES_CONNECTION ?? '')
-  test.skip(!routedFixture || api !== 'http://127.0.0.1:5191' || !connection, 'Requires the isolated routing and test-clock fixture')
+  const connection = /^Host=127\.0\.0\.1;Port=(\d+);Database=postgres;Username=auth_test;Password=([^;]+)(?:;|$)/.exec(process.env.TEST_POSTGRES_CONNECTION ?? '')
+  if (!routedFixture || api !== 'http://127.0.0.1:5191' || !connection ||
+      Number(connection[1]) === 5432 || Number(connection[1]) < 1 || Number(connection[1]) > 65535)
+    throw new Error('Requires the isolated routing and test-clock fixture')
   const database = process.env.E2E_TEST_DATABASE
   if (!/^farm_auth_tests_[0-9a-f]{16}$/.test(database ?? '')) throw new Error('Expected a disposable routing fixture database')
   function advanceWorkflow(instant) {
@@ -279,8 +281,8 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
     }, 'PUT')
     expect(await read(admin, '/payments/payos/' + replacement.orderCode)).toMatchObject({ amountVnd: amount, status: 'SUCCEEDED' })
     expect((await read(admin, visit)).current.payment.paidAmountVnd).toBe(amount)
-    await expect(operator.getByRole('button', { name: 'Chốt lịch và thông báo kỹ sư' })).toBeEnabled()
-    await write(admin, visit + '/schedule', { expectedRevision: 2 })
+    expect(confirmed.workStatus).toBe('WAITING_DEPARTURE')
+    await expect(operator.getByRole('button', { name: 'Chốt lịch và thông báo kỹ sư' })).toHaveCount(0)
     await operator.close()
   } else {
     const office = await write(admin, '/site-visit-offices', {
@@ -470,14 +472,14 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
     await expect(zone.getByLabel('Tên khu vực')).toBeDisabled()
     await expect(zone.getByLabel('Thời hạn thuê dự kiến (tháng)')).toHaveValue('7')
     await expect(zone.getByLabel('Số lượng ' + rental.title)).toHaveValue('2')
-    await expect(zone.getByRole('radio', { name: /^CropFlex Standard/ })).toBeChecked()
+    await expect(zone.getByRole('radio', { name: /CropFlex/ })).toHaveCount(0)
     await zone.getByRole('button', { name: 'Hủy', exact: true }).click()
     const [restored] = await reports()
     expect(restored).toMatchObject({ id: draft.id, revision: draft.revision })
     expect(restored.content.boundary).toEqual(sourceReport.content.boundary)
     expect(restored.content.images).toEqual(sourceReport.content.images)
     await page.getByRole('button', { name: /3\. Tổng hợp/ }).click()
-    await page.getByRole('button', { name: 'Xác nhận giá và CropFlex hiện hành' }).click()
+    await page.getByRole('button', { name: 'Xác nhận giá thuê hiện hành' }).click()
     await page.getByRole('button', { name: 'Áp dụng giá hiện hành' }).click()
     await page.getByRole('button', { name: 'Gửi quản trị viên phê duyệt' }).click()
     await page.getByRole('button', { name: 'Xác nhận gửi báo cáo' }).click()

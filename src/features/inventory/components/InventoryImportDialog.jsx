@@ -7,7 +7,8 @@ import { measurementLabels, useInstallationHardware } from '../../installations/
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import CatalogProductImage from './CatalogProductImage'
 import EvidenceImages from '../../../shared/components/EvidenceImages'
-import FirmwareDriverField from './FirmwareDriverField'
+import { useInventoryCategories } from '../useInventoryCategories'
+import { InventoryCategoryField } from './InventoryCategories'
 import InventoryWorkbookImport from './InventoryWorkbookImport'
 import { root, measurementsText } from '../utils/inventoryCatalog.js'
 import { HardwareProfileField } from './HardwareProfileField.jsx'
@@ -21,6 +22,7 @@ function receiptRequestId() {
 }
 
 export function ImportDialog({ products, productId, locked = false, onClose, onSaved }) {
+  const categories = useInventoryCategories(false)
   const [excelSaved, setExcelSaved] = useState(false)
   const [mode, setMode] = useState(locked || products.some(product => product.sku) ? 'manual' : 'excel')
   const [sku, setSku] = useState(products.find(product => product.id === productId)?.sku ?? '')
@@ -31,15 +33,10 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
   const [measurement, setMeasurement] = useState('')
   const [measurements, setMeasurements] = useState([])
   const [driverCode, setDriverCode] = useState('')
-  const [firmwareDriverId, setFirmwareDriverId] = useState(0)
-  const [sensorBoardCode, setSensorBoardCode] = useState('')
-  const hardware = useInstallationHardware(newType && mode === 'manual')
+  const [role, setRole] = useState('')
+  const hardware = useInstallationHardware(newType && mode === 'manual' && role === 'SENSOR')
   const drivers = hardware.data?.drivers ?? []
-  const boards = hardware.data?.boards ?? []
-  const driver = drivers.find(item => item.code === driverCode)
-  const categories = useApiQuery('inventory-categories', signal => api.request(root + '/categories', { signal }), newType && mode === 'manual')
-  const [manual, setManual] = useState(false)
-  const [serialText, setSerialText] = useState('')
+  const driver = role === 'SENSOR' ? drivers.find(item => item.code === driverCode) : null
   const [quantity, setQuantity] = useState('1')
   const [batch, setBatch] = useState('')
   const [newSku, setNewSku] = useState('')
@@ -48,8 +45,7 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
   const pending = useRef(false)
   const attempt = useRef(null)
   const receipt = useApiQuery('inventory-result:' + receiptId, signal => api.request(root + '/imports/' + receiptId, { signal }), Boolean(receiptId))
-  const serials = serialText.replace(/\r/g, '').replace(/\n$/, '').split('\n')
-  const count = manual ? (serialText ? serials.length : 0) : Number(quantity)
+  const count = Number(quantity)
   const validCount = Number.isInteger(count) && count >= 1 && count <= 500
   const total = priceValue => BigInt(priceValue).toLocaleString('vi-VN') + ' ₫'
   const [price, setPrice] = useState('')
@@ -79,32 +75,25 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
   const submit = event => {
     event.preventDefault()
     if (pending.current || uncertain) return
-    if (manual && !serialText.trim()) return setError('Vui lòng nhập mã số sê-ri.')
     if (!validCount) return setError('Số lượng phải là số nguyên từ 1 đến 500.')
-    if (manual && serials.some(v => !v || v !== v.trim() || v.length > 120 || /\p{Cc}/u.test(v)))
-      return setError('Kiểm tra dòng trống, khoảng trắng và độ dài từng mã (tối đa 120 ký tự).')
-    if (manual && new Set(serials.map(v => v.toUpperCase())).size !== count) return setError('Danh sách có mã thiết bị trùng nhau.')
-    if (!manual && !batch.trim()) return setError('Vui lòng nhập mã lô.')
-    if (newType && firmwareDriverId && sensorBoardCode) {
-      setError('Trình điều khiển phần mềm thiết bị chỉ áp dụng cho cảm biến, không áp dụng cho bộ thu cảm biến.')
-      return
-    }
+    if (!batch.trim()) return setError('Vui lòng nhập mã lô.')
+    if (newType && role === 'SENSOR' && !driver) return setError('Chọn loại cảm biến hợp lệ trước khi nhập kho.')
     const values = new FormData(event.currentTarget)
     const entry = { sku, purchasePrice: price || null, batchCode: batch || null,
       supplier: values.get('supplier') || null, importDate: values.get('importDate') || null, note: values.get('note') || null }
     if (newType) Object.assign(entry, { sku: newSku, title: values.get('title'),
       categoryId: Number(values.get('categoryId')) || null, deploymentRole: values.get('role') || null,
-      measurements: driver?.measurements ?? (sensorBoardCode ? [] : measurements),
-      driverCode: driverCode || null, sensorBoardCode: sensorBoardCode || null,
-      firmwareDriverId: firmwareDriverId || null, technicalSpecifications: values.get('technicalSpecifications'), image: images[0] })
-    attempt.current = { requestId: receiptRequestId(), newType, entries: [entry], quantity: count, ...(manual ? { serials } : {}) }
+      measurements: driver?.measurements ?? (role === 'OTHER' ? measurements : []),
+      driverCode: driver?.code ?? null,
+      technicalSpecifications: values.get('technicalSpecifications'), image: images[0] })
+    attempt.current = { requestId: receiptRequestId(), newType, entries: [entry], quantity: count }
     send()
   }
   const title = locked ? 'Nhập thêm thiết bị' : 'Nhập kho'
   if (receiptId) return <ManagementDialog title={title} onClose={onSaved} closeLabel="Đóng hộp thoại">
     <div className="management-form">
-      <h3>Đã nhập kho · Phiếu #{receiptId}</h3>
-      <p>SKU {newType ? newSku : sku}</p>
+      <h3>Đã nhập kho · Phiếu {receipt.data?.code || '#' + receiptId}</h3>
+      <p>SKU {(newType ? newSku : sku).trim().toUpperCase()} · Lô {receipt.data?.devices?.[0]?.batchCode ?? batch}</p>
       {receipt.loading && <p role="status">Đang tải phiếu…</p>}
       {receipt.error && <p role="alert">Chưa tải được chi tiết phiếu. <button type="button" onClick={receipt.reload}>Tải lại phiếu</button></p>}
       {receipt.data && <>
@@ -135,20 +124,21 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
           <label>Tên thiết bị<input name="title" required maxLength={200} /></label>
           <label>Mã loại thiết bị (SKU)<input name="newSku" value={newSku} onChange={e => setNewSku(e.target.value)} required maxLength={64} /></label>
           </div>
-          <label>Danh mục<select name="categoryId"><option value="">Chưa phân loại</option>
-            {categories.data?.map(c => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</select></label>
-          {categories.error && <button type="button" onClick={categories.reload}>Tải lại danh mục</button>}
-          <label>Vai trò triển khai<select name="role">
-            <option value="">Theo hồ sơ phần cứng hoặc chưa gán</option>
+          <InventoryCategoryField />
+          <label>Vai trò triển khai<select name="role" value={role} onChange={event => {
+            const next = event.target.value
+            setRole(next)
+            if (next !== 'SENSOR') setDriverCode('')
+          }}>
+            <option value="">Chưa gán</option>
             <option value="UAV_GATEWAY">Bộ thu trên thiết bị bay</option><option value="UAV">Thiết bị bay</option>
             <option value="SENSOR">Cảm biến</option><option value="SENSOR_GATEWAY">Bộ thu dữ liệu cảm biến</option>
             <option value="OTHER">Khác</option></select></label>
-          {hardware.error && <p role="alert">Chưa tải được catalog phần cứng. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
-          <HardwareProfileField label="Trình điều khiển cảm biến" options={drivers} value={driverCode} onChange={value => { setDriverCode(value); if (value) setSensorBoardCode('') }} />
-          <HardwareProfileField label="Cấu hình bo mạch bộ thu dữ liệu cảm biến" options={boards} value={sensorBoardCode} onChange={value => { setSensorBoardCode(value); if (value) setDriverCode('') }} />
-          <FirmwareDriverField value={firmwareDriverId} onChange={setFirmwareDriverId} compatible={!sensorBoardCode} disabled={busy || uncertain} />
-          {driver && <p>Chức năng đo theo trình điều khiển: {driver.measurements.map(code => measurementLabels[code] ?? code).join(' · ')}</p>}
-          {!driverCode && !sensorBoardCode && <><div className="inventory-import-measure">
+          {role === 'SENSOR' && hardware.error && <p role="alert">Chưa tải được danh sách loại cảm biến. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
+          {role === 'SENSOR' && <HardwareProfileField label="Loại cảm biến" options={drivers} value={driverCode}
+            loading={hardware.loading} disabled={!drivers.length} onChange={setDriverCode} />}
+          {driver && <p>Chức năng đo · {driver.measurements.map(code => measurementLabels[code] ?? code).join(' · ')}</p>}
+          {role === 'OTHER' && <><div className="inventory-import-measure">
           <label>Chức năng đo<input value={measurement} maxLength={150} onChange={event => setMeasurement(event.target.value)} /></label>
           <button type="button" className="app-ui-button" disabled={!measurement.trim()} onClick={() => {
             setMeasurements(values => [...new Set([...values, measurement.trim()])]); setMeasurement('')
@@ -157,6 +147,7 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
           {measurements.map(value => <button key={value} type="button" className="app-ui-button"
             onClick={() => setMeasurements(values => values.filter(item => item !== value))}>{value} ×</button>)}
           </div></>}
+          <small>Ảnh không bắt buộc. Bạn có thể bổ sung sau khi nhập kho.</small>
           <EvidenceImages vietnamese inventoryPhoto maxImages={1} images={images} onChange={setImages} onBusyChange={setReadingImage} />
           <label>Thông số kỹ thuật<textarea name="technicalSpecifications" rows={4} maxLength={2000}
             placeholder="Nhập dải đo, độ chính xác hoặc điều kiện sử dụng theo tài liệu nhà cung cấp" /></label>
@@ -166,33 +157,29 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
             [entry.sku, entry.title].some(value => value.toLowerCase().includes(productSearch.trim().toLowerCase())))).map(entry =>
             <option key={entry.id} value={entry.sku}>{entry.title} · {entry.sku}</option>)}
         </select></label></>}
-        {!newType && product && <div className="receiving-product"><CatalogProductImage inventory product={product} /><p>SKU {product.sku} · {product.availableQuantity} khả dụng</p>
+        {!newType && product && <div className="receiving-product">{product.hasImage ? <CatalogProductImage inventory product={product} /> : <small>Chưa có ảnh</small>}<p>SKU {product.sku} · {product.availableQuantity} khả dụng</p>
           <p>{product.title} · {measurementsText(product.measurementsJson)}</p>
           {!locked && <p className="inventory-specifications-text">{product.technicalSpecifications || 'Chưa có thông số kỹ thuật.'}</p>}</div>}
         <div className="inventory-add-device-body">
-          <label>Cách cấp mã<select value={manual ? 'list' : 'auto'} onChange={e => { setManual(e.target.value === 'list'); setError('') }}>
-            <option value="auto">Tự sinh mã thiết bị</option><option value="list">Nhập danh sách serial thực tế</option>
-          </select></label>
-          {manual && <label>Mã số sê-ri<textarea rows={3} placeholder="Mỗi dòng một mã thiết bị" value={serialText} onChange={e => setSerialText(e.target.value)} /></label>}
+          <small>Hệ thống tự cấp mã nội bộ khi xác nhận. SKU và mã lô dùng chữ không dấu, số, dấu chấm, gạch ngang hoặc gạch dưới. SKU bắt đầu bằng chữ hoặc số. Tổng độ dài hai mã tối đa 58 ký tự.</small>
           <div className="inventory-import-grid">
-            {!manual && <label>Số lượng<input type="number" min="1" max="500" required value={quantity} onChange={e => setQuantity(e.target.value)} /></label>}
-            <label>Mã lô<input name="batchCode" value={batch} onChange={e => setBatch(e.target.value)} required={!manual} maxLength={120} /></label>
-            <label>Giá nhập mỗi thiết bị (VNĐ)<input type="text" inputMode="numeric" maxLength={18} pattern="[0-9]*" value={price}
+            <label>Số lượng<input type="number" min="1" max="500" required value={quantity} onChange={e => setQuantity(e.target.value)} /></label>
+            <label>Mã lô<input name="batchCode" value={batch} onChange={e => setBatch(e.target.value)} required maxLength={120} /></label>
+            <label>Giá nhập mỗi thiết bị (VNĐ)<input type="text" inputMode="numeric" maxLength={18} required pattern="[0-9]+" value={price}
               onChange={e => setPrice(e.target.value)} /></label>
             <label>Nhà cung cấp<input name="supplier" maxLength={200} /></label>
             <label>Ngày nhập<input type="date" name="importDate" /></label>
           </div>
           <label>Ghi chú<textarea name="note" rows={2} maxLength={1000} /></label>
-          {!manual && batch.trim() && <small>Tiền tố minh họa: {(newType ? newSku : sku).trim().toUpperCase()}-{batch.trim().toUpperCase()}-…</small>}
           <p>{validCount ? count : 0} thiết bị · Tổng tiền: {validCount && /^[0-9]{1,18}$/.test(price) ? total(BigInt(price) * BigInt(count)) : '—'}</p>
         </div>
         <div className="app-ui-actions">
           <button type="button" className="app-ui-button" onClick={onClose}>Hủy</button>
-          <button className="app-ui-button app-ui-button--primary" disabled={newType ? readingImage || !images.length : !sku}>{busy ? 'Đang nhập…' : 'Xác nhận nhập kho'}</button>
+          <button className="app-ui-button app-ui-button--primary" disabled={newType ? readingImage || (role === 'SENSOR' && !driver) : !sku}>{busy ? 'Đang nhập…' : 'Xác nhận nhập kho'}</button>
         </div>
       </fieldset>
       {uncertain && <p role="status">Chưa rõ kết quả. <button type="button" className="app-ui-button" disabled={busy} onClick={send}>Thử lại cùng yêu cầu</button></p>}
-    </form> : <InventoryWorkbookImport run={run} busy={busy} onImported={() => setExcelSaved(true)} onSaved={onSaved} />}
+    </form> : <InventoryWorkbookImport run={run} busy={busy} onImported={() => { setExcelSaved(true); categories.reload() }} onSaved={onSaved} />}
     {error && <p role="alert">{error}</p>}
   </ManagementDialog>
 }

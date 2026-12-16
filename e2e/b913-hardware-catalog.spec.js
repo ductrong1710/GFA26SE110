@@ -29,7 +29,7 @@ for (const width of [390, 1440]) {
   test('Admin assigns the SKU driver and previews derived measurements at ' + width, async ({ page }, testInfo) => {
     let submitted
     await setup(page, width, 'FarmAdministrator', (path, request) => {
-      if (path === '/api/admin/inventory/imports/1') return { id: 1, quantity: 1, devices: [{ id: 1, deviceCode: submitted.serials[0] }] }
+      if (path === '/api/admin/inventory/imports/1') return { id: 1, quantity: 1, devices: [{ id: 1, deviceCode: 'TEST-DHT-LOT-0001' }] }
       if (path === '/api/admin/inventory/imports' && request.method() === 'POST') {
         submitted = request.postDataJSON()
         return 1
@@ -39,21 +39,22 @@ for (const width of [390, 1440]) {
     await page.getByRole('button', { name: 'Nhập kho', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Nhập kho' })
     await dialog.getByRole('button', { name: 'Nhập thủ công' }).click()
-    const driver = dialog.getByLabel('Trình điều khiển cảm biến')
+    await dialog.getByLabel('Vai trò triển khai').selectOption('SENSOR')
+    const driver = dialog.getByLabel('Loại cảm biến')
     await driver.selectOption('SOIL_MOISTURE')
-    await expect(dialog.getByText('Chức năng đo theo trình điều khiển: Độ ẩm đất', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('Chức năng đo · Độ ẩm đất', { exact: true })).toBeVisible()
     await driver.selectOption('DHT11')
     await expect(dialog.getByText(/Nhiệt độ không khí · Độ ẩm không khí/)).toBeVisible()
     await dialog.getByLabel('Tên thiết bị').fill('DHT11')
     await dialog.getByLabel('Mã loại thiết bị (SKU)').fill('TEST-DHT')
-    await dialog.getByLabel('Cách cấp mã').selectOption('list')
-    await dialog.getByLabel('Mã số sê-ri').fill('TEST-DHT-001')
+    await dialog.getByLabel('Mã lô').fill('LOT')
+    await dialog.getByLabel('Giá nhập').fill('10000')
     await dialog.locator('input[type=file]').setInputFiles({ name: 'sensor.png', mimeType: 'image/png', buffer: image })
     await dialog.screenshot({ path: testInfo.outputPath('inventory-driver-' + width + '.png') })
     await dialog.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
-    await expect(dialog).toContainText('TEST-DHT-001')
+    await expect(dialog).toContainText('TEST-DHT-LOT-0001')
     await expect.poll(() => submitted?.entries[0]).toMatchObject({
-      driverCode: 'DHT11', sensorBoardCode: null, measurements: ['air_temperature', 'air_humidity'],
+      deploymentRole: 'SENSOR', driverCode: 'DHT11', measurements: ['air_temperature', 'air_humidity'],
     })
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   })
@@ -64,7 +65,7 @@ for (const width of [390, 1440]) {
     const products = [
       { id: 8, title: 'Điều phối cảm biến', deploymentRole: 'SENSOR_GATEWAY', sensorBoardCode: 'NODEMCU_V2_ESP12E', measurementsJson: '[]' },
       { id: 9, title: 'Đầu dò ẩm đất', deploymentRole: 'SENSOR',
-        driverCode: width === 390 ? 'SOIL_MOISTURE_ANALOG' : 'SOIL_MOISTURE', measurementsJson: '["soil_moisture"]' },
+        driverCode: 'SOIL_MOISTURE', measurementsJson: '["soil_moisture"]' },
     ].map(product => ({ ...product, revision: 1, inventoryDeviceTypeId: product.id, availableQuantity: 9, estimatedMonthlyRentVnd: 25000 }))
     const recommendation = (publicContentId, quantity) => ({ publicContentId, quantity, priceRevision: 1, monthlyRentVnd: 25000 })
     const zone = { key, name: 'Khu vực A', crop: 'Mít', power: 'GRID', verification: 'CUSTOMER', rentalMonths: 3, declaredAreaHa: 0.2,

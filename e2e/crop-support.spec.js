@@ -25,9 +25,10 @@ test('Owner season journal → Admin assignment → Engineer advice → follow-u
   }
   await unreadCount(admin.accessToken)
 
-  const owner = await post('/api/users', { email: 'browser-owner@example.com', fullName: 'Browser Owner', roles: ['FarmOwner'] }, admin.accessToken)
-  const assigned = await post('/api/users', { email: 'browser-engineer@example.com', fullName: 'Browser Engineer', roles: ['FarmEngineer'] }, admin.accessToken)
-  await Promise.all(['browser-owner@example.com', 'browser-engineer@example.com'].map(email => completeFixtureAccount(email, password)))
+  const suffix = Date.now()
+  const owner = await post('/api/users', { email: `browser-owner-${suffix}@example.com`, fullName: 'Browser Owner', roles: ['FarmOwner'] }, admin.accessToken)
+  const assigned = await post('/api/users', { email: `browser-engineer-${suffix}@example.com`, fullName: 'Browser Engineer', roles: ['FarmEngineer'] }, admin.accessToken)
+  await Promise.all([owner.email, assigned.email].map(email => completeFixtureAccount(email, password)))
   const farm = await post('/api/farms', { name: 'Browser rice farm' }, admin.accessToken)
   await post(`/api/farms/${farm.id}/members`, { userId: owner.id }, admin.accessToken)
   const contexts = []
@@ -46,7 +47,7 @@ test('Owner season journal → Admin assignment → Engineer advice → follow-u
   try {
     const { ownerUi, engineerUi, adminUi } = await test.step('Sign in as the owner, assigned engineer and administrator', async () => ({
       ownerUi: await login(owner.email),
-      engineerUi: await login('browser-engineer@example.com'),
+      engineerUi: await login(assigned.email),
       adminUi: await login(process.env.SEED_ADMIN_EMAIL, process.env.SEED_ADMIN_PASSWORD),
     }))
     const page = ownerUi.page
@@ -63,15 +64,29 @@ test('Owner season journal → Admin assignment → Engineer advice → follow-u
       await page.getByLabel('Ngày thực hiện').fill(new Date().toISOString().slice(0, 10))
       await page.getByLabel('Loại hoạt động').selectOption('INSPECTION')
       await page.getByLabel('Mô tả', { exact: true }).fill('Journal inspection before crop report')
+      const activity = page.waitForResponse(response => response.request().method() === 'POST' &&
+        /^\/api\/crop-seasons\/\d+\/activities$/.test(new URL(response.url()).pathname))
       await page.getByRole('button', { name: 'Lưu hoạt động', exact: true }).click()
+      const saved = await activity
+      expect(saved.ok(), await saved.text()).toBeTruthy()
       await page.getByRole('button', { name: 'Báo cáo dấu hiệu bất thường của cây trồng', exact: true }).click()
       await expect(page.getByLabel('Cây trồng', { exact: true })).toHaveValue('Rice')
-      await page.getByLabel('Thời điểm quan sát (giờ địa phương)').fill(new Date(Date.now() - 3600000).toISOString().slice(0, 16))
+      const observed = await page.evaluate(() => {
+        const at = new Date(Date.now() - 3600000)
+        return new Date(at.getTime() - at.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+      })
+      await page.getByLabel('Thời điểm quan sát (giờ địa phương)').fill(observed)
       await page.getByLabel('Triệu chứng', { exact: true }).fill('Yellow leaves observed this morning')
+      const creation = page.waitForResponse(response => response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/api/crop-condition-reports')
       await page.getByRole('button', { name: 'Gửi báo cáo cây trồng', exact: true }).click()
+      const response = await creation
+      expect(response.ok(), await response.text()).toBeTruthy()
+      const report = (await response.json()).data
       await expect(page.getByRole('heading', { name: /(?:Báo cáo cây trồng #)/ })).toBeVisible()
       const heading = await page.getByRole('heading', { name: /(?:Báo cáo cây trồng #)/ }).innerText()
-      return Number(heading.match(/#(\d+)/)[1])
+      expect(Number(heading.match(/#(\d+)/)[1])).toBe(report.id)
+      return report.id
     })
     const history = rolePage => rolePage.getByRole('region', { name: `Báo cáo cây trồng #${id}`, exact: true }).getByRole('article')
     await test.step('Administrator assigns the report and records the assignment in its history', async () => {
@@ -104,8 +119,12 @@ test('Owner season journal → Admin assignment → Engineer advice → follow-u
       await page.getByLabel('Loại phản hồi').selectOption('ACTION_TAKEN')
       await page.getByLabel('Ghi chú tư vấn').fill('Performed follow-up care')
       await page.getByLabel('Hoạt động chăm sóc liên kết (tùy chọn)').selectOption({ index: 1 })
+      const followUp = page.waitForResponse(response => response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === `/api/crop-condition-reports/${id}/follow-ups`)
       await page.getByRole('button', { name: 'Gửi phản hồi', exact: true }).click()
-      await expect(page.getByText('Performed follow-up care', { exact: true })).toBeVisible()
+      const submitted = await followUp
+      expect(submitted.ok(), await submitted.text()).toBeTruthy()
+      await expect(history(page).getByText('Performed follow-up care', { exact: true })).toBeVisible()
     })
     await test.step('A stale resolve receives 409 and preserves the draft until its revision is adopted', async () => {
       const conflict = engineer.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith(`/api/crop-condition-reports/${id}/resolve`))

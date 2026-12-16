@@ -1,3 +1,4 @@
+import { boundaryStyle, farmColor, zoneColor } from '../utils/mapColors.js'
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import { addMapTiles } from '../utils/mapTiles'
@@ -23,8 +24,9 @@ const boundaryToolsLocale = {
     dragButton: 'Di chuyển ranh giới', deleteButton: 'Xóa ranh giới' },
 }
 
-export default function BoundaryEditorMap({ boundary, parentBoundary, center, onChange, onValidityChange, isZone, vietnamese = false }) {
+export default function BoundaryEditorMap({ boundary, parentBoundary, center, onChange, onValidityChange, isZone, zoneName, vietnamese = false }) {
   const label = (en, vi) => vietnamese ? vi : en
+  const color = isZone ? zoneColor(zoneName || 'Zone A') : farmColor
   const containment = label('Ranh giới khu vực phải nằm hoàn toàn trong ranh giới nông trại.', 'Ranh giới Zone phải nằm hoàn toàn trong trang trại.')
   const container = useRef(null)
   const mapRef = useRef(null)
@@ -81,6 +83,10 @@ export default function BoundaryEditorMap({ boundary, parentBoundary, center, on
     return () => { observer.disconnect(); map.remove(); mapRef.current = null; layerRef.current = null }
   }, [])
   useEffect(() => {
+    mapRef.current.pm.setGlobalOptions({ pathOptions: boundaryStyle(color) })
+    layerRef.current?.setStyle(boundaryStyle(color))
+  }, [color, boundary])
+  useEffect(() => {
     const map = mapRef.current
     // Keep Geoman's active handles when this layer itself emitted the geometry.
     if (boundary && layerRef.current &&
@@ -92,7 +98,7 @@ export default function BoundaryEditorMap({ boundary, parentBoundary, center, on
         layer.setLatLngs(latlngs)
         if (layer.pm.enabled()) { layer.pm.disable(); layer.pm.enable({ allowSelfIntersection: false }) }
       } else {
-        layer = L.polygon(latlngs, { color: '#176346' }).addTo(map)
+        layer = L.polygon(latlngs, boundaryStyle(color)).addTo(map)
         layerRef.current = layer
         map.bindBoundary(layer)
       }
@@ -101,12 +107,12 @@ export default function BoundaryEditorMap({ boundary, parentBoundary, center, on
       if (layerRef.current) map.removeLayer(layerRef.current)
       layerRef.current = null
     }
-  }, [boundary])
+  }, [boundary, color])
   useEffect(() => {
     const map = mapRef.current
     let outer
     if (parentBoundary) {
-      outer = L.geoJSON(parentBoundary, { style: { color: '#687880', fillOpacity: 0.06, dashArray: '6 5' },
+      outer = L.geoJSON(parentBoundary, { style: { ...boundaryStyle(farmColor), fillOpacity: 0.06, dashArray: '6 5' },
         pmIgnore: true, snapIgnore: true }).addTo(map)
       map.fitBounds(outer.getBounds(), { padding: [25, 25], maxZoom: 18 })
     }

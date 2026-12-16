@@ -12,8 +12,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Paired repair baseline (fix/backend-ci-regressions, PR #43). Advance deliberately.
-  MF01_BACKEND_SHA: 831d329d7ac726767e1d0cb661560a9a0121819c
+  # Paired Backend revision for the MF01 browser suites.
+  MF01_BACKEND_SHA: 70c2485b4ce6aa31bfeaac2f5268dc4c694bd05f
   MF01_FRONTEND_SHA: ${{ github.event.pull_request.head.sha }}
 
 jobs:
@@ -31,15 +31,15 @@ jobs:
               b913-farm-stock.spec.js b913-field-placement.spec.js b913-hardware-catalog.spec.js
               b913-report-review.spec.js b941-electronic-rental.spec.js b942-rental-payment.spec.js
               breadcrumb.spec.js consultation-assignment.spec.js consultation-b912.spec.js
-              consultation-survey-routes.spec.js dynamic-sensor.spec.js inventory-firmware.spec.js
-              online-consultation-report.spec.js pricing-history-comparison.spec.js report-crop-flex.spec.js
+              consultation-survey-routes.spec.js dynamic-sensor.spec.js installation-ground-tests.spec.js inventory-firmware.spec.js
+              online-consultation-report.spec.js pricing-history-comparison.spec.js
               site-visit-offices.spec.js site-visit-route.spec.js survey-submit-gaps.spec.js
           - suite: standard
             specs: >-
-              affected-site-visit.spec.js crop-flex.spec.js crop-seasons.spec.js crop-support.spec.js
+              affected-site-visit.spec.js crop-seasons.spec.js crop-support.spec.js
               farm-incident.spec.js gateway-types.spec.js inventory-catalog.spec.js
-              online-consultation-postgres.spec.js owner-new-garden.spec.js password.spec.js
-              report-crop-flex.spec.js report-draft-live.spec.js responsive.spec.js
+              online-consultation-postgres.spec.js rental-terms-postgres.spec.js owner-new-garden.spec.js password.spec.js
+              report-draft-live.spec.js responsive.spec.js
               service-pricing.spec.js technical-fees.spec.js users.spec.js vietnamese-workspace.spec.js
     env:
       E2E_SUITE: ${{ matrix.suite }}
@@ -74,9 +74,20 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $pg = Get-ChildItem 'C:/Program Files/PostgreSQL' -Directory |
-            Sort-Object { [version]$_.Name } -Descending |
-            ForEach-Object { Join-Path $_.FullName 'bin' } |
-            Where-Object { Test-Path (Join-Path $_ 'initdb.exe') } |
+            ForEach-Object {
+              $name = $_.Name
+              if ($name -match '^[0-9]+$') { $name += '.0' }
+              $version = $null
+              if ($name -match '^[0-9]+(\.[0-9]+){1,3}$' -and [version]::TryParse($name, [ref]$version)) {
+                $bin = Join-Path $_.FullName 'bin'
+                if ((Test-Path -LiteralPath (Join-Path $bin 'initdb.exe') -PathType Leaf) -and
+                    (Test-Path -LiteralPath (Join-Path $bin 'pg_ctl.exe') -PathType Leaf)) {
+                  [pscustomobject]@{ Version = $version; Bin = $bin }
+                }
+              }
+            } |
+            Sort-Object Version -Descending |
+            Select-Object -ExpandProperty Bin |
             Select-Object -First 1
           if (!$pg) { throw 'The Windows runner must provide native PostgreSQL binaries.' }
           "POSTGRES_BIN=$pg" >> $env:GITHUB_ENV
@@ -200,7 +211,20 @@ jobs:
         working-directory: FrontEnd
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          retry_install() {
+            local attempt
+            for attempt in 1 2 3; do
+              if "$@"; then return 0; fi
+              if [ "$attempt" -eq 3 ]; then return 1; fi
+              echo "::warning::Playwright installation attempt $attempt failed, retrying"
+              sleep $((attempt * 10))
+            done
+          }
+          # Avoid refreshing unrelated APT repositories when the runner already has all libraries.
+          if ! npx --no-install playwright install-deps chromium --dry-run; then
+            retry_install npx --no-install playwright install-deps chromium
+          fi
+          retry_install npx --no-install playwright install chromium
           echo "E2E_BROWSER_EXECUTABLE=$(node --input-type=module -e "import { chromium } from '@playwright/test'; console.log(chromium.executablePath())")" >> "$GITHUB_ENV"
       - name: Locate PostgreSQL client for SQL-assisted paid fixtures
         shell: bash

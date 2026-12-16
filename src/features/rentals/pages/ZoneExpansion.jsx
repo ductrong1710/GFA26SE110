@@ -1,3 +1,4 @@
+import PaymentStatus from '../../payments/components/PaymentStatus'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { QRCode } from 'antd'
@@ -31,7 +32,8 @@ export default function ZoneExpansionPage() {
   const [error, setError] = useState('')
   const current = payments.data?.[0]
   const problem = ['CREATING', 'PENDING', 'RECONCILIATION_REQUIRED', 'EXPIRED', 'SUCCEEDED'].includes(current?.status)
-  const finalCurrent = row?.final && Date.parse(row.final.expiresAt) > Date.now()
+  const finalNeedsReview = row?.final?.termsReviewRequired
+  const finalCurrent = row?.final && !row.final.snapshot?.cropFlex && !finalNeedsReview && Date.parse(row.final.expiresAt) > Date.now()
   async function act(suffix, body) {
     setBusy(true)
     setError('')
@@ -69,16 +71,20 @@ export default function ZoneExpansionPage() {
       </SectionCard>
       {admin && ['Exception', 'Paid', 'ContractExpired'].includes(row.status) &&
         <RentalExceptionPanel path={path} status={row.status} busy={busy} onAction={act} />}
-      {row.estimate && <Quote key={'e' + row.estimate.sha256} quote={row.estimate} allowDecision={row.isOwner && row.status === 'EstimatedQuote'} busy={busy} action={act} />}
+      {row.estimate && <Quote key={'e' + row.estimate.version} quote={row.estimate} allowDecision={row.isOwner && row.status === 'EstimatedQuote'} busy={busy} action={act} />}
       {admin && row.status === 'QuoteClosed' && <button className="app-ui-button" type="button" disabled={busy} onClick={() => act('/estimate')}>Kiểm tra tồn kho và lập lại báo giá</button>}
       {row.isOwner && ['FinalQuote', 'AwaitingPayment'].includes(row.status) && !finalCurrent && !problem &&
-        <button className="app-ui-button" type="button" disabled={busy} onClick={() => act('/final-quote')}>Tính báo giá chính thức</button>}
-      {row.final && <Quote key={'f' + row.final.sha256} quote={row.final} final allowDecision={row.isOwner && row.status === 'FinalQuote'} busy={busy} action={act} download={download} />}
+        <div>
+          {finalNeedsReview && <p role="status">Điều khoản đã thay đổi. Tính lại báo giá và kiểm tra điều khoản trước khi xác nhận.</p>}
+          <button className="app-ui-button" type="button" disabled={busy || payments.loading || Boolean(payments.error)}
+            onClick={() => act('/final-quote')}>Tính báo giá chính thức</button>
+        </div>}
+      {row.final && <Quote key={'f' + row.final.version} quote={row.final} final allowDecision={row.isOwner && row.status === 'FinalQuote' && finalCurrent} busy={busy} action={act} download={download} />}
       {row.isOwner && row.status === 'AwaitingPayment' && finalCurrent && !problem && !payments.loading && !payments.error &&
-        <button className="app-ui-button app-ui-button--primary" type="button" disabled={busy} onClick={() => act('/checkout')}>Thanh toán tiền thuê và CropFlex</button>}
+        <button className="app-ui-button app-ui-button--primary" type="button" disabled={busy} onClick={() => act('/checkout')}>Thanh toán tiền thuê</button>}
       <ApiState vietnamese {...payments} />
       {current && <SectionCard title="Thanh toán PayOS">
-        <p>Giao dịch #{current.orderCode} · {formatVnd(current.amountVnd)} · {paymentStatusLabels[current.status] ?? 'Không xác định'}</p>
+        <p>Giao dịch #{current.orderCode} · {formatVnd(current.amountVnd)} · <PaymentStatus status={current.status} label={paymentStatusLabels[current.status] ?? 'Không xác định'} /></p>
         {row.isOwner && current.status === 'PENDING' && Date.parse(current.expiresAt) > Date.now() && <>
           <p>Liên kết thanh toán hết hạn {date(current.expiresAt)}</p>
           {current.qrCode && <QRCode value={current.qrCode} />}

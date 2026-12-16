@@ -8,7 +8,7 @@ import { CONSULTATION_MAX_ZOOM, SATELLITE_NATIVE_ZOOM } from '../utils/consultat
 import { calculatePolygonArea, normalizePolygonGeoJson, validateLatitude, validateLongitude } from '../../../shared/utils/geo'
 import Icon from '../../../shared/components/Icon'
 import { showToast } from '../../../shared/utils/toast'
-import { zoneColor } from '../utils/zoneColor.js'
+import { farmColor, zoneColor } from '../utils/zoneColor.js'
 import { useMapAddressSearch } from '../hooks/useMapAddressSearch'
 import { useSurveyBoundaryLayers } from '../hooks/useSurveyBoundaryLayers'
 import { useSurveyDeviceMarkers } from '../hooks/useSurveyDeviceMarkers'
@@ -210,8 +210,9 @@ export default function ConsultationReportMap({ farm, zones, selected, onSelect,
     const wanted = new Set()
 
     if (!confirmedPolyline.current)
-      confirmedPolyline.current = L.polyline([], { className: 'boundary-point-preview', color: '#36c4eb', weight: 3,
+      confirmedPolyline.current = L.polyline([], { className: 'boundary-point-preview', weight: 4,
         interactive: false, pmIgnore: true }).addTo(map)
+    confirmedPolyline.current.setStyle({ color: target === 'farm' ? farmColor : zoneColor(zones.find(zone => zone.key === target) ?? target) })
 
     points.forEach((point, index) => {
       const id = point.id
@@ -300,7 +301,7 @@ export default function ConsultationReportMap({ farm, zones, selected, onSelect,
       pendingPolyline.current?.remove()
       pendingPolyline.current = null
     }
-  }, [activeBoundary, pointPreviewMode])
+  }, [activeBoundary, pointPreviewMode, zones])
 
   useEffect(() => {
     if (!fieldPosition || draggingMarker.current) return
@@ -357,7 +358,7 @@ export default function ConsultationReportMap({ farm, zones, selected, onSelect,
     }
     else {
       drawing.current = key
-      const color = key === 'farm' ? '#54d895' : '#36c4eb'
+      const color = key === 'farm' ? farmColor : zoneColor(zones.find(zone => zone.key === key) ?? key)
       map.pm.enableDraw('Polygon', { pathOptions: { color, fillOpacity: .22 }, templineStyle: { color }, hintlineStyle: { color, dashArray: '6 5' } })
       setDrawingActive(true)
     }
@@ -562,6 +563,6 @@ export default function ConsultationReportMap({ farm, zones, selected, onSelect,
       {error && <p role="alert" className="online-map-error">{error}</p>}
       {draftError && <p role="alert" className="online-map-error">{draftError}</p>}
     </div>}
-    {readOnly && !preview && !surveyModal && <ul className="online-report-legend">{hasFarmBoundary && <li><span style={{ background: '#54d895' }} />Trang trại</li>}{zones.map(zone => <li key={zone.key}><span style={{ background: zoneColor(zone.key) }} />{zone.name || 'Khu vực'}</li>)}</ul>}
+    {readOnly && !preview && !surveyModal && <ul className="online-report-legend">{hasFarmBoundary && <li><span style={{ background: farmColor }} />Trang trại</li>}{zones.map(zone => <li key={zone.key}><span style={{ background: zoneColor(zone) }} />{zone.name || 'Khu vực'}</li>)}</ul>}
   </section>
 }

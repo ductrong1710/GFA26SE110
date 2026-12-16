@@ -1,3 +1,4 @@
+import PaymentStatus from '../../payments/components/PaymentStatus'
 import Icon from '../../../shared/components/Icon'
 import RentalPdfPreview from '../components/RentalPdfPreview'
 import { useEffect, useId, useState } from 'react'
@@ -155,7 +156,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
       {(row.acceptanceId || current || row.canCancel) && <SectionCard title="Thanh toán đợt 2 · Tiền thuê còn lại">
         <ApiState vietnamese {...pay} />
         {historical && !current && !pay.loading && <p role="alert">Không tìm thấy giao dịch được chọn.</p>}
-        {stage && !cancelled && <StatusBadge status={stage} label={rentalPaymentLabels[stage] ?? stage} />}
+        {stage && !cancelled && <PaymentStatus status={stage} label={rentalPaymentLabels[stage] ?? stage} />}
         {!cancelled && row.balanceVnd === 0 && <p role="status">{row.activatedAt ? 'Hợp đồng đã kích hoạt.' :
           'Số dư 0 ₫. Hệ thống đang xử lý kích hoạt.'}</p>}
         {!cancelled && row.balanceVerifiedAt && <p role="status">Đã ghi nhận {formatVnd(row.balanceVnd)}. Bạn không cần thanh toán lại.</p>}
@@ -176,7 +177,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
         </div>
         {pay.data?.length > 0 && <details className="rental-equipment-group">
           <summary>Lịch sử giao dịch</summary>
-          <ul>{pay.data.map(payment => <li key={payment.orderCode}>#{payment.orderCode} · {formatVnd(payment.amountVnd)} · {rentalPaymentLabels[payment.status] ?? 'Không xác định'}
+          <ul>{pay.data.map(payment => <li key={payment.orderCode}>#{payment.orderCode} · {formatVnd(payment.amountVnd)} · <PaymentStatus status={payment.status} label={rentalPaymentLabels[payment.status] ?? 'Không xác định'} />
             {payment.actualLinkExpiresAt && ' · Hạn link ' + displayVietnameseTime(payment.actualLinkExpiresAt)}</li>)}</ul>
         </details>}
       </SectionCard>}
@@ -206,10 +207,10 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
         <p>{row.snapshot.customerName} · {row.snapshot.address}</p>
         <dl className="rental-finance">
           <div><dt>Tổng tiền thuê thiết bị</dt><dd>{formatVnd(row.rentalVnd)}</dd></div>
-          <div><dt>Phí CropFlex</dt><dd>{formatVnd(row.cropFlexVnd)}</dd></div>
+          {row.cropFlexVnd > 0 && <div><dt>Phí CropFlex</dt><dd>{formatVnd(row.cropFlexVnd)}</dd></div>}
           <div className="rental-finance-total"><dt>Tổng giá trị hợp đồng</dt><dd>{formatVnd(row.rentalVnd + row.cropFlexVnd)}</dd></div>
           <div><dt>Đã thanh toán cọc</dt><dd>{formatVnd(row.depositVnd)}</dd></div>
-          <div><dt>Đã thanh toán CropFlex</dt><dd>{formatVnd(row.cropFlexVnd)}</dd></div>
+          {row.cropFlexVnd > 0 && <div><dt>Đã thanh toán CropFlex</dt><dd>{formatVnd(row.cropFlexVnd)}</dd></div>}
           <div className="rental-finance-total"><dt>{cancelled ? 'Tiền thuê chưa thanh toán khi hủy' : 'Tiền thuê còn lại'}</dt><dd>{formatVnd(row.balanceVerifiedAt ? 0 : row.balanceVnd)}</dd></div>
         </dl>
         {!cancelled && !row.acceptanceId && !row.balanceVerifiedAt && row.balanceVnd > 0 && <p>Thanh toán tiền thuê còn lại sau khi nghiệm thu lắp đặt.</p>}
@@ -259,7 +260,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
               <dl className="farm-detail-grid">
                 <div><dt>Tên doanh nghiệp</dt><dd>{configuration.data.company}</dd></div>
                 <div><dt>Địa chỉ</dt><dd>{configuration.data.address}</dd></div>
-                <div><dt>Mã số thuế</dt><dd>{configuration.data.taxId}</dd></div>
+                <div><dt>Mã số thuế</dt><dd>{configuration.data.taxId || '—'}</dd></div>
                 <div><dt>Người đại diện</dt><dd>{configuration.data.representative}</dd></div>
                 <div><dt>Liên hệ</dt><dd>{configuration.data.contact}</dd></div>
               </dl>
@@ -272,6 +273,10 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
           {!row.requestId && <p>Cần xác nhận hồ sơ đã thanh toán và liên kết chủ trang trại.</p>}
           {row.requestId && !tenant.loading && !tenant.error && tenant.data?.status !== 'APPROVED' &&
             <p>Cần duyệt thông tin bên thuê trước khi phát hành.</p>}
+          {row.termsReviewRequired && <p role="status">
+            Cần rà soát và lưu điều khoản hợp lệ trước khi phát hành hợp đồng mới.
+            {' '}<Link to={termsSettingsPath}>Mở cấu hình điều khoản</Link>
+          </p>}
           {row.canPublish && <p>Có thể phát hành bản PDF để khách hàng xác nhận.</p>}
           {row.canPublish && <button className={primaryButton} type="button" disabled={busy} onClick={() => run('/publish')}>Phát hành hợp đồng</button>}
         </> : <p>Hợp đồng đang chờ phát hành.</p>}
@@ -296,7 +301,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
       }}>
         <div className="rental-cancellation-context">
           <strong>HĐ-{row.id} · {row.snapshot.customerName} · {row.snapshot.farmName}</strong>
-          <p>Tiền thuê chưa thanh toán <strong>{formatVnd(row.balanceVnd)}</strong> · {rentalPaymentLabels[stage] ?? stage}</p>
+          <p>Tiền thuê chưa thanh toán <strong>{formatVnd(row.balanceVnd)}</strong> · <PaymentStatus status={stage} label={rentalPaymentLabels[stage] ?? stage} /></p>
           <p>Hệ thống sẽ đối soát PayOS trước khi hủy. Thiết bị tại nông trại chuyển sang chờ thu hồi. Chính sách tài chính áp dụng theo bản hợp đồng đã ký.</p>
         </div>
         {cancelError && <p role="alert">{cancelError}</p>}
