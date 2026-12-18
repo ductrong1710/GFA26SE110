@@ -31,11 +31,12 @@ std::string ConfigurationManager::requestMessage(JsonVariantConst body, const st
     return std::string("PUT\n") + RuntimeSettings::get().deviceCode.c_str() + "\n" + nonce + "\n" + std::to_string(body["configurationId"].as<int>()) + "\n" +
         std::to_string(body["version"].as<int>()) + "\n" + body["payloadHash"].as<const char*>() + "\n" + body["payloadJson"].as<const char*>();
 }
-const char* ConfigurationManager::validate(JsonVariantConst envelope, Settings& settings, bool restoring) {
-    const std::string raw = envelope["payloadJson"].as<const char*>();
+const char* ConfigurationManager::validate(JsonDocument& doc, Settings& settings, bool restoring) {
+    const std::string raw = doc["payloadJson"].as<const char*>();
     if (raw.size() > 4096) return "PAYLOAD_TOO_LARGE";
-    if (!ProvisionCrypto::equal(ProvisionCrypto::hash(raw), envelope["payloadHash"].as<const char*>())) return "HASH_MISMATCH";
-    DynamicJsonDocument doc(8192);
+    if (!ProvisionCrypto::equal(ProvisionCrypto::hash(raw), doc["payloadHash"].as<const char*>())) return "HASH_MISMATCH";
+    // deserializeJson clears the envelope. All metadata and payload bytes
+    // needed afterwards are already owned by the caller or by raw.
     if (deserializeJson(doc, raw.c_str(), raw.size(), DeserializationOption::NestingLimit(8)) || doc.overflowed()) return "INVALID_PAYLOAD";
     if (!doc["schemaVersion"].is<int>() || doc["schemaVersion"] != 1 || !doc["farmId"].is<int>() || doc["farmId"] != RuntimeSettings::get().farmId ||
         !doc["zoneId"].is<int>() || doc["zoneId"] != RuntimeSettings::get().zoneId || !doc["sensorNodeId"].is<int>() || doc["sensorNodeId"] != RuntimeSettings::get().nodeId ||
@@ -117,11 +118,13 @@ bool ConfigurationManager::begin() {
     const auto read = store_.read(Active, bytes.get(), 6144, length);
     if (read == ReadResult::Missing) { ready_ = initialize(settings_); return ready_; }
     if (read != ReadResult::Ok) { current_.status = "ERROR"; current_.error = "STORAGE_FAILURE"; return false; }
-    DynamicJsonDocument envelope(8192); const std::string raw(bytes.get(), length);
+    const std::string raw(bytes.get(), length);
+    bytes.reset();
+    DynamicJsonDocument envelope(workspaceBytes(length));
     if (!decode(raw, envelope)) { current_.status = "ERROR"; current_.error = "STORAGE_FAILURE"; return false; }
     current_ = {envelope["configurationId"], envelope["version"], envelope["payloadHash"].as<const char*>(), "ERROR", "APPLY_FAILED"};
     Settings next;
-    if (const auto error = validate(envelope.as<JsonVariantConst>(), next, true)) { current_.error = error; return false; }
+    if (const auto error = validate(envelope, next, true)) { current_.error = error; return false; }
     if (!initialize(next)) return false;
     settings_ = next; ready_ = true; current_.status = "APPLIED"; current_.error.clear(); return true;
 }
@@ -149,24 +152,28 @@ bool ConfigurationManager::sample(Measurement& record) {
     return record.measurementCount > 0;
 }
 ProvisioningResult ConfigurationManager::apply(const std::string& raw) {
-    DynamicJsonDocument envelope(8192);
-    if (!decode(raw, envelope)) return {0, 0, "", "ERROR", "INVALID_PAYLOAD"};
-    ProvisioningResult result{envelope["configurationId"], envelope["version"], envelope["payloadHash"].as<const char*>(), "ERROR", ""};
-    if (!ready_) { result.error = "STORAGE_FAILURE"; return result; }
-    if (result.id < current_.id || (result.id == current_.id && (result.version != current_.version || result.hash != current_.hash))) {
-        result.error = "STALE_CONFIGURATION"; return result;
-    }
     Settings next;
-    if (const auto error = validate(envelope.as<JsonVariantConst>(), next)) { result.error = error; return result; }
+    ProvisioningResult result;
+    {
+        DynamicJsonDocument envelope(workspaceBytes(raw.size()));
+        if (!decode(raw, envelope)) return {0, 0, "", "ERROR", "INVALID_PAYLOAD"};
+        result = {envelope["configurationId"], envelope["version"], envelope["payloadHash"].as<const char*>(), "ERROR", ""};
+        if (!ready_) { result.error = "STORAGE_FAILURE"; return result; }
+        if (result.id < current_.id || (result.id == current_.id && (result.version != current_.version || result.hash != current_.hash))) {
+            result.error = "STALE_CONFIGURATION"; return result;
+        }
+        if (const auto error = validate(envelope, next)) { result.error = error; return result; }
+    }
     if (result.id == current_.id) return current_;
     if (store_.freeBytes() < Config::MIN_FREE_STORAGE_BYTES + raw.size() * 3 || !store_.writeAtomic(Staged, raw.data(), raw.size())) {
         result.error = "STORAGE_FAILURE"; return result;
     }
-    auto bytes = std::unique_ptr<char[]>(new (std::nothrow) char[6144]); size_t length = 0;
+    auto bytes = std::unique_ptr<char[]>(new (std::nothrow) char[raw.size()]); size_t length = 0;
     if (!bytes) { result.error = "STORAGE_FAILURE"; return result; }
-    if (store_.read(Staged, bytes.get(), 6144, length) != ReadResult::Ok || length != raw.size() || memcmp(bytes.get(), raw.data(), length)) {
+    if (store_.read(Staged, bytes.get(), raw.size(), length) != ReadResult::Ok || length != raw.size() || memcmp(bytes.get(), raw.data(), length)) {
         result.error = "STORAGE_FAILURE"; return result;
     }
+    bytes.reset();
     if (!initialize(next)) {
         ready_ = initialize(settings_); result.error = "APPLY_FAILED"; return result;
     }

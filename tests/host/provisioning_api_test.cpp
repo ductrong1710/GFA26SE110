@@ -148,6 +148,41 @@ int main(int argc, char**) {
     http.request("/api/node/config", HTTP_PUT); assert(http.status == 503);
     assert(manager.current().id == 0 && store.files == queueFiles);
     ESP.freeHeap = 40000;
+    // A physical node with a pending queue reported 23912 free bytes before PUT.
+    // Leave room for the HTTP parser and exercise the signed two-driver v2 path.
+    {
+        FaultStore constrained;
+        DriverRegistry pair;
+        ConfigurationManager target(constrained, pair);
+        assert(target.begin());
+        ApiServer endpoint(queue, time, pair, &target);
+        endpoint.begin();
+        auto& wire = *ESP8266WebServer::instance;
+        wire.headers = http.headers;
+        DynamicJsonDocument plan(4096);
+        assert(!deserializeJson(plan, payload(5, 60000)));
+        plan["measurementSchemaVersion"] = 2;
+        plan["sensors"][0]["serial"] = "SENSOR-DHT11-LOT-DHT11-20261214-0001";
+        plan["sensors"][1]["serial"] = "SENSOR-SOIL-RES-LOT-SOIL-20261214-0001";
+        plan["sensors"][0]["channels"]["TEMPERATURE"] = "mf01_4_air_temperature";
+        plan["sensors"][0]["channels"]["HUMIDITY"] = "mf01_4_air_humidity";
+        plan["sensors"][1]["channels"]["SOIL_MOISTURE"] = "mf01_5_soil_moisture";
+        std::string json; serializeJson(plan, json);
+        const auto packet = envelope(1, 1, json);
+        const auto sig = signature(packet);
+        wire.args["plain"] = packet;
+        wire.headers["X-Provisioning-Signature"] = sig;
+        ESP.freeHeap = 19000;
+        wire.request("/api/node/config", HTTP_PUT);
+        checkResponse(wire, sig, "APPLIED");
+        assert(target.dynamic() && constrained.files.at("/node-config.json") == packet);
+        assert(store.files == queueFiles);
+        DriverRegistry restartDrivers;
+        ConfigurationManager restart(constrained, restartDrivers);
+        assert(restart.begin() && restart.dynamic() && restart.current().id == 1);
+        ESP8266WebServer::instance = &http;
+        ESP.freeHeap = 40000;
+    }
     http.request("/api/node/config", HTTP_PUT); checkResponse(http, firstSignature, "APPLIED");
     assert(manager.current().id == 10 && manager.interval() == 12000);
 #if !DEMO_MODE

@@ -19,6 +19,12 @@ public:
     bool dynamic() const { return settings_.dynamic; }
     uint32_t interval() const { return settings_.interval; }
     bool sample(Measurement& record);
+    // The wrapper and the two-driver payload are parsed sequentially. Budget
+    // for the larger document, including slots and copied, terminated strings.
+    static size_t workspaceBytes(size_t bytes) {
+        const size_t capacity = bytes + JSON_OBJECT_SIZE(64) + 128;
+        return capacity < 8192 ? capacity : 8192;
+    }
     static bool decode(const std::string& envelope, JsonDocument& doc);
     static std::string requestMessage(JsonVariantConst body, const std::string& nonce);
 private:
@@ -41,5 +47,5 @@ private:
     ProvisioningResult current_;
     bool ready_ = false;
     bool initialize(const Settings& config);
-    const char* validate(JsonVariantConst envelope, Settings& settings, bool restoring = false);
+    const char* validate(JsonDocument& doc, Settings& settings, bool restoring = false);
 };

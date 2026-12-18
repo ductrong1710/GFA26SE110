@@ -37,16 +37,22 @@ void ApiServer::configuration(bool write) {
     if (nonce.size() != 32 || nonce.find_first_not_of("0123456789abcdef") != std::string::npos) { error(400, ErrorCodes::INVALID_REQUEST, "Invalid nonce"); return; }
     std::string raw, message;
     if (write) {
-        // Body is already bounded by the HTTP parser. Reserve headroom for two JSON documents,
-        // copied strings, flash readback and Wi-Fi before allocating or mutating configuration.
-        const size_t bodySize = server_.arg("plain").length();
-        if (ESP.getFreeHeap() < 22000 + 3 * bodySize) {
+        // Keep headroom for Wi-Fi, LittleFS, HMAC and allocator overhead. Only
+        // one JSON workspace and two body-sized strings coexist at peak.
+        const auto& body = server_.arg("plain");
+        const size_t bodySize = body.length();
+        if (bodySize > Config::MAX_PROVISIONING_BODY_BYTES) {
+            error(413, ErrorCodes::BODY_TOO_LARGE, "Body exceeds configured limit"); return;
+        }
+        const size_t workspace = ConfigurationManager::workspaceBytes(bodySize);
+        if (ESP.getFreeHeap() < 8192 + workspace + 2 * bodySize) {
             error(503, ErrorCodes::INTERNAL_ERROR, "Insufficient memory for provisioning"); return;
         }
         String type = server_.header("Content-Type"); type.toLowerCase();
         if (type != "application/json" || server_.hasHeader("Transfer-Encoding")) { error(415, ErrorCodes::INVALID_REQUEST, "Use JSON"); return; }
-        raw = server_.arg("plain").c_str();
-        DynamicJsonDocument envelope(8192);
+        raw.assign(body.c_str(), bodySize);
+        DynamicJsonDocument envelope(workspace);
+        if (!envelope.capacity()) { error(503, ErrorCodes::INTERNAL_ERROR, "Insufficient memory for provisioning"); return; }
         if (!ConfigurationManager::decode(raw, envelope)) { error(400, ErrorCodes::INVALID_REQUEST, "Invalid configuration envelope"); return; }
         message = ConfigurationManager::requestMessage(envelope.as<JsonVariantConst>(), nonce);
     } else {
