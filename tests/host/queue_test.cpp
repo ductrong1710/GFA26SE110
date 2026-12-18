@@ -25,6 +25,9 @@ int main() {
     assert(reboot.acknowledge("SENSOR-001-1") == AckResult::NotPending);
     assert(reboot.acknowledge("OTHER-65") == AckResult::NotPending);
     assert(reboot.acknowledge("SENSOR-001-065") == AckResult::NotPending);
+    assert(reboot.acknowledge("SENSOR-001-4294967361") == AckResult::NotPending);
+    assert(reboot.acknowledge("SENSOR-001-65x") == AckResult::NotPending);
+    assert(reboot.acknowledge("SENSOR-001--65") == AckResult::NotPending);
     assert(reboot.acknowledge("SENSOR-001-999") == AckResult::NotPending);
     fs.failRename = true;
     assert(reboot.acknowledge("SENSOR-001-65") == AckResult::Error);
@@ -84,5 +87,14 @@ int main() {
     // Corrupt committed metadata must never reset sequence and reuse identity.
     fs.files["/sequence0"] = "corrupt";
     MeasurementQueue corrupt(fs); assert(!corrupt.begin());
+    MemoryStore ordered;
+    MeasurementQueue backlog(ordered);
+    assert(backlog.begin());
+    for (int i = 0; i < 7; ++i) assert(backlog.append(first) == SaveResult::Saved);
+    assert(backlog.acknowledge("SENSOR-001-4") == AckResult::Acked);
+    assert(backlog.acknowledge("SENSOR-001-7") == AckResult::Acked);
+    assert(backlog.acknowledge("SENSOR-001-4") == AckResult::NotPending);
+    assert(backlog.pendingCount() == 5 && backlog.firstAfter(4) == 3);
+    assert(backlog.readAt(3, read) && read.sequence == 5);
     puts("queue_test: passed");
 }

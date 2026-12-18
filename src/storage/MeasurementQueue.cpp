@@ -138,16 +138,25 @@ bool MeasurementQueue::readAt(size_t index, Measurement& record) {
 }
 AckResult MeasurementQueue::acknowledge(const char* id) {
     if (!healthy_) return AckResult::Error;
-    // Comparing canonical IDs forbids ranges, prefixes and alternate number spellings.
-    for (size_t i = 0; i < count_; ++i) {
-        char expected[80]; MeasurementCodec::recordId(pending_[i],expected,sizeof(expected));
-        if (strcmp(id,expected) != 0) continue;
-        char from[32],to[32]; pathFor(pending_[i],false,from,sizeof(from)); pathFor(pending_[i],true,to,sizeof(to));
-        if (!store_.rename(from,to)) { healthy_ = false; return AckResult::Error; }
-        for (size_t j = i + 1; j < count_; ++j) pending_[j - 1] = pending_[j];
-        --count_; full_ = false; return AckResult::Acked;
+    // Use the numeric suffix only as a lookup hint. Device codes may contain
+    // hyphens, and only an exact, canonical full ID may authorize a rename.
+    const char* suffix = id ? strrchr(id, '-') : nullptr;
+    if (!suffix || suffix[1] < '1' || suffix[1] > '9') return AckResult::NotPending;
+    uint32_t sequence = 0;
+    for (const char* p = suffix + 1; *p; ++p) {
+        if (*p < '0' || *p > '9') return AckResult::NotPending;
+        const uint32_t digit = static_cast<uint32_t>(*p - '0');
+        if (sequence > (UINT32_MAX - digit) / 10) return AckResult::NotPending;
+        sequence = sequence * 10 + digit;
     }
-    return AckResult::NotPending;
+    auto found = std::lower_bound(pending_, pending_ + count_, sequence);
+    if (found == pending_ + count_ || *found != sequence) return AckResult::NotPending;
+    char expected[80]; MeasurementCodec::recordId(sequence,expected,sizeof(expected));
+    if (strcmp(id,expected) != 0) return AckResult::NotPending;
+    char from[32],to[32]; pathFor(sequence,false,from,sizeof(from)); pathFor(sequence,true,to,sizeof(to));
+    if (!store_.rename(from,to)) { healthy_ = false; return AckResult::Error; }
+    std::move(found + 1, pending_ + count_, found);
+    --count_; full_ = false; return AckResult::Acked;
 }
 void MeasurementQueue::update() {
     if (!healthy_) return;
