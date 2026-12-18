@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { session } from '../api/session'
 
-export function useApiQuery(key, load, enabled = true, pollInterval = 0, { keepDataOnReload = false } = {}) {
+export function useApiQuery(key, load, enabled = true, pollInterval = 0, { keepDataOnReload = false, paused = false } = {}) {
   const [result, setResult] = useState({ key: null, data: null, loading: enabled, error: null })
   const [revision, setRevision] = useState(0)
   const resourceKey = `${session.identity()}:${key}:`
@@ -21,7 +21,8 @@ export function useApiQuery(key, load, enabled = true, pollInterval = 0, { keepD
     }))
   }, [requestKey])
   useEffect(() => {
-    if (!enabled) return
+    // Keep the matching snapshot mounted while a hidden tab suspends network activity.
+    if (!enabled || paused) return
     const controller = new AbortController()
     let timer
     const fetchData = async () => {
@@ -51,7 +52,7 @@ export function useApiQuery(key, load, enabled = true, pollInterval = 0, { keepD
     fetchData()
     return () => { controller.abort(); clearTimeout(timer) }
     // The serialized key describes the request; caller closures are deliberately not dependencies.
-  }, [requestKey, enabled, pollInterval, keepDataOnReload])
+  }, [requestKey, enabled, paused, pollInterval, keepDataOnReload])
   const { data, loading, error } = enabled && matches(result) ? result : { data: null, loading: enabled, error: null }
   return { data, loading, error, reload, replaceData }
 }

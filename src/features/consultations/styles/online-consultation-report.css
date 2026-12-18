@@ -136,6 +136,26 @@
 .online-zone-illustration--fields > span { padding: .15rem .45rem; background: var(--ui-card); border: 1px solid var(--ui-border); border-radius: 3px; }
 .online-report-fields, .online-report-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 .online-report-installation-picker { width: 100%; min-width: 0; }
+.online-installation-field { display: grid; gap: 7px; min-width: 0; }
+.online-installation-host { grid-column: 1 / -1; min-width: 0; overflow-x: auto; }
+.online-installation-host:empty { display: none; }
+/* Keep the calendar in the form's scroll flow even near the bottom of the viewport. */
+.online-installation-host .online-installation-calendar {
+  position: static !important;
+  width: fit-content;
+  padding: 4px;
+}
+@media (max-width: 440px) {
+  .online-installation-calendar .ant-picker-datetime-panel .ant-picker-date-panel {
+    width: min(260px, calc(100vw - 112px));
+  }
+  .online-installation-calendar .ant-picker-datetime-panel .ant-picker-time-panel-column { width: 44px; }
+  .online-installation-calendar .ant-picker-time-panel-column .ant-picker-time-panel-cell .ant-picker-time-panel-cell-inner {
+    width: auto;
+    padding-inline: 0;
+    text-align: center;
+  }
+}
 .online-report-facts dd { margin: .25rem 0 0; overflow-wrap: anywhere; }
 .online-report-facts dt { font-weight: 650; }
 .online-report-map { min-width: 0; display: grid; gap: .5rem; }

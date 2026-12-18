@@ -13,9 +13,18 @@ const html = '<html><head><meta name="viewport" content="width=device-width,init
 const source = `import React from 'react';import{createRoot}from'react-dom/client';
 import DeviceBootstrap from '/src/features/sensors/components/DeviceBootstrap.jsx';
 import InstallationConnections from '/src/features/installations/components/InstallationConnections.jsx';
+import AutomaticSetupStatus from '/src/features/installations/components/AutomaticSetupStatus.jsx';
+import '/src/shared/styles/management.css';
+import '/src/features/installations/styles/installation-field-workspace.css';
 import '/src/shared/styles/app-ui.css';import '/src/shared/styles/operations.css';
-createRoot(document.getElementById('root')).render(<div className="app-ui">{location.search.includes('installation') ? <InstallationConnections jobId={42} revision={1} farmName="Nông trại thử nghiệm" zones={[{id:1,name:'Zone A'},{id:2,name:'Zone B'}]} /> : <DeviceBootstrap nodeId={7}/>}</div>);`
-const server = await createServer({ configFile: false, envDir: false, plugins: [react(), {
+const overview = { revision:1, canLinkFarm:true, devices:[
+  { serialId:44, deploymentRole:'UAV_GATEWAY', equipmentScope:'FARM', lineId:1, positionConfirmed:true },
+  { serialId:22, deploymentRole:'SENSOR_GATEWAY', serial:'SG-22', zoneId:2, positionConfirmed:true }
+], wiring:[{gatewaySerialId:22, sensorSerialId:30, pin:'GPIO5'}] }
+createRoot(document.getElementById('root')).render(<div className="app-ui">{location.search.includes('overview') ?
+  <AutomaticSetupStatus jobId={42} selectedZone="2" view={overview}/> :
+  location.search.includes('installation') ? <InstallationConnections jobId={42} revision={1} farmName="Nông trại thử nghiệm" zones={[{id:1,name:'Zone A'},{id:2,name:'Zone B'}]} /> : <DeviceBootstrap nodeId={7}/>}</div>);`
+const server = await createServer({ configFile: false, envDir: false, cacheDir: 'node_modules/.vite-bootstrap', plugins: [react(), {
   name: 'bootstrap-fixture', resolveId(id) { if (id === '/__bootstrap_fixture.jsx') return id },
   load(id) { if (id === '/__bootstrap_fixture.jsx') return source },
   configureServer(s) { s.middlewares.use(async (req, res, next) => {
@@ -62,6 +71,7 @@ try {
   for (const width of [1440, 768, 390]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] })
     const page = await context.newPage(); const calls = []; const errors = []; let prepared
+    let failOverview = false
     page.on('pageerror', e => errors.push(e.message))
     await context.route('**/*', route => {
       const url = new URL(route.request().url())
@@ -86,6 +96,10 @@ try {
           boards: [{ code: 'BOARD', pins: [4,5].map(n => ({ code: 'GPIO'+n, signal: 'DIGITAL', label: 'GPIO'+n })) }],
           drivers: [{ code: 'DHT11', signal: 'DIGITAL' }] })
         if (url.pathname.includes('/device-setup/')) {
+          if (failOverview) {
+            failOverview = false
+            return route.fulfill({ status: 503, json: { success: false, message: 'Service unavailable' } })
+          }
           const serial = Number(url.pathname.split('/').at(-1))
           return ok({ jobId:42,serialId:serial,revision:1,farmName:'Nông trại thử nghiệm',zoneName:serial===11?'Zone A':'Zone B',
             serial:'SG-'+serial,name:'ESP-'+serial,canEdit:serial!==55,blockedReason:serial===55?'Chưa liên kết Sensor Node':null,
@@ -94,7 +108,8 @@ try {
             sensors:[{serialId:21,name:'DHT11',serial:'DHT-21',driverCode:'DHT11',definition:{
               requiredPins:['data'],pinConstraints:{data:[4,5]},measurements:[{measurementCode:'TEMPERATURE',defaultChannelCode:'temperature'}],
               configurationSchema:{type:'object',properties:{pin:{type:'integer'}}} }}],checks:[{code:'configuration',label:'ESP8266 áp dụng cấu hình',status:'WAITING'}],
-            configuration:serial===11 ? (prepared ? {configuration:prepared} : null) : {configuration:{setupSensors:[],sensors:[]}} })
+            configuration:serial===11 ? (prepared ? {configuration:prepared} : null) :
+              {version:3, configuration:{commissioningScope:'GROUND_COMMISSIONING',setupSensors:[],sensors:[]}} })
         }
         if (url.pathname.includes('/sensor-configurations/')) return ok({ history: [], sensors: [] })
         if (url.pathname.endsWith('/bootstrap')) {
@@ -146,6 +161,31 @@ try {
     }
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     assert.deepEqual(calls, [11,22].map(id => `/api/installation-jobs/42/field-work/sensor-gateways/${id}/bootstrap`))
+    failOverview = true
+    await page.goto('http://127.0.0.1:5183/__bootstrap_fixture?overview')
+    await expect(page.getByRole('alert')).toContainText('Chưa tải được trạng thái thiết bị')
+    await expect(page.getByRole('button', { name: 'Copy cấu hình ESP8266' })).toHaveCount(0)
+    assert.equal(calls.length, 2)
+    await page.screenshot({ path: `test-results/bootstrap/overview-error-${width}.png`, fullPage: true })
+    await page.getByRole('button', { name: 'Tải lại trạng thái' }).click()
+    await expect(page.getByText('SG-22', { exact:true })).toBeVisible()
+    await expect(page.getByText(/Cấu hình v3/)).toBeVisible()
+    const copy = page.getByRole('button', { name:'Copy cấu hình ESP8266' })
+    await expect(copy).toBeEnabled()
+    assert.equal(calls.length, 2)
+    await page.screenshot({ path:`test-results/bootstrap/overview-${width}.png`, fullPage:true })
+    await copy.click()
+    const setup = page.getByRole('dialog', { name:'Cấu hình ESP8266' })
+    await expect(setup.getByText(/Zone B · SG-22/)).toBeVisible()
+    await expect(setup.getByText(config.deviceSecret)).toHaveCount(0)
+    await setup.getByRole('button', { name:'Sao chép JSON cấu hình' }).click()
+    await expect(setup.getByText(/Đã sao chép/)).toBeVisible()
+    assert.deepEqual(JSON.parse(await page.evaluate(() => navigator.clipboard.readText())),
+      { ...config, deviceCode:'ESP-22', nodeId:122, zoneId:2 })
+    assert.deepEqual(calls.slice(2), ['/api/installation-jobs/42/field-work/sensor-gateways/22/bootstrap'])
+    await page.keyboard.press('Escape')
+    await expect(setup).toHaveCount(0)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     assert.deepEqual(errors, [])
     await context.close()
   }

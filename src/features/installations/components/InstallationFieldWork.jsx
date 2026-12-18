@@ -27,7 +27,7 @@ import { isPointInsidePolygon } from '../../../shared/utils/geo'
 import { hasPosition } from '../utils/installationPlacement'
 import '../../consultations/styles/consultation-detail.css'
 import '../styles/installation-field-workspace.css'
-import { actions, button, primary } from '../constants/fieldWork.js'
+import { actions, button, primary, setupWriteTimeout } from '../constants/fieldWork.js'
 import { ReportVersionList, FieldReportContent, ReportTestEvidence } from './FieldReportContent.jsx'
 import { StockReturnDialog, WarehouseReturns } from './StockReturnDialog.jsx'
 import { InstallationActualTimes, TripProgress } from './TripProgress.jsx'
@@ -120,7 +120,10 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
     setError('')
     try {
       const confirmingReplacement = dialog?.type === 'setup' && replacement?.replacementSerialId === dialog.data?.serialId
+      const preparesDevices = (pathname === '/reports/draft' && (data.wiring != null || data.retryAutomaticSetup)) ||
+        (pathname === '/connections/assign-uav' && data.confirmFarm)
       await api.request(path + pathname, {
+        ...(preparesDevices && { timeout: setupWriteTimeout }),
         method, retry: false, toast: !confirmingReplacement, body: { ...data, expectedRevision },
       })
       if (placementSerialId != null) {
@@ -376,7 +379,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
 
     </>}
     {!view.requiresActualBoundary && trip.installationStartedAt && (show('devices') || opened.has('devices')) && <div hidden={!show('devices')}>
-      <InstallationConnections jobId={job.id} revision={view.revision}
+      <InstallationConnections activeTab={show('devices')} jobId={job.id} revision={view.revision}
       farmName={view.surveyGeometry?.farmName ?? job.farmName} zones={view.zones} selectedZone={selectedZone}
       devices={view.devices} onCheckGateway={edit && !zoneSetup ? openPlacement : undefined}
       wiring={view.draft?.wiring ?? view.wiring ?? []} onSaveWiring={edit && !zoneSetup ? wiring =>
@@ -397,7 +400,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
         key={job.id + ':' + trip.id} path={path + '/ground-tests'} view={view}
         canPrepare={edit && view.status === 'IN_PROGRESS' && !view.farmLinked}
         onDevices={() => goToWork('devices')} />}
-      <InstallationTests jobId={job.id} revision={view.revision} requiresMount={view.canLinkFarm && !view.farmLinked}
+      <InstallationTests activeTab={show('tests')} jobId={job.id} revision={view.revision} requiresMount={view.canLinkFarm && !view.farmLinked}
         canWork={edit} farmName={view.surveyGeometry?.farmName ?? job.farmName} farmBoundary={view.farmBoundary}
         activeSensors={new Set(view.devices.filter(device => device.positionConfirmed).map(device => device.serialId))}
         onReport={() => goToWork('reports')}

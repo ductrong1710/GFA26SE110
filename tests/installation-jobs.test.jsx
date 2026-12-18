@@ -367,6 +367,53 @@ it.each([null, 5])('submits the selected sensor fault without asking for the spa
   expect(change).toHaveBeenCalledWith('/devices/1/faults', { reason: 'Không có tín hiệu', images: [], replacementSerialId: selectedSpareId })
 })
 
+it('restores the sole main gateway and saved positions without overwriting GPS or guessing a digital pin', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  const shape = { confirmedOnSite: true, boundary: { type: 'Polygon', coordinates: [[[106, 10], [107, 10], [107, 11], [106, 11], [106, 10]]] } }
+  const gateway = { zoneId: 1, lineId: 1, serialId: 11, serial: 'ESP-11', name: 'NodeMCU', sensorBoardCode: 'BOARD',
+    deploymentRole: 'SENSOR_GATEWAY', positionConfirmed: true, latitude: 10.2, longitude: 106.3, notes: 'Gateway A' }
+  const sensor = { ...gateway, deploymentRole: 'SENSOR', serialId: 15, serial: 'DHT-15', name: 'DHT11', driverCode: 'DHT11',
+    latitude: 10.25, rawGpsLatitude: 10.24, rawGpsLongitude: 106.29, positionAdjustmentReason: 'Cạnh luống', notes: 'Vườn A' }
+  const view = { revision: 8, zones: [{ id: 1, name: 'Zone A' }], actualGeometry: { farm: shape, zones: [{ zoneId: 1, shape }] },
+    faults: [{ serialId: 12 }], devices: [gateway, sensor, { ...gateway, serialId: 12, serial: 'FAULTY' },
+      { ...gateway, serialId: 13, serial: 'SPARE', lineId: null }, { ...gateway, serialId: 14, serial: 'OTHER', zoneId: 2 }] }
+  const request = vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('catalog')
+    ? { drivers: [{ code: 'DHT11', signal: 'DIGITAL' }],
+      boards: [{ code: 'BOARD', pins: ['GPIO4', 'GPIO5'].map(code => ({ code, label: code, signal: 'DIGITAL' })) }] }
+    : { ...view, revision: 9 })
+  render(<ZonePlacement view={view} path="/field" setPending={vi.fn()} reload={vi.fn()} workspaceLink="/workspace" />)
+  expect(screen.getByLabelText('Sensor Gateway').closest('.placement-picker').textContent).toContain('ESP-11')
+  screen.getByText('Vị trí đã lưu · 10.2, 106.3')
+  fireEvent.click(screen.getByRole('button', { name: 'Chỉnh sửa Gateway' }))
+  expect(screen.getByLabelText('Vĩ độ').value).toBe('10.2')
+  expect(screen.getByRole('textbox').value).toBe('Gateway A')
+  expect(screen.getByRole('button', { name: 'Cập nhật' }).disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Hủy' }))
+  fireEvent.click(screen.getByRole('button', { name: /DHT-15.*Chọn chân nối/ }))
+  await screen.findByRole('option', { name: 'GPIO4' })
+  expect(screen.getByLabelText('Vĩ độ').value).toBe('10.25')
+  expect(screen.getByLabelText('Chân kết nối').value).toBe('')
+  const save = screen.getByRole('button', { name: 'Lưu kết nối' })
+  expect(save.disabled).toBe(true)
+  fireEvent.change(screen.getByLabelText('Chân kết nối'), { target: { value: 'GPIO5' } })
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Ghi chú mới' } })
+  vi.spyOn(window, 'confirm').mockReturnValue(false)
+  fireEvent.click(screen.getByRole('button', { name: /Thực tế .*ESP-11/ }))
+  expect(window.confirm).toHaveBeenCalledOnce()
+  expect(screen.getByRole('textbox').value).toBe('Ghi chú mới')
+  const writes = () => request.mock.calls.filter(([, options]) => options?.method === 'PUT')
+  expect(writes()).toHaveLength(0)
+  fireEvent.click(save)
+  await waitFor(() => expect(writes()).toHaveLength(2))
+  expect(writes()[0][1].body).toMatchObject({ expectedRevision: 8, latitude: 10.25, longitude: 106.3,
+    rawGpsLatitude: 10.24, rawGpsLongitude: 106.29, positionAdjustmentReason: 'Cạnh luống' })
+  expect(writes()[0][1].timeout).toBeUndefined()
+  expect(writes()[1][0]).toMatch(/\/reports\/draft$/)
+  expect(writes()[1][1].retry).toBe(false)
+  expect(writes()[1][1].timeout).toBeGreaterThanOrEqual(60_000)
+  expect(writes()[1][1].body).toMatchObject({ expectedRevision: 9, wiring: [{ sensorSerialId: 15, gatewaySerialId: 11, pin: 'GPIO5' }] })
+})
+
 it('shows only the selected gateway connections and allows direct editing after installation', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   const shape = { confirmedOnSite: true, boundary: { type: 'Polygon', coordinates: [[[106, 10], [107, 10], [107, 11], [106, 10]]] } }
@@ -385,6 +432,11 @@ it('shows only the selected gateway connections and allows direct editing after 
     const popup = document.getElementById(gateway.getAttribute('aria-controls')).parentElement
     fireEvent.click([...popup.querySelectorAll('.placement-serial')].find(el => el.textContent === serial))
   }
+  expect(gateway.closest('.placement-picker').textContent).toContain('Chọn Sensor Gateway')
+  fireEvent.click(screen.getByRole('button', { name: /Thực tế .*SN-5/ }))
+  expect(gateway.closest('.placement-picker').textContent).toContain('SN-2')
+  screen.getByText('Chỉnh sửa kết nối cảm biến · SN-5')
+  fireEvent.click(screen.getByRole('button', { name: 'Hủy chỉnh sửa SN-5' }))
   chooseGateway('SN-1')
   expect(screen.queryByRole('combobox', { name: 'Cảm biến' })).toBeNull()
   screen.getByRole('button', { name: 'Chỉnh sửa SN-3' })
@@ -603,5 +655,18 @@ it('blocks a mismatched readiness scope and handles revoked access on refresh', 
   fireEvent.click(box)
   expect(await screen.findByText(/không còn quyền kiểm thử/)).toBeTruthy()
   expect(screen.getByText('Bắt đầu kiểm thử mặt đất').disabled).toBe(true)
+  expect(request.mock.calls.every(([, options]) => !options.method)).toBe(true)
+})
+
+it('labels the last ground status during a timeout and hides it after access is revoked', async () => {
+  const request = vi.spyOn(api, 'request').mockResolvedValueOnce([prepared])
+    .mockRejectedValueOnce(Object.assign(new Error('Hệ thống phản hồi quá chậm.'), { status: 0 }))
+    .mockRejectedValueOnce(Object.assign(new Error(), { status: 403 }))
+  render(<InstallationGroundTests path={groundPath} view={groundView} canPrepare />)
+  expect(await screen.findByText(/Trạng thái gần nhất.*Chờ Raspberry Pi bắt đầu/)).toBeTruthy()
+  expect(screen.queryByText('Hủy phiên')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại' }))
+  expect(await screen.findByText(/không còn quyền kiểm thử/)).toBeTruthy()
+  expect(screen.queryByText(/Trạng thái gần nhất/)).toBeNull()
   expect(request.mock.calls.every(([, options]) => !options.method)).toBe(true)
 })

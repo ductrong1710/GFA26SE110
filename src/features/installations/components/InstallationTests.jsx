@@ -38,9 +38,9 @@ const stateLabel = attempt => attempt.state === 'Synchronized'
   ? passedCount(attempt) === sensorCount(attempt) && sensorCount(attempt) > 0 ? 'Kiểm thử đạt' : 'Kiểm thử chưa đạt'
   : attempt.state === 'Syncing' ? attempt.deadlineAt ? 'Đang đồng bộ' : 'Đang chờ kết nối' : states[attempt.state]
 
-export default function InstallationTests({ jobId, revision, canWork, requiresMount, farmName, farmBoundary, activeSensors, onRemediate, onReport }) {
+export default function InstallationTests({ activeTab = true, jobId, revision, canWork, requiresMount, farmName, farmBoundary, activeSensors, onRemediate, onReport }) {
   const path = '/api/installation-jobs/' + jobId + '/field-work/tests'
-  const query = useApiQuery(path, signal => api.request(path, { signal, toast: false }), true, 3000)
+  const query = useApiQuery(path, signal => api.request(path, { signal, toast: false }), true, 3000, { paused: !activeTab })
   const [selected, setSelected] = useState('')
   const [history, setHistory] = useState(false)
   const [location, setLocation] = useState(null)

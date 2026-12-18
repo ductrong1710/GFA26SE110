@@ -4,6 +4,7 @@ import { useApiQuery } from '../../../shared/hooks/useApiQuery'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import ApiState from '../../../shared/components/ApiState'
 import DeviceBootstrap from '../../sensors/components/DeviceBootstrap'
+import { setupStatusTimeout } from '../constants/fieldWork.js'
 import { findInstallationDriver, useInstallationHardware } from '../api/installationHardware'
 
 const button = 'app-ui-button'
@@ -13,9 +14,9 @@ const defaults = schema => schema.default ?? (schema.type === 'object'
 const normalized = pin => String(pin).replace(/^GPIO/, '')
 const classicPin = pin => !pin ? '' : pin === 'A0' ? pin : `GPIO${normalized(pin)}`
 
-export default function DeviceSetupWizard({ jobId, gateway, wiring = [], onClose, onSaved }) {
+export default function DeviceSetupWizard({ activeTab = true, jobId, gateway, wiring = [], onClose, onSaved }) {
   const path = `/api/installation-jobs/${jobId}/device-setup/${gateway.serialId}`
-  const query = useApiQuery(path, signal => api.request(path, { signal }), true, 8000, { keepDataOnReload: true })
+  const query = useApiQuery(path, signal => api.request(path, { signal, timeout: setupStatusTimeout }), true, 8000, { keepDataOnReload: true, paused: !activeTab })
   const guard = useRef({ dirty: false, pending: false })
   const close = () => {
     if (!guard.current.pending && (!guard.current.dirty || window.confirm('Bỏ thay đổi thiết lập chưa lưu?'))) onClose()

@@ -1,11 +1,23 @@
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
+import { setupStatusTimeout } from '../constants/fieldWork.js'
+import DeviceBootstrap from '../../sensors/components/DeviceBootstrap'
 
 function GatewayStatus({ jobId, gateway, issue, revision, retry, pending }) {
   const path = '/api/installation-jobs/' + jobId + '/device-setup/' + gateway.serialId
-  const { data, error } = useApiQuery(path + ':' + revision, signal => api.request(path, { signal }), true, 15000,
+  const { data, error, reload } = useApiQuery(path + ':' + revision,
+    signal => api.request(path, { signal, timeout: setupStatusTimeout }), true, 15000,
     { keepDataOnReload: true })
+  // A failed refresh must not expose a previously authorized dialog or trigger a wiring write.
+  if (error) return <div className="automatic-setup-row">
+    <div><strong>{gateway.serial}</strong>
+      <p role="alert">Chưa tải được trạng thái thiết bị. {error.message}</p>
+    </div>
+    <button type="button" className="app-ui-button" onClick={reload}>Tải lại trạng thái</button>
+  </div>
   const config = data?.configuration
+  // The setup endpoint validates the ESP8266 profile. Only the dialog fetches credentials.
+  const currentSetup = data?.jobId === jobId && data?.serialId === gateway.serialId
   const applied = data?.checks?.find(check => check.code === 'configuration')
   const dynamic = data?.checks?.find(check => check.code === 'revision')
   const credential = data?.checks?.find(check => check.code === 'credential')
@@ -14,7 +26,7 @@ function GatewayStatus({ jobId, gateway, issue, revision, retry, pending }) {
   const ground = config?.configuration?.commissioningScope === 'GROUND_COMMISSIONING'
   const passed = !ground && applied?.status === 'SUCCESS' && config?.sensorGatewayAcknowledgedAt &&
     config.uavGatewayAcknowledgedAt && data?.checks?.some(check => check.code === 'installationTest' && check.status === 'SUCCESS')
-  const problem = error?.message || data?.blockedReason || issue ||
+  const problem = data?.blockedReason || issue ||
     (applied?.status === 'ERROR' && 'ESP8266 báo lỗi cấu hình · ' + applied.message)
   const status = !data ? 'Đang kiểm tra cấu hình…' : !config ? 'Chưa tạo cấu hình từ đấu nối đã lưu.' :
     !config.uavGatewayAcknowledgedAt ? 'Chờ Raspberry Pi xác nhận đã nhận cấu hình.' :
@@ -24,6 +36,13 @@ function GatewayStatus({ jobId, gateway, issue, revision, retry, pending }) {
       ground ? 'Đã áp dụng cấu hình tại mặt đất.' : 'Đã áp dụng cấu hình. Xem kết quả đo tại mục Kiểm thử.'
   return <div className="automatic-setup-row">
     <div><strong>{gateway.serial}</strong>{config && ' · Cấu hình v' + config.version}
+      {currentSetup && data.canEdit && <div>
+        <DeviceBootstrap key={config?.version} jobId={jobId} serialId={gateway.serialId} showMaintenance={false}
+          context={`${data.farmName} · ${data.zoneName} · ${gateway.serial}`}
+          blockedReason={data.bootstrapReady ? null : piKey
+            ? 'Cần cấp khóa truy cập cho Raspberry Pi và kết nối Pi với máy chủ để nhận cấu hình ESP8266.'
+            : 'Chưa có cấu hình ESP8266 còn hiệu lực từ Raspberry Pi.'} />
+      </div>}
       <p>Đã xác nhận lắp đặt{linked && ' · Đã liên kết thiết bị'}</p>
       {passed ? <strong>Kiểm thử đạt</strong> : piKey || credential ? <strong>Đang chờ xác thực phần cứng</strong> :
         linked && applied?.status === 'WAITING' && !problem && <strong>Đang chờ nhận cấu hình</strong>}

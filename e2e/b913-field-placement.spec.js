@@ -129,6 +129,43 @@ for (const width of [390, 768, 1440]) {
     expect(pageErrors).toEqual([])
   })
 
+  test('restores placed devices and selects a Zone sensor from the map at ' + width, async ({ page }, testInfo) => {
+    const { view, submissions, pageErrors } = await setup(page, testInfo, width)
+    view.requiresActualBoundary = true
+    const gateway = { ...view.devices[3], serialId: 5, lineId: 5, zoneId: 10, serial: 'GW-ESP8266-LOT-20261214-01-0001',
+      sensorBoardCode: 'NODEMCU_V2_ESP12E', positionConfirmed: true, latitude: 10.702, longitude: 106.802 }
+    const soil = view.devices[2]
+    Object.assign(soil, { driverCode: 'SOIL_MOISTURE', positionConfirmed: true, latitude: 10.703, longitude: 106.803,
+      serial: 'SENSOR-SOIL-RES-LOT-SOIL-20261214-0001', notes: 'Luống A' })
+    view.devices.push(gateway, { ...soil, serialId: 6, lineId: 6, serial: 'SENSOR-DHT11-LOT-DHT11-20261214-0001',
+      name: 'DHT11', driverCode: 'DHT11', latitude: 10.7026, notes: '' })
+    await page.goto(jobUrl + '/devices/placement?zone=10')
+    const form = page.getByRole('region', { name: 'Xác nhận vị trí lắp đặt thiết bị' })
+    const picker = form.locator('.placement-picker').filter({ has: page.getByRole('combobox', { name: 'Sensor Gateway' }) })
+    await expect(picker).toContainText(gateway.serial)
+    await expect(form.getByText('Vị trí đã lưu · 10.702, 106.802')).toBeVisible()
+    const waiting = form.getByRole('region', { name: 'Cảm biến chờ kết nối' })
+    await expect(waiting.getByRole('button')).toHaveCount(2)
+    await expect(waiting.getByText(soil.serial)).toBeVisible()
+    await expect(waiting.getByText('DHT11', { exact: true })).toBeVisible()
+    await form.locator('fieldset.installation-device-inspector').screenshot({ path: testInfo.outputPath('zone-restored-' + width + '.png') })
+    await form.getByRole('button', { name: 'Thực tế · ' + soil.name + ' · ' + soil.serial }).click()
+    await expect(form.getByLabel('Vĩ độ', { exact: true })).toHaveValue('10.703')
+    await expect(form.getByLabel('Kinh độ', { exact: true })).toHaveValue('106.803')
+    await expect(form.getByLabel('Ghi chú (không bắt buộc)')).toHaveValue(soil.notes)
+    await expect(form.getByRole('combobox', { name: 'Chân kết nối', exact: true })).toHaveValue('A0')
+    await expect(form.getByRole('button', { name: 'Lưu kết nối' })).toBeEnabled()
+    await expect(form.getByText('Loại cảm biến · Cảm biến độ ẩm đất')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1)
+    await form.locator('fieldset.installation-device-inspector').screenshot({ path: testInfo.outputPath('zone-selected-' + width + '.png') })
+    await form.getByRole('button', { name: 'Hủy', exact: true }).click()
+    await form.getByRole('combobox', { name: 'Khu vực', exact: true }).selectOption('11')
+    await expect(picker).toContainText('SG-101')
+    await expect(form.getByText(soil.serial)).toHaveCount(0)
+    expect(submissions).toEqual([])
+    expect(pageErrors).toEqual([])
+  })
+
   test('technician opens placement for the selected Zone only at ' + width, async ({ page }, testInfo) => {
     const { view, pageErrors } = await setup(page, testInfo, width)
     view.requiresActualBoundary = true
@@ -142,6 +179,7 @@ for (const width of [390, 768, 1440]) {
       await expect(page).toHaveURL(jobUrl + '/devices/placement?zone=' + id)
       await expect(placement.getByRole('heading', { name: 'Vị trí lắp đặt · ' + name })).toBeVisible()
       const picker = placement.getByRole('combobox', { name: 'Sensor Gateway', exact: true })
+      await expect(placement.locator('.placement-picker').filter({ has: page.getByRole('combobox', { name: 'Sensor Gateway', exact: true }) })).toContainText(serial)
       await picker.press('ArrowDown')
       await expect(page.locator('.ant-select-item-option-content').filter({ hasText: serial })).toBeVisible()
       await expect(page.locator('.ant-select-item-option-content').filter({ hasText: other })).toHaveCount(0)

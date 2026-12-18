@@ -15,11 +15,11 @@ const primary = button + ' app-ui-button--primary'
 const label = asset => [asset.name, asset.sku, 'Số sê-ri ' + asset.serial].filter(Boolean).join(' · ')
 const eligibleForCluster = asset => asset.canConnectSensors ?? (asset.mountedOnUavSerialId != null)
 
-export default function InstallationConnections({ jobId, revision, farmName, zones, selectedZone, replacementGateway,
+export default function InstallationConnections({ activeTab = true, jobId, revision, farmName, zones, selectedZone, replacementGateway,
   replacementSerialId, openReplacement, onCloseReplacement, savedMessage, onSaved, devices = [], onCheckGateway,
   wiring = [], onSaveWiring, wiringPending, wiringError }) {
   const path = '/api/installation-jobs/' + jobId + '/field-work/connections'
-  const query = useApiQuery(path + ':' + revision, signal => api.request(path, { signal }), true, 8000, { keepDataOnReload: true })
+  const query = useApiQuery(path + ':' + revision, signal => api.request(path, { signal }), true, 8000, { keepDataOnReload: true, paused: !activeTab })
   const [manualDialog, setDialog] = useState(null)
   const [dynamicGateway, setDynamicGateway] = useState(null)
   const view = query.error ? null : query.data
@@ -131,7 +131,7 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
         </section>
       })}
     </>}
-    {setupGateway && view && <DeviceSetupWizard jobId={jobId} gateway={setupGateway} wiring={wiring}
+    {setupGateway && view && <DeviceSetupWizard activeTab={activeTab} jobId={jobId} gateway={setupGateway} wiring={wiring}
       onClose={() => {
         setSetupGateway(null)
         query.reload()

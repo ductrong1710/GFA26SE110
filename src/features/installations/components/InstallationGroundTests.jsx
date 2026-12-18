@@ -3,7 +3,7 @@ import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
 import { displayVietnameseTime as time } from '../../../shared/utils/display'
 import { SectionCard } from '../../../shared/ui'
-import { button, primary } from '../constants/fieldWork'
+import { button, primary, setupStatusTimeout, setupWriteTimeout } from '../constants/fieldWork'
 import { groundError, groundReason, isOpen, selectedIds, sessionLabels } from '../constants/groundTests'
 import { Connections, GroundTestEvidence } from './GroundTestEvidence'
 import '../styles/installation-ground-tests.css'
@@ -44,7 +44,7 @@ function Prepare({ path, view, previous, submit, pending, reload, onDevices, cho
   const valid = ids.length > 0 && ids.length <= 20
   const endpoint = path + '/readiness?' + ids.map(id => 'sensorGatewaySerialIds=' + id).join('&')
   const readiness = useApiQuery(endpoint + ':' + view.revision,
-    signal => api.request(endpoint, { signal }), valid, 10000)
+    signal => api.request(endpoint, { signal, timeout: setupStatusTimeout }), valid, 10000)
   const ready = readiness.error ? null : readiness.data
   const allowed = ready?.canPrepare && ready.scope && selectedIds(ready.scope).join() === ids.join()
   const retry = previous && ids.join() === prior.join()
@@ -81,13 +81,16 @@ export default function InstallationGroundTests({ path, view, canPrepare, onDevi
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState('')
   const operation = useRef(null)
-  const history = useApiQuery(path, signal => api.request(path, { signal }))
+  // Session reads revalidate the scope under the same transaction lock as writes.
+  const history = useApiQuery(path, signal => api.request(path, { signal, timeout: setupWriteTimeout }))
   const sessions = history.data ?? []
   const active = sessions.find(isOpen)
   const current = sessions.find(row => row.sessionId === selected) ?? active ?? sessions[0]
   const url = current && path + '/' + current.sessionId
-  const detail = useApiQuery(url, signal => api.request(url, { signal }), Boolean(current), isOpen(current) ? 4000 : 0)
-  const session = detail.data
+  const detail = useApiQuery(url, signal => api.request(url, { signal, timeout: setupWriteTimeout }), Boolean(current),
+    isOpen(current) ? 4000 : 0, { keepDataOnReload: true })
+  const stale = detail.error?.status === 0 && current
+  const session = detail.error && !stale ? null : detail.data
   const refresh = history.reload
   useEffect(() => {
     if (isOpen(current) && session && !isOpen(session)) refresh()
@@ -105,7 +108,7 @@ export default function InstallationGroundTests({ path, view, canPrepare, onDevi
     setPending(true)
     setError('')
     try {
-      const result = await api.request(endpoint, { method: 'POST', retry: false, toast: false,
+      const result = await api.request(endpoint, { method: 'POST', retry: false, toast: false, timeout: setupWriteTimeout,
         body: { expectedRevision, executionId, ...(sensorGatewaySerialIds && { sensorGatewaySerialIds }) } })
       operation.current = null
       setChosen(null)
@@ -138,9 +141,10 @@ export default function InstallationGroundTests({ path, view, canPrepare, onDevi
     </label>}
     {active && active !== current && <button type="button" className={button} onClick={() => setSelected(active.sessionId)}>Về phiên đang mở</button>}
     <QueryState query={detail} />
-    {session && !detail.error && <>
+    {stale && <p role="status">Đang chờ cập nhật. Trạng thái gần nhất của phiên này là {sessionLabels[session?.state ?? current.state]}.</p>}
+    {session && <>
       <GroundTestEvidence session={session} view={view} />
-      {canPrepare && isOpen(session) && <div className="app-ui-actions">
+      {canPrepare && !detail.error && !detail.loading && isOpen(session) && <div className="app-ui-actions">
         {confirm === session.sessionId ? <>
           <span>Dừng thu mẫu và hủy phiên này?</span>
           <button type="button" className={button} disabled={pending} onClick={() => submit('cancel', session)}>Xác nhận hủy</button>

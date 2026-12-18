@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import InstallationConnections from '../src/features/installations/components/InstallationConnections'
+import AutomaticSetupStatus from '../src/features/installations/components/AutomaticSetupStatus'
 import { api } from '../src/shared/api'
 const assets = [
   { serialId: 11, kind: 'SENSOR_GATEWAY', serial: 'ESP-A', name: 'Board A', zoneId: 1, measurements: [] },
@@ -17,6 +18,81 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = vi.fn()
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
+test('suspends hidden connection requests and refreshes the current revision on return', async () => {
+  vi.useFakeTimers()
+  try {
+    const request = vi.spyOn(api, 'request').mockResolvedValue({ ...view, assets: [] })
+    const panel = (activeTab, revision = 1) =>
+      <InstallationConnections jobId={7} revision={revision} activeTab={activeTab} zones={[{ id: 1, name: 'Zone A' }]} />
+    const { rerender } = render(panel(true))
+    await act(() => vi.advanceTimersByTimeAsync(8000))
+    expect(request).toHaveBeenCalledTimes(2)
+    const signal = request.mock.calls[1][1].signal
+    rerender(panel(false))
+    expect(signal.aborted).toBe(true)
+    rerender(panel(false, 2))
+    await act(() => vi.advanceTimersByTimeAsync(24000))
+    expect(request).toHaveBeenCalledTimes(2)
+    rerender(panel(true, 2))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(request).toHaveBeenCalledTimes(3)
+    expect(request.mock.calls[2][0]).toBe('/api/installation-jobs/7/field-work/connections')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('opens the assigned ESP bootstrap from the map overview only after Pi publication', async () => {
+  const device = { ...assets[0], deploymentRole: 'SENSOR_GATEWAY', positionConfirmed: true }
+  const view = { devices: [device], wiring: [{ gatewaySerialId: 11, sensorSerialId: 55, pin: 'GPIO5' }] }
+  const setup = { jobId: 7, serialId: 11, farmName: 'Farm', zoneName: 'Zone A', canEdit: true,
+    configuration: { version: 3, configuration: { commissioningScope: 'GROUND_COMMISSIONING' } } }
+  const status = vi.spyOn(api, 'request').mockResolvedValueOnce({ ...setup, bootstrapReady: false })
+    .mockResolvedValueOnce({ ...setup, bootstrapReady: true })
+    .mockResolvedValueOnce({ ...setup, canEdit: false, blockedReason: 'Chỉ KTV đang được phân công được thiết lập.' })
+  const get = vi.spyOn(api, 'get').mockRejectedValue(new Error('Cấu hình đã hết hạn'))
+  const overview = revision => <AutomaticSetupStatus jobId={7} selectedZone="1" view={{ ...view, revision }} />
+  const { rerender } = render(overview(1))
+  const action = { name: 'Copy cấu hình ESP8266' }
+  expect((await screen.findByRole('button', action)).disabled).toBe(true)
+  expect(status.mock.calls[0][0]).toBe('/api/installation-jobs/7/device-setup/11')
+  rerender(overview(2))
+  const copy = await screen.findByRole('button', action)
+  expect(copy.disabled).toBe(false)
+  expect(get).not.toHaveBeenCalled()
+  fireEvent.click(copy)
+  await screen.findByText('Cấu hình đã hết hạn')
+  expect(get).toHaveBeenCalledWith('/api/installation-jobs/7/field-work/sensor-gateways/11/bootstrap', {}, expect.any(AbortSignal))
+  expect(screen.queryByRole('button', { name: 'Sao chép JSON cấu hình' })).toBeNull()
+  rerender(overview(3))
+  await screen.findByText('Chỉ KTV đang được phân công được thiết lập.')
+  expect(screen.queryByRole('button', action)).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(get).toHaveBeenCalledTimes(1)
+})
+
+test('reloads only the status after a timeout and keeps credentials inaccessible until Pi publication', async () => {
+  const device = { ...assets[0], deploymentRole: 'SENSOR_GATEWAY', positionConfirmed: true }
+  const status = vi.spyOn(api, 'request').mockRejectedValueOnce(Object.assign(new Error('Hệ thống phản hồi quá chậm. Vui lòng thử lại.'), { status: 0 }))
+    .mockResolvedValueOnce({ jobId: 7, serialId: 11, canEdit: true, bootstrapReady: false,
+      checks: [{ code: 'piCredential', message: 'Cần cấp khóa cho Raspberry Pi.' }] })
+  const read = vi.spyOn(api, 'get')
+  render(<AutomaticSetupStatus jobId={7} selectedZone="1" view={{ revision: 1, devices: [device],
+    wiring: [{ gatewaySerialId: 11, sensorSerialId: 55, pin: 'GPIO5' }] }} />)
+  await screen.findByText(/Hệ thống phản hồi quá chậm/)
+  expect(screen.queryByRole('button', { name: 'Sao chép JSON cấu hình' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại trạng thái' }))
+  await screen.findByText('Cần cấp khóa cho Raspberry Pi.')
+  expect((await screen.findByRole('button', { name: 'Copy cấu hình ESP8266' })).disabled).toBe(true)
+  expect(status).toHaveBeenCalledTimes(2)
+  for (const [url, options] of status.mock.calls) {
+    expect(url).toBe('/api/installation-jobs/7/device-setup/11')
+    expect(options.method ?? 'GET').toBe('GET')
+    expect(options.timeout).toBeGreaterThan(10_000)
+  }
+  expect(read).not.toHaveBeenCalled()
+})
+
 test('distinguishes saved placement wiring from pending IoT setup', async () => {
   const sensor = { serialId: 55, kind: 'SENSOR', zoneId: 1, serial: 'SN-55', name: 'DHT11' }
   vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/connections')
@@ -46,5 +122,6 @@ test('scopes each ESP action by backend capability and leaves other boards witho
   expect(get).toHaveBeenCalledWith('/api/installation-jobs/7/field-work/sensor-gateways/11/bootstrap', {}, expect.any(AbortSignal))
   expect(screen.getByText(/Farm · Zone A · ESP-A/)).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Sao chép JSON cấu hình' })).toBeNull()
+  expect(requests.mock.calls.find(([url]) => url.endsWith('/device-setup/11'))[1].timeout).toBeGreaterThan(10_000)
   expect(requests.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true)
 })
