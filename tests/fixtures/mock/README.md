@@ -2,7 +2,7 @@
 
 Test-only, deterministic snapshot at `MOCK_NOW` (2026-10-06 08:18 Vietnam / 01:18 UTC). These fixtures are not imported by authenticated application pages. They make no API calls and use no timers, random IDs, or database changes. Treat exported records as read-only.
 
-Tests can import datasets and selectors from `src/data/mock/index.js`. Integer IDs are identities; codes such as `NODE_001` and `MSN-2026-001` are display identifiers. `mockFarms` remains an alias of `farms` for fixture compatibility.
+Tests can import datasets and selectors from `tests/fixtures/mock/index.js`. Integer IDs are identities; codes such as `NODE_001` and `MSN-2026-001` are display identifiers. `mockFarms` remains an alias of `farms` for fixture compatibility.
 
 - Farms own zones; zones own nodes; nodes expose channels linked to sensor types. There are 12 Green Valley nodes and 3 Highland nodes, with three channels each.
 - Readings refer to channels, with optional gateway, mission, and collection attempt IDs. Twelve hourly history samples per channel support trends. Mission samples come from successful collection attempts. Units and precision live on sensor types.
@@ -13,7 +13,7 @@ Tests can import datasets and selectors from `src/data/mock/index.js`. Integer I
 - Domain users contain no credentials. `accounts.js` maps fixture identities to test/demo account records; these are not valid application sign-in accounts. User 5 demonstrates multiple role assignments.
 
 ```js
-import { ACTIVE_MISSION_ID, getMissionDetails, getSensorNodeDetails } from './data/mock/index.js'
+import { ACTIVE_MISSION_ID, getMissionDetails, getSensorNodeDetails } from './fixtures/mock/index.js'
 
 const mission = getMissionDetails(ACTIVE_MISSION_ID)
 const node = getSensorNodeDetails(5)

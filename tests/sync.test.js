@@ -1,13 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createOperationsState } from '../src/data/mock/operationsState.js'
-import { beginSyncRetry, finishSyncRetry, getSyncOverview, syncCounts } from '../src/data/mock/syncState.js'
-import { createFarmWorkspace } from '../src/data/mock/farmWorkspace.js'
-import { getOperatorDashboard, getGatewayLastSync } from '../src/data/mock/operationsSelectors.js'
-import { getAdminDashboard } from '../src/data/mock/adminDashboard.js'
-import { getFarmOwnerDashboard } from '../src/data/mock/farmOwnerDashboard.js'
-import { sensorReadings } from '../src/data/mock/sensorReadings.js'
-import { MOCK_NOW } from '../src/data/mock/scenario.js'
+import { createOperationsState } from './fixtures/mock/operationsState.js'
+import { beginSyncRetry, finishSyncRetry, getSyncOverview, syncCounts } from './fixtures/mock/syncState.js'
+import { createFarmWorkspace } from './fixtures/mock/farmWorkspace.js'
+import { getOperatorDashboard, getGatewayLastSync } from './fixtures/mock/operationsSelectors.js'
+import { getAdminDashboard } from './fixtures/mock/adminDashboard.js'
+import { getFarmOwnerDashboard } from './fixtures/mock/farmOwnerDashboard.js'
+import { sensorReadings } from './fixtures/mock/sensorReadings.js'
+import { MOCK_NOW } from './fixtures/mock/scenario.js'
 
 const actor = { kind: 'gateway', gatewayId: 1, name: 'Gateway 1' }
 const workspace = createFarmWorkspace()

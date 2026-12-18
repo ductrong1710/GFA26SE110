@@ -42,7 +42,7 @@
 | Báo cáo chưa hoàn thành không có `shortages` | Hồ sơ cũ, mở rộng Zone, bổ sung thiết bị hoặc chuyển đổi cây trồng dùng các lỗi chưa thay và mốc giữ kho | Phân biệt thiếu dữ liệu với số thiếu bằng 0. Khi lỗi chưa được giữ đủ hàng, chuyển Admin kiểm tra kho. |
 | Báo cáo hoàn thành, phiên bản cũ hoặc chuyến bổ sung đã được tạo | Trạng thái báo cáo, mã chuyến và lịch sử của cùng nhiệm vụ | Mở kết quả hoặc chuyến hiện hành. Báo cáo lịch sử không sinh đề xuất mới. |
 
-**Ví dụ đã đối chiếu.** Trong ca [quay lại lắp đặt](../../e2e/installation-return-visit.js), một dòng có 2 thiết bị cần lắp, 1 đạt, 1 thiếu. KTV đề xuất cùng giờ ngày hôm sau, chuẩn bị 20 phút và lắp 35 phút. Lệnh chốt trước khi về HQ trả 409. Sau khi về, đổi giờ thêm một tiếng cũng trả 409. Đúng giờ đã duyệt thì tạo chuyến số 2 trên cùng nhiệm vụ.
+**Ví dụ đã đối chiếu.** Trong ca [quay lại lắp đặt](../../../e2e/installation-return-visit.js), một dòng có 2 thiết bị cần lắp, 1 đạt, 1 thiếu. KTV đề xuất cùng giờ ngày hôm sau, chuẩn bị 20 phút và lắp 35 phút. Lệnh chốt trước khi về HQ trả 409. Sau khi về, đổi giờ thêm một tiếng cũng trả 409. Đúng giờ đã duyệt thì tạo chuyến số 2 trên cùng nhiệm vụ.
 
 **Kết quả MF03-25.** GET trả giờ đã duyệt khi job, báo cáo/chuyến hiện hành, xác nhận về HQ, kho, hai chiều tuyến và lịch KTV đều đạt. Nếu thiếu điều kiện, trả `needsScheduling`, timestamp null và lý do. Trong chuyến đầu, KTV vẫn nhập giờ đã thống nhất với khách để gửi báo cáo trước khi về HQ; GET chỉ đọc, còn lệnh ghi kiểm tra lại.
 

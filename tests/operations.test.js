@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createOperationsState, changeOperationsState, sensorDisplayStatus } from '../src/data/mock/operationsState.js'
-import { createFarmWorkspace, getDeletionBlock, updateFarmWorkspace } from '../src/data/mock/farmWorkspace.js'
-import { getOperationalSensorDetails, getOperatorDashboard } from '../src/data/mock/operationsSelectors.js'
-import { getAdminDashboard } from '../src/data/mock/adminDashboard.js'
+import { createOperationsState, changeOperationsState, sensorDisplayStatus } from './fixtures/mock/operationsState.js'
+import { createFarmWorkspace, getDeletionBlock, updateFarmWorkspace } from './fixtures/mock/farmWorkspace.js'
+import { getOperationalSensorDetails, getOperatorDashboard } from './fixtures/mock/operationsSelectors.js'
+import { getAdminDashboard } from './fixtures/mock/adminDashboard.js'
 import { ROLES } from '../src/app/config/roles.js'
 
 const administrator = { id: 2, activeRole: ROLES.ADMINISTRATOR }

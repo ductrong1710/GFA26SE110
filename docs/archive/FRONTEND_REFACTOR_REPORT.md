@@ -34,7 +34,7 @@ Bằng chứng static mới lưu ngoài Git tại `D:/Learning/SEP/.codex-static
 
 ## 5. Công việc cũ được tái sử dụng
 
-Giữ migration, phần tách module, route registry và CSS đã có ở HEAD. Tái sử dụng CI đã xác minh cùng SHA. Không chạy lại Phase 0–9, không thay API/nghiệp vụ hoặc thêm đợt refactor kiến trúc. [Architecture guide](FRONTEND_ARCHITECTURE.md) mô tả cấu trúc thực và các phụ thuộc ngược còn tồn tại.
+Giữ migration, phần tách module, route registry và CSS đã có ở HEAD. Tái sử dụng CI đã xác minh cùng SHA. Không chạy lại Phase 0–9, không thay API/nghiệp vụ hoặc thêm đợt refactor kiến trúc. [Architecture guide](../FRONTEND_ARCHITECTURE.md) mô tả cấu trúc thực và các phụ thuộc ngược còn tồn tại.
 
 ## 6. File mới sửa trong phiên này
 

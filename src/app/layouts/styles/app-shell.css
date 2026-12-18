@@ -122,6 +122,7 @@ html:has(.app-shell), body:has(.app-shell) { overflow: hidden; }
 .app-placeholder h1:not(.app-ui-page-title) { margin: 0 0 14px; color: #203c2f; font-size: clamp(24px, 3vw, 30px); font-weight: 600; letter-spacing: -.9px; }
 .app-placeholder p { margin: 10px 0 0; color: var(--app-muted); font-size: 13px; }
 .app-access-denied p { margin-top: 6px; font-size: 14px; line-height: 1.5; }
+.app-access-denied-link { color: #176346; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
 @media (min-width: 1024px) and (max-width: 1279px) {
   .app-topbar { padding-inline: 22px; gap: 16px; }

@@ -7,6 +7,7 @@ import AppPageBoundary from '../routes/AppPageBoundary'
 import { useFarmWorkspace } from '../../features/farms/hooks/useFarmWorkspace'
 import ApiState from '../../shared/components/ApiState'
 import { useAuth } from '../providers/AuthContext'
+import { ROLES } from '../config/roles'
 import { PERMISSIONS } from '../config/permissions'
 import './styles/app-shell.css'
 import '../../shared/styles/app-tokens.css'
@@ -83,6 +84,11 @@ export default function AppShell() {
     <AppSidebar sidebarRef={sidebarRef} mobile={mobile} open={showDrawer} onClose={closeDrawer} />
     {showDrawer && <button type="button" className="app-sidebar-backdrop" tabIndex={-1} aria-label="Đóng lớp phủ điều hướng" onClick={closeDrawer} />}
     <div className="app-workspace" inert={showDrawer}>
+      {import.meta.env.MODE === 'installation-sandbox' && <div role="status"
+        style={{ background: '#fff1c2', color: '#684415', textAlign: 'center', padding: '6px 12px', fontWeight: 600 }}>
+        MF01 · Dữ liệu thử nghiệm · PostgreSQL riêng
+        {activeRole === ROLES.TECHNICIAN && <> · <a href="/sandbox-job">Mở công việc mẫu</a></>}
+      </div>}
       <AppTopbar menuButtonRef={menuButtonRef} drawerOpen={showDrawer} onOpenMenu={() => setDrawerOpen(true)} />
       <div className="app-breadcrumb-slot" ref={setBreadcrumbTarget} />
       <main ref={mainRef} id="app-main" className="app-main" tabIndex={-1}>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { session } from '../api/session'
 
-export function useApiQuery(key, load, enabled = true, pollInterval = 0, { keepDataOnReload = false, paused = false } = {}) {
+export function useApiQuery(key, load, enabled = true, pollInterval = 0, { keepDataOnReload = false, paused = false, stopOnEmptyList = false } = {}) {
   const [result, setResult] = useState({ key: null, data: null, loading: enabled, error: null })
   const [revision, setRevision] = useState(0)
   const resourceKey = `${session.identity()}:${key}:`
@@ -28,14 +28,18 @@ export function useApiQuery(key, load, enabled = true, pollInterval = 0, { keepD
     const fetchData = async () => {
       const before = replacement.current
       const isCurrent = () => !controller.signal.aborted && before === replacement.current
+      let poll = pollInterval > 0
       try {
         const data = await run(controller.signal)
-        if (isCurrent()) setResult({ key: requestKey, data, loading: false, error: null })
+        if (isCurrent()) {
+          setResult({ key: requestKey, data, loading: false, error: null })
+          if (stopOnEmptyList && Array.isArray(data) && !data.length) poll = false
+        }
       } catch (error) {
         if (isCurrent()) setResult(previous => ({ key: requestKey,
           data: matches(previous) ? previous.data : null, loading: false, error }))
       } finally {
-        if (!controller.signal.aborted && pollInterval > 0) timer = setTimeout(() => {
+        if (!controller.signal.aborted && poll) timer = setTimeout(() => {
           // Poll only while visible; preserve the last snapshot during refresh.
           if (document.visibilityState === 'hidden') scheduleVisibleCheck()
           else fetchData()
@@ -52,7 +56,7 @@ export function useApiQuery(key, load, enabled = true, pollInterval = 0, { keepD
     fetchData()
     return () => { controller.abort(); clearTimeout(timer) }
     // The serialized key describes the request; caller closures are deliberately not dependencies.
-  }, [requestKey, enabled, paused, pollInterval, keepDataOnReload])
+  }, [requestKey, enabled, paused, pollInterval, keepDataOnReload, stopOnEmptyList])
   const { data, loading, error } = enabled && matches(result) ? result : { data: null, loading: enabled, error: null }
   return { data, loading, error, reload, replaceData }
 }

@@ -46,7 +46,9 @@ for (const width of [390, 768, 1440]) {
           expiresAt: '2026-12-04T08:15:00Z', receiptKeys: [], blockers: ['FIRMWARE_APPLIED_REQUIRED'] }
         return ok(session)
       }
-      if (url.pathname === root) return ok(session ? [session] : [])
+      if (url.pathname === root + '/history') return ok(session ? [
+        { sessionId, state: session.state, createdAt, sealedAt: session.sealedAt ?? null },
+      ] : [])
       if (url.pathname === root + '/readiness') {
         const ids = url.searchParams.getAll('sensorGatewaySerialIds')
         return ok(ids.join() === '5' ? { scope, canPrepare: true, canStart: false, blockers: ['FIRMWARE_APPLIED_REQUIRED'] }
@@ -138,7 +140,8 @@ test('a missing DHT channel stays distinct from a historical pass after revocati
     const data = url === '/api/auth/me' ? user : url === jobPath ? { ...job, id } :
       url === fieldPath ? { ...view, zones: [{ id: selected.zoneId, name: 'Vườn ươm' }], devices: [
         { ...view.devices[1], serialId: selected.sensorGatewaySerialId, zoneId: selected.zoneId },
-      ] } : url === ground ? rows.map(({ sessionId, state, createdAt }) => ({ sessionId, state, createdAt })) : detail ?? []
+      ] } : url === ground + '/history' ? rows.map(({ sessionId, state, createdAt, sealedAt }) =>
+        ({ sessionId, state, createdAt, sealedAt })) : detail ?? []
     return route.fulfill({ json: { success: true, data } })
   })
   await page.goto('/app/installation-jobs/' + id + '?work=tests', { waitUntil: 'domcontentloaded' })

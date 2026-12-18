@@ -1,6 +1,6 @@
 # Quyết định nghiệp vụ · MF03-32 đến MF03-35
 
-[Kế hoạch tổng và thứ tự triển khai](../MF03_IMPLEMENTATION_PLAN.md)
+[Kế hoạch tổng và thứ tự triển khai](../archive/MF03_IMPLEMENTATION_PLAN.md)
 
 **Đầu ra.** Ghi rõ phần khác quy tắc đang chạy và bằng chứng cần có để đưa từng phần trở lại kế hoạch triển khai.
 
@@ -32,7 +32,7 @@
 
 **Kiểm thử hoặc bằng chứng.** Bộ ca yêu cầu: đi ≤ đến ≤ về, nhả lịch, không mời lại trong cùng job, vẫn nhận job khác và không xung đột lịch lắp.
 
-**Quyết định ngày 09/12/2026 · `IMPLEMENTED`.** Chủ dự án đã chốt ba mốc lịch và quyền phản hồi. Lượt giao mới dùng lời mời. Luồng giao thẳng trước MF03-32 chỉ còn áp dụng cho việc đã giao và việc bảo trì định kỳ do hệ thống tạo. [Form phân công hiện tại](../../src/components/app/ServiceJobAssignmentForm.jsx) · [Bằng chứng tranh lịch hiện hành](phase-06-acceptance.md#mf03-29)
+**Quyết định ngày 09/12/2026 · `IMPLEMENTED`.** Chủ dự án đã chốt ba mốc lịch và quyền phản hồi. Lượt giao mới dùng lời mời. Luồng giao thẳng trước MF03-32 chỉ còn áp dụng cho việc đã giao và việc bảo trì định kỳ do hệ thống tạo. [Form phân công hiện tại](../../src/features/service-jobs/components/ServiceJobAssignmentForm.jsx) · [Bằng chứng tranh lịch hiện hành](phase-06-acceptance.md#mf03-29)
 
 | Thao tác | Trạng thái và lịch đã triển khai | Thông tin người dùng cần thấy |
 |---|---|---|

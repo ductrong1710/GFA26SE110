@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createManagementState, applyManagementChange } from '../src/data/mock/managementState.js'
-import { createFarmWorkspace } from '../src/data/mock/farmWorkspace.js'
-import { getAdminDashboard } from '../src/data/mock/adminDashboard.js'
-import { getFarmOwnerDashboard } from '../src/data/mock/farmOwnerDashboard.js'
-import { getAlertDetails, filterAlerts, localDate } from '../src/data/mock/alertSelectors.js'
-import { getAlertsForUser } from '../src/data/mock/selectors.js'
+import { createManagementState, applyManagementChange } from './fixtures/mock/managementState.js'
+import { createFarmWorkspace } from './fixtures/mock/farmWorkspace.js'
+import { getAdminDashboard } from './fixtures/mock/adminDashboard.js'
+import { getFarmOwnerDashboard } from './fixtures/mock/farmOwnerDashboard.js'
+import { getAlertDetails, filterAlerts, localDate } from './fixtures/mock/alertSelectors.js'
+import { getAlertsForUser } from './fixtures/mock/selectors.js'
 import { ROLES } from '../src/app/config/roles.js'
 
 const admin = { id: 1, activeRole: ROLES.ADMINISTRATOR }

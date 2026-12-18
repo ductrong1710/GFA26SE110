@@ -1,10 +1,10 @@
 # Geographic Farm/Zone boundaries
 
-The existing Farms & Zones dialog now supports drawing with Leaflet-Geoman and manual coordinate entry. Enter the four default rows and choose Apply Coordinates, or draw a polygon and edit its vertices. GeoJSON boundary state is canonical; unfinished manual edits disable Save. Applying valid input updates the polygon, centroid and Turf area. Map edits update manual rows without replacing the active Leaflet layer. Clear Boundary removes geometry while retaining the legacy center.
+The installation boundary editor supports drawing with Leaflet-Geoman and manual coordinate entry. Unfinished manual edits disable saving. The farm workspace preserves legacy center coordinates when a record has no polygon.
 
 Zones show an uneditable parent Farm outline. Frontend Turf difference checks the entire polygon, including edges across concave boundaries. Backend NetTopologySuite independently validates the polygon and containment. Shared edges are allowed. Missing parent boundaries are explicitly reported as unavailable containment validation. A farm boundary update cannot exclude existing zone polygons.
 
-GeoJSON is longitude-first, closed, one exterior ring, three or more distinct vertices. Manual UI starts with four points; drawn polygons with additional vertices round-trip through all coordinate rows. Holes, zero area, invalid ranges and self-intersections are rejected. Legacy records retain center-only fields and the labeled schematic fallback; no polygon is fabricated. Geographic views show farm/zone polygons and sensor coordinates, with accessible zone selection buttons. No browser geolocation or tile API key is used.
+GeoJSON is longitude-first, closed, one exterior ring, three or more distinct vertices. Manual UI starts with four points; drawn polygons with additional vertices round-trip through all coordinate rows. Holes, zero area, invalid ranges and self-intersections are rejected. Legacy records retain center-only fields and the labeled schematic fallback; no polygon is fabricated. Geographic views show farm/zone polygons and sensor coordinates, with accessible zone selection buttons. Location access is optional.
 
 ## Deployment
 
@@ -17,7 +17,7 @@ Frontend:
 - src/shared/utils/geo.js
 - src/shared/components/BoundaryEditorMap.jsx
 - src/features/farms/components/GeographicFarmMap.jsx
-- src/features/farms/components/FarmRecordDialog.jsx
+- src/features/installations/components/InstallationBoundaries.jsx
 - src/features/farms/components/FarmZoneMap.jsx
 - src/features/farms/components/FarmOverviewMap.jsx
 - src/shared/styles/boundary-map.css
@@ -25,7 +25,8 @@ Frontend:
 - src/features/dashboard/pages/FarmOwnerDashboard.jsx
 - src/shared/api/adapters.js
 - src/features/farms/hooks/useFarmWorkspace.js
-- src/data/mock/farmWorkspace.js
+- tests/fixtures/mock/farmWorkspace.js
+- tests/farm-records.test.jsx
 - tests/geo.test.js
 - tests/boundary-editor.test.jsx
 - tests/api-adapters.test.js

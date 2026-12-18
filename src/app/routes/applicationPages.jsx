@@ -1,34 +1,43 @@
-import MaintenanceSchedulesPage from '../../features/maintenance/pages/MaintenanceSchedulesPage'
-import CropSeasonsPage from '../../features/crop-management/pages/CropSeasonsPage'
-import CropSupportPage from '../../features/crop-management/pages/CropSupportPage'
-import ServiceJobsPage from '../../features/service-jobs/pages/ServiceJobsPage'
 import { lazy } from 'react'
-import PaymentsPage, { SiteVisitPaymentPage } from '../../features/payments/pages/PaymentsPage'
-import RentalDepositPaymentPage from '../../features/payments/pages/RentalDepositPaymentPage'
-import ConsultationsPage from '../../features/consultations/pages/ConsultationsPage'
-import { ConsultationDetailPage } from '../../features/consultations/pages/ConsultationDetailPage.jsx'
-import { OwnerConsultationsPage, OwnerConsultationDetail, NewGardenConsultation } from '../../features/consultations/pages/OwnerConsultationsPage'
-import ConsultationSurveyPage from '../../features/consultations/pages/ConsultationSurveyPage'
-import InstallationRequestsPage, { InstallationRequestDetailPage, LegacyInstallationDossiersPage, PaidInstallationRequestPage } from '../../features/installations/pages/InstallationRequestsPage'
-import StockDiscrepancyPage from '../../features/inventory/pages/StockDiscrepancyPage'
-import InstallationJobsPage, { InstallationJobDetailPage, InstallationWorkspacePage } from '../../features/installations/pages/InstallationJobsPage'
-import StockRequestsPage, { StockRequestDetailPage } from '../../features/inventory/pages/StockRequestsPage'
-import DeviceIncidentsPage from '../../features/incidents/pages/DeviceIncidentsPage'
-import DashboardPage from '../../features/dashboard/pages/DashboardPage'
-import FarmsPage from '../../features/farms/pages/FarmsPage'
-import FarmSurveyDetailPage from '../../features/farms/pages/FarmSurveyDetailPage'
-import CropConversionsPage from '../../features/crop-management/pages/CropConversions'
-import ServicePricingPage from '../../features/service-jobs/pages/ServicePricingPage'
-import SiteVisitOfficesPage from '../../features/consultations/pages/SiteVisitOfficesPage'
-import UsersPage from '../../features/users/pages/UsersPage'
-import AlertsPage from '../../features/alerts/pages/AlertsPage'
-import SensorsPage from '../../features/sensors/pages/SensorsPage'
-import SensorDetailPage from '../../features/sensors/pages/SensorDetailPage'
-import DevicesPage from '../../features/devices/pages/DevicesPage'
-import MissionsPage from '../../features/missions/pages/MissionsPage'
-import CreateMissionPage from '../../features/missions/pages/CreateMissionPage'
-import NotFoundPage from '../../features/public/pages/NotFoundPage'
 
+const MaintenanceSchedulesPage = lazy(() => import('../../features/maintenance/pages/MaintenanceSchedulesPage'))
+const CropSeasonsPage = lazy(() => import('../../features/crop-management/pages/CropSeasonsPage'))
+const CropSupportPage = lazy(() => import('../../features/crop-management/pages/CropSupportPage'))
+const ServiceJobsPage = lazy(() => import('../../features/service-jobs/pages/ServiceJobsPage'))
+const PaymentsPage = lazy(() => import('../../features/payments/pages/PaymentsPage'))
+const SiteVisitPaymentPage = lazy(() => import('../../features/payments/pages/PaymentsPage').then(module => ({ default: module.SiteVisitPaymentPage })))
+const RentalDepositPaymentPage = lazy(() => import('../../features/payments/pages/RentalDepositPaymentPage'))
+const ConsultationsPage = lazy(() => import('../../features/consultations/pages/ConsultationsPage'))
+const ConsultationDetailPage = lazy(() => import('../../features/consultations/pages/ConsultationDetailPage.jsx').then(module => ({ default: module.ConsultationDetailPage })))
+const OwnerConsultationsPage = lazy(() => import('../../features/consultations/pages/OwnerConsultationsPage').then(module => ({ default: module.OwnerConsultationsPage })))
+const OwnerConsultationDetail = lazy(() => import('../../features/consultations/pages/OwnerConsultationsPage').then(module => ({ default: module.OwnerConsultationDetail })))
+const NewGardenConsultation = lazy(() => import('../../features/consultations/pages/OwnerConsultationsPage').then(module => ({ default: module.NewGardenConsultation })))
+const ConsultationSurveyPage = lazy(() => import('../../features/consultations/pages/ConsultationSurveyPage'))
+const InstallationRequestsPage = lazy(() => import('../../features/installations/pages/InstallationRequestsPage'))
+const InstallationRequestDetailPage = lazy(() => import('../../features/installations/pages/InstallationRequestsPage').then(module => ({ default: module.InstallationRequestDetailPage })))
+const LegacyInstallationDossiersPage = lazy(() => import('../../features/installations/pages/InstallationRequestsPage').then(module => ({ default: module.LegacyInstallationDossiersPage })))
+const PaidInstallationRequestPage = lazy(() => import('../../features/installations/pages/InstallationRequestsPage').then(module => ({ default: module.PaidInstallationRequestPage })))
+const StockDiscrepancyPage = lazy(() => import('../../features/inventory/pages/StockDiscrepancyPage'))
+const InstallationJobsPage = lazy(() => import('../../features/installations/pages/InstallationJobsPage'))
+const InstallationJobDetailPage = lazy(() => import('../../features/installations/pages/InstallationJobsPage').then(module => ({ default: module.InstallationJobDetailPage })))
+const InstallationWorkspacePage = lazy(() => import('../../features/installations/pages/InstallationJobsPage').then(module => ({ default: module.InstallationWorkspacePage })))
+const StockRequestsPage = lazy(() => import('../../features/inventory/pages/StockRequestsPage'))
+const StockRequestDetailPage = lazy(() => import('../../features/inventory/pages/StockRequestsPage').then(module => ({ default: module.StockRequestDetailPage })))
+const DeviceIncidentsPage = lazy(() => import('../../features/incidents/pages/DeviceIncidentsPage'))
+const DashboardPage = lazy(() => import('../../features/dashboard/pages/DashboardPage'))
+const FarmsPage = lazy(() => import('../../features/farms/pages/FarmsPage'))
+const FarmSurveyDetailPage = lazy(() => import('../../features/farms/pages/FarmSurveyDetailPage'))
+const CropConversionsPage = lazy(() => import('../../features/crop-management/pages/CropConversions'))
+const ServicePricingPage = lazy(() => import('../../features/service-jobs/pages/ServicePricingPage'))
+const SiteVisitOfficesPage = lazy(() => import('../../features/consultations/pages/SiteVisitOfficesPage'))
+const UsersPage = lazy(() => import('../../features/users/pages/UsersPage'))
+const AlertsPage = lazy(() => import('../../features/alerts/pages/AlertsPage'))
+const SensorsPage = lazy(() => import('../../features/sensors/pages/SensorsPage'))
+const SensorDetailPage = lazy(() => import('../../features/sensors/pages/SensorDetailPage'))
+const DevicesPage = lazy(() => import('../../features/devices/pages/DevicesPage'))
+const MissionsPage = lazy(() => import('../../features/missions/pages/MissionsPage'))
+const CreateMissionPage = lazy(() => import('../../features/missions/pages/CreateMissionPage'))
+const NotFoundPage = lazy(() => import('../../features/public/pages/NotFoundPage'))
 const UavServicesPage = lazy(() => import('../../features/missions/pages/UavServicesPage'))
 const MissionDetailPage = lazy(() => import('../../features/missions/pages/MissionDetailPage'))
 const SerialTimeReviews = lazy(() => import('../../features/monitoring/pages/SerialTimeReviews'))

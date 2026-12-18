@@ -2,6 +2,20 @@ import { hourlySeries, recentAnalyticsRange } from '../../monitoring/api/analyti
 
 export function getAdminDashboard(workspace, management, operations) {
   const directory = management?.users ?? []
+  const counts = new Map()
+  const byZone = new Map()
+  for (const zone of workspace.zones) {
+    if (!counts.has(zone.farmId)) counts.set(zone.farmId, { zoneCount: 0, sensorCount: 0, onlineCount: 0 })
+    const group = counts.get(zone.farmId)
+    group.zoneCount++
+    byZone.set(zone.id, group)
+  }
+  for (const node of operations.sensorNodes) {
+    const group = byZone.get(node.zoneId)
+    if (!group) continue
+    group.sensorCount++
+    if (node.status === 'ONLINE' && node.isActive) group.onlineCount++
+  }
   const currentAlerts = management?.alerts ?? []
   const currentMissions = operations.missions ?? []
   const devices = [...operations.sensorNodes, ...operations.uavs, ...operations.gateways]
@@ -12,11 +26,9 @@ export function getAdminDashboard(workspace, management, operations) {
     openAlerts: unresolved.length, activeMissions: currentMissions.filter(({ status }) => status === 'RUNNING').length,
     pendingSync: (operations.syncBatches ?? []).filter(({ status }) => ['PENDING', 'SYNCING'].includes(status)).length,
     criticalAlerts: unresolved.filter(({ severity }) => severity === 'CRITICAL').sort((a, b) => b.openedAt.localeCompare(a.openedAt)),
-    farms: workspace.farms.map((farm) => {
-      const zones = workspace.zones.filter(({ farmId }) => farmId === farm.id)
-      const nodes = operations.sensorNodes.filter(({ zoneId }) => zones.some(({ id }) => id === zoneId))
-      return { ...farm, zoneCount: zones.length, sensorCount: nodes.length, onlineCount: nodes.filter(({ status, isActive }) => status === 'ONLINE' && isActive).length }
-    }),
+    farms: workspace.farms.map(farm => ({
+      ...farm, ...(counts.get(farm.id) ?? { zoneCount: 0, sensorCount: 0, onlineCount: 0 }),
+    })),
     deviceGroups: [['Nút cảm biến', operations.sensorNodes.filter(({ isActive }) => isActive)], ['Thiết bị bay', operations.uavs], ['Bộ thu dữ liệu', operations.gateways]].map(([name, records]) => ({
       name, total: records.length, offline: records.filter(({ status }) => status !== 'ONLINE').length,
       lowBattery: records.filter(({ batteryPercent }) => batteryPercent != null && batteryPercent <= (management?.settings?.lowBatteryPercent ?? 20)).length,
@@ -26,8 +38,8 @@ export function getAdminDashboard(workspace, management, operations) {
       ...(management?.activity ?? []).map((event) => ({ ...event, id: `management-${event.id}` })),
       ...(workspace.activity ?? []).map((event) => ({ ...event, id: `local-${event.id}` })),
       ...currentAlerts.filter(({ acknowledgedByUserId }) => acknowledgedByUserId).map((alert) => ({ id: `alert-${alert.id}`, userId: alert.acknowledgedByUserId, at: alert.acknowledgedAt, title: 'Cảnh báo đã ghi nhận', description: alert.title })),
-    ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
-      .map((event) => ({ ...event, userName: directory.find(({ id }) => id === event.userId)?.fullName ?? 'Người dùng không xác định' })).slice(0, 6),
+    ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 6)
+      .map((event) => ({ ...event, userName: directory.find(({ id }) => id === event.userId)?.fullName ?? 'Người dùng không xác định' })),
   }
 }
 
@@ -46,7 +58,8 @@ export function getFarmOwnerDashboard(farmId, workspace, alertRecords, nodeRecor
   const farm = workspace.farms.find(({ id }) => id === farmId)
   if (!farm) return null
   const zones = workspace.zones.filter((zone) => zone.farmId === farmId)
-  const nodes = nodeRecords.filter(({ zoneId }) => zones.some(({ id }) => id === zoneId))
+  const zoneIds = new Set(zones.map(zone => zone.id))
+  const nodes = nodeRecords.filter(({ zoneId }) => zoneIds.has(zoneId))
   const nodeIds = new Set(nodes.map(({ id }) => id))
   const channels = (operations.sensorChannels ?? []).filter(({ sensorNodeId }) => nodeIds.has(sensorNodeId))
   const farmMissions = (operations?.missions ?? []).filter((mission) => mission.farmId === farmId)
@@ -56,12 +69,29 @@ export function getFarmOwnerDashboard(farmId, workspace, alertRecords, nodeRecor
   const importantAlerts = openAlerts.filter(({ severity }) => ['CRITICAL', 'WARNING'].includes(severity))
     .sort((a, b) => Number(b.severity === 'CRITICAL') - Number(a.severity === 'CRITICAL') || Date.parse(b.openedAt) - Date.parse(a.openedAt))
   const batches = (operations?.syncBatches ?? []).filter(({ missionId }) => missionIds.has(missionId))
+  const receipts = new Map()
+  for (const receipt of operations.syncReceipts ?? []) {
+    // Preserve the first receipt, including its original timestamp.
+    if (!receipts.has(receipt.readingId)) receipts.set(receipt.readingId, receipt)
+  }
+  const farmChannels = new Set(channels.map(channel => channel.id))
   const received = (operations.readings ?? []).map((reading) => {
-    const receipt = operations?.syncReceipts?.find(({ readingId }) => readingId === reading.id)
+    const receipt = receipts.get(reading.id)
     return receipt ? { ...reading, receivedAt: receipt.receivedAt } : reading
-  }).filter((reading) => reading.isValid && Number.isFinite(reading.value) && reading.receivedAt && channels.some(({ id }) => id === reading.sensorChannelId))
+  }).filter((reading) => reading.isValid && Number.isFinite(reading.value) && reading.receivedAt && farmChannels.has(reading.sensorChannelId))
   const latestSyncAt = received.reduce((latest, reading) => !latest || reading.receivedAt > latest ? reading.receivedAt : latest, null)
-  const latestReading = (id, to = new Date().toISOString()) => received.filter(r => r.sensorChannelId === id && r.measuredAt <= to).sort((a,b) => b.measuredAt.localeCompare(a.measuredAt))[0]
+  const perChannel = new Map()
+  for (const row of received) {
+    if (!perChannel.has(row.sensorChannelId)) perChannel.set(row.sensorChannelId, [])
+    perChannel.get(row.sensorChannelId).push(row)
+  }
+  const latestReading = (id, to = new Date().toISOString()) => {
+    let latest
+    for (const row of perChannel.get(id) ?? []) {
+      if (row.measuredAt <= to && (!latest || row.measuredAt.localeCompare(latest.measuredAt) > 0)) latest = row
+    }
+    return latest
+  }
   const environment = (operations.sensorTypes ?? []).map((type) => {
     const typeId = type.id
     const matching = channels.filter((channel) => channel.sensorTypeId === typeId && channel.isActive

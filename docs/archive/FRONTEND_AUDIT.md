@@ -1,5 +1,7 @@
 # Frontend audit — 7 October 2026
 
+> Historical snapshot. The old audit script used a retired role and a mock login session. For current verification see [Frontend CI](../CI.md). Test fixtures now live under `tests/fixtures/mock/`.
+
 ## Scope and outcome
 
 The public website and authenticated application retain their existing design.

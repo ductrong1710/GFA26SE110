@@ -12,12 +12,12 @@
 | 3 | [Thực hiện, nghiệm thu và đóng job](mf03/phase-03-service-job.md) | Ca sửa có chứng từ, phiên bản report và quyết định cuối |
 | 4 | [Phiếu vật tư theo Service Job](mf03/phase-04-materials.md) | Giữ lượng, duyệt serial, xuất đúng một lần qua kho chung |
 | 5 | [Gợi ý lịch lắp bổ sung](mf03/phase-05-installation-return.md) | Có ngày có căn cứ hoặc lý do cần Admin sắp lịch |
-| 6 | [E2E, nâng cấp và bàn giao](mf03/phase-06-acceptance.md) | Bằng chứng theo actor, commit, môi trường và dữ liệu cũ |
-| Sau MVP | [Quyết định 32–35](mf03/pending-decisions.md) | Hoàn tất luồng web 32–35 trong phạm vi đã chốt. Chính sách xử lý mất, mượn, khác SKU và bồi thường còn mở. |
+| 6 | [E2E, nâng cấp và bàn giao](../mf03/phase-06-acceptance.md) | Bằng chứng theo actor, commit, môi trường và dữ liệu cũ |
+| Sau MVP | [Quyết định 32–35](../mf03/pending-decisions.md) | Hoàn tất luồng web 32–35 trong phạm vi đã chốt. Chính sách xử lý mất, mượn, khác SKU và bồi thường còn mở. |
 
 ## A. Hiện trạng tại mốc lập kế hoạch
 
-Bảng này ghi nhận mã nguồn trước MF03-02. Các thay đổi đến MF03-27 và mức kiểm chứng nằm ở [đối chiếu MF03-28](mf03/phase-06-acceptance.md#mf03-28).
+Bảng này ghi nhận mã nguồn trước MF03-02. Các thay đổi đến MF03-27 và mức kiểm chứng nằm ở [đối chiếu MF03-28](../mf03/phase-06-acceptance.md#mf03-28).
 
 | Module | Source hiện có | Hành vi xác định từ mã | Phần cần bổ sung |
 |---|---|---|---|
@@ -93,14 +93,14 @@ Bảng này ghi nhận mã nguồn trước MF03-02. Các thay đổi đến MF0
 | [MF03-25](mf03/phase-05-installation-return.md#mf03-25) | 5 | BE | Thêm truy vấn gợi ý chỉ đọc | P1 | Done | 24 |
 | [MF03-26](mf03/phase-05-installation-return.md#mf03-26) | 5 | FE | Hiện gợi ý giờ quay lại cho KTV và Admin sau khi duyệt báo cáo | P1 | Done | 25 |
 | [MF03-27](mf03/phase-05-installation-return.md#mf03-27) | 5 | Test | Kiểm từ đề xuất đến tạo chuyến có duyệt | P1 | Done | 26 |
-| [MF03-28](mf03/phase-06-acceptance.md#mf03-28) | 6 | Integration | Đồng bộ đặc tả và API với bằng chứng từng slice | P0 | Done | Từng slice; tổng duyệt sau 27 |
-| [MF03-29](mf03/phase-06-acceptance.md#mf03-29) | 6 | Test | E2E nguồn tiếp nhận, phân công và điều hướng | P0 | Done | 08, 12, 13 |
-| [MF03-30](mf03/phase-06-acceptance.md#mf03-30) | 6 | Test | E2E theo ba vai trò đến khi đóng | P0 | Done | 15, 23 |
-| [MF03-31](mf03/phase-06-acceptance.md#mf03-31) | 6 | Test | Diễn tập nâng cấp và bàn giao demo | P0 | Done | 27–30 |
-| [MF03-32](mf03/pending-decisions.md#mf03-32) | Sau MVP | Integration | Quy tắc lịch ba mốc và KTV nhận hoặc từ chối | P1 | Done | Chủ nghiệp vụ + Admin điều phối |
-| [MF03-33](mf03/pending-decisions.md#mf03-33) | Sau MVP | Integration | Quyền về phí, Owner phản ánh nghiệm thu và chứng từ điện tử | P1 | Done | Sửa tại chỗ, giữ serial |
-| [MF03-34](mf03/pending-decisions.md#mf03-34) | Sau MVP | Integration | Thay serial điện tử cùng SKU và truy vết dữ liệu | P1 | Done | MF01 + MF02 + KTV/QA |
-| [MF03-35](mf03/pending-decisions.md#mf03-35) | Sau MVP | Integration | Chuyến bổ sung, bảng kê về HQ và Admin thực nhận theo chứng từ | P2 | Done | [Kiểm chứng T08/T10](mf03/phase-06-acceptance.md#mf03-35) |
+| [MF03-28](../mf03/phase-06-acceptance.md#mf03-28) | 6 | Integration | Đồng bộ đặc tả và API với bằng chứng từng slice | P0 | Done | Từng slice; tổng duyệt sau 27 |
+| [MF03-29](../mf03/phase-06-acceptance.md#mf03-29) | 6 | Test | E2E nguồn tiếp nhận, phân công và điều hướng | P0 | Done | 08, 12, 13 |
+| [MF03-30](../mf03/phase-06-acceptance.md#mf03-30) | 6 | Test | E2E theo ba vai trò đến khi đóng | P0 | Done | 15, 23 |
+| [MF03-31](../mf03/phase-06-acceptance.md#mf03-31) | 6 | Test | Diễn tập nâng cấp và bàn giao demo | P0 | Done | 27–30 |
+| [MF03-32](../mf03/pending-decisions.md#mf03-32) | Sau MVP | Integration | Quy tắc lịch ba mốc và KTV nhận hoặc từ chối | P1 | Done | Chủ nghiệp vụ + Admin điều phối |
+| [MF03-33](../mf03/pending-decisions.md#mf03-33) | Sau MVP | Integration | Quyền về phí, Owner phản ánh nghiệm thu và chứng từ điện tử | P1 | Done | Sửa tại chỗ, giữ serial |
+| [MF03-34](../mf03/pending-decisions.md#mf03-34) | Sau MVP | Integration | Thay serial điện tử cùng SKU và truy vết dữ liệu | P1 | Done | MF01 + MF02 + KTV/QA |
+| [MF03-35](../mf03/pending-decisions.md#mf03-35) | Sau MVP | Integration | Chuyến bổ sung, bảng kê về HQ và Admin thực nhận theo chứng từ | P2 | Done | [Kiểm chứng T08/T10](../mf03/phase-06-acceptance.md#mf03-35) |
 
 ## F. Ma trận tích hợp API
 
@@ -147,7 +147,7 @@ Bảng này ghi nhận mã nguồn trước MF03-02. Các thay đổi đến MF0
 | Gợi ý thành lịch khi chưa duyệt | Hết tồn, thiếu tuyến, lịch vừa đổi, ngày khác ngày đã chốt | 25–27 |
 | Hỏng hồ sơ cũ | Dữ liệu ba loại nguồn sự cố, assignment cũ, job đang làm, movement cũ và client cũ | 03, 16, 31 |
 
-Với mỗi slice FE, thao tác Edge ở **1440, 768 và 390 px**: thử dữ liệu đúng/sai, loading, empty, error, disabled, mở URL, Back, draft, breadcrumb và lịch sử. Chụp ảnh, sửa và kiểm lại lỗi trong slice. Kết quả ghi riêng fixture, API thật + PostgreSQL tạm và thiết bị thật. Ưu tiên ca có mã hồ sơ để tra được từ UI tới API/DB. [Harness kiểm thử trình duyệt](../README.md#browser-verification-with-a-disposable-database)
+Với mỗi slice FE, thao tác Edge ở **1440, 768 và 390 px**: thử dữ liệu đúng/sai, loading, empty, error, disabled, mở URL, Back, draft, breadcrumb và lịch sử. Chụp ảnh, sửa và kiểm lại lỗi trong slice. Kết quả ghi riêng fixture, API thật + PostgreSQL tạm và thiết bị thật. Ưu tiên ca có mã hồ sơ để tra được từ UI tới API/DB. [Harness kiểm thử trình duyệt](../../README.md#browser-verification-with-a-disposable-database)
 
 SMTP kiểm thử dùng TestMailbox/mock hoặc loopback không TLS, không xác thực, kể cả worker; dùng địa chỉ `example.test`. Kiểm API URL và database tạm của đúng lượt trước khi ghi dữ liệu. Khi harness chưa đảm bảo cách ly, dừng ca ghi và báo blocker. Log, ảnh tạm, credential và dump để ngoài Git.
 
@@ -155,5 +155,5 @@ SMTP kiểm thử dùng TestMailbox/mock hoặc loopback không TLS, không xác
 
 - **MVP:** Owner báo được sự cố chưa biết serial, nhận mã và Admin đọc được. Một ca khác có thiết bị hợp lệ đi từ giao việc đến KTV sửa, Owner xác nhận, Admin đóng. Có bằng chứng trình duyệt và PostgreSQL tạm.
 - **Phạm vi tương thích:** MVP đạt, vật tư qua hai lượt duyệt, tranh chấp tồn đã kiểm, gợi ý lắp lại giữ thẩm quyền, dữ liệu/client cũ sử dụng được và tài liệu Backend có bằng chứng theo slice.
-- **Đặc tả mở rộng.** Các luồng 32–35 đã có mã và bằng chứng theo từng phiếu. Phần thiết bị thực địa và chính sách vật tư ngoại lệ ghi riêng tại [bàn giao](mf03/pending-decisions.md).
+- **Đặc tả mở rộng.** Các luồng 32–35 đã có mã và bằng chứng theo từng phiếu. Phần thiết bị thực địa và chính sách vật tư ngoại lệ ghi riêng tại [bàn giao](../mf03/pending-decisions.md).
 

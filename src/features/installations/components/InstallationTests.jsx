@@ -4,6 +4,7 @@ import { useApiQuery } from '../../../shared/hooks/useApiQuery'
 import { displayVietnameseTime } from '../../../shared/utils/display'
 import ApiState from '../../../shared/components/ApiState'
 import { SectionCard } from '../../../shared/ui'
+import { setupWriteTimeout } from '../constants/fieldWork.js'
 import { measurementLabels } from '../api/installationHardware'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import Icon from '../../../shared/components/Icon'
@@ -19,6 +20,7 @@ export { SensorResultMap } from './SensorResultMap.jsx'
 const active = ['Prepared', 'Flying', 'Syncing', 'RetryAvailable']
 
 const states = {
+  Simulated: 'Dữ liệu mẫu · Không phải kết quả kiểm thử thật',
   Prepared: 'Đã chuẩn bị · Chờ xác nhận bắt đầu bay',
   Flying: 'Đang kiểm thử · Chờ xác nhận kết thúc bay',
   RetryAvailable: 'Đồng bộ thất bại · Có thể đồng bộ lại',
@@ -38,9 +40,12 @@ const stateLabel = attempt => attempt.state === 'Synchronized'
   ? passedCount(attempt) === sensorCount(attempt) && sensorCount(attempt) > 0 ? 'Kiểm thử đạt' : 'Kiểm thử chưa đạt'
   : attempt.state === 'Syncing' ? attempt.deadlineAt ? 'Đang đồng bộ' : 'Đang chờ kết nối' : states[attempt.state]
 
-export default function InstallationTests({ activeTab = true, jobId, revision, canWork, requiresMount, farmName, farmBoundary, activeSensors, onRemediate, onReport }) {
+export default function InstallationTests({ activeTab = true, jobId, revision, canWork, canCreateSample, onSampleSaved, requiresMount, farmName, farmBoundary, activeSensors, onRemediate, onReport }) {
   const path = '/api/installation-jobs/' + jobId + '/field-work/tests'
-  const query = useApiQuery(path, signal => api.request(path, { signal, toast: false }), true, 3000, { paused: !activeTab })
+  // An unmounted Pi cannot start a flight. Keep checking existing attempts and resume on mounting.
+  const query = useApiQuery(path, signal => api.request(path, { signal, toast: false, ...(canCreateSample && { timeout: setupWriteTimeout }) }), true, 3000,
+    { paused: !activeTab, stopOnEmptyList: requiresMount })
+  const [confirmSample, setConfirmSample] = useState(false)
   const [selected, setSelected] = useState('')
   const [history, setHistory] = useState(false)
   const [location, setLocation] = useState(null)
@@ -79,6 +84,41 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
     reload()
   }, [deadline, latest, remaining, reload])
 
+  const sandbox = import.meta.env.MODE === 'installation-sandbox'
+  const mockAvailable = sandbox && canWork && !requiresMount && latest && Array.isArray(query.data) &&
+    !query.error && (!attempt || ['Prepared', 'Syncing'].includes(attempt.state))
+
+  const sampleAvailable = !sandbox && canCreateSample && canWork && latest && Array.isArray(query.data) &&
+    !query.error && (!attempt || attempt.fromCurrentTrip === false || (attempt.state === 'Simulated' && attempt.resultCurrent === false))
+
+  async function createSamples() {
+    if (!(mockAvailable || (sampleAvailable && confirmSample)) || submitting.current) return
+    submitting.current = true
+    setPending(true)
+    setError('')
+    try {
+      if (sandbox) {
+        await api.request(path + '/mock', { method: 'POST', body: { expectedRevision: revision }, toast: false, retry: false })
+      } else {
+        const action = path + '/sample:' + revision + ':' + (attempt?.id ?? '')
+        if (operation.current?.action !== action) operation.current = { action, id: crypto.randomUUID() }
+        await api.request(path + '/sample', {
+          method: 'POST', body: { expectedRevision: revision, executionId: operation.current.id },
+          timeout: setupWriteTimeout, toast: false, retry: false,
+        })
+        setSelected('')
+        onSampleSaved?.()
+      }
+    } catch (failure) {
+      setError(failure.message)
+    } finally {
+      submitting.current = false
+      setPending(false)
+      setConfirmSample(false)
+      query.reload()
+    }
+  }
+
   async function submit(retry) {
     if (submitting.current || (retry ? !canRetry : !canPrepare)) return
     submitting.current = true
@@ -110,7 +150,9 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
       ? stateLabel(attempt)
       : states[attempt?.state]
   const controls = <div className="app-ui-actions">
-    {canPrepare && query.data != null && <button type="button" className={'app-ui-button' + (result && total > 0 && passed === total ? '' : ' app-ui-button--primary')} disabled={pending}
+    {(mockAvailable || sampleAvailable) && <button type="button" className="app-ui-button app-ui-button--primary" disabled={pending}
+      onClick={sandbox ? createSamples : () => setConfirmSample(true)}>{pending ? 'Đang tạo dữ liệu mẫu…' : 'Tạo dữ liệu mẫu'}</button>}
+    {canPrepare && query.data != null && !sandbox && <button type="button" className={'app-ui-button' + (result && total > 0 && passed === total ? '' : ' app-ui-button--primary')} disabled={pending}
       onClick={() => submit(false)}>{result && total > 0 && passed === total ? 'Kiểm thử lại toàn nông trại' : 'Chuẩn bị lần kiểm thử toàn nông trại'}</button>}
     {canRetry && <button type="button" className="app-ui-button app-ui-button--primary" disabled={pending}
       onClick={() => submit(true)}>Đồng bộ lại (lần {attempt.retriesUsed + 1}/3)</button>}
@@ -169,6 +211,18 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
     {!latest && <button type="button" className="app-ui-button" onClick={() => setSelected('')}>Về lần mới nhất</button>}
   </>}>
     <ApiState vietnamese {...query} />
+    {sandbox && <p>
+      Mô phỏng kiểm thử toàn nông trại với 4 cảm biến DHT11. Dữ liệu chỉ lưu trong cơ sở dữ liệu thử nghiệm.
+    </p>}
+    {confirmSample && <ManagementDialog title="Tạo dữ liệu mẫu" closeLabel="Đóng" onClose={() => !pending && setConfirmSample(false)}>
+      <p>Ghi một lượt kiểm thử mô phỏng cho công việc #{jobId} vào cơ sở dữ liệu hiện tại theo cấu hình cảm biến đã lưu.</p>
+      <p>Bạn có thể lập và gửi báo cáo cho quản trị viên. Nếu bật nghiệm thu mẫu trên Development, chủ trại có thể thanh toán bằng tiền thật. Dữ liệu mẫu không chứng minh đã bay hoặc cấp quyền vận hành.</p>
+      <div className="app-ui-actions">
+        <button type="button" className="app-ui-button" disabled={pending} onClick={() => setConfirmSample(false)}>Hủy</button>
+        <button type="button" className="app-ui-button app-ui-button--primary" disabled={pending || !sampleAvailable}
+          onClick={createSamples}>{pending ? 'Đang lưu…' : 'Tạo và lưu vào công việc'}</button>
+      </div>
+    </ManagementDialog>}
     {error && <p role="alert">{error}</p>}
     {query.data != null && !attempt && <p>Chưa có lần kiểm thử.</p>}
     {!attempt && <><p>{farmName}</p>{controls}</>}
@@ -186,7 +240,7 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
       {['RetryAvailable', 'SyncFailed'].includes(attempt.state) && <p>Kiểm tra kết nối Internet.</p>}
       {allPassed && latest && attempt.resultCurrent !== false &&
         <button type="button" className="app-ui-button app-ui-button--primary" onClick={onReport}>Chuyển sang báo cáo</button>}
-      {attempt.state === 'Synchronized' && latest && attempt.resultCurrent === false &&
+      {['Synchronized', 'Simulated'].includes(attempt.state) && latest && attempt.resultCurrent === false &&
         <p>Đã có thay đổi sau lần thử. Kiểm thử lại toàn nông trại để xác nhận cấu hình hiện tại.</p>}
       </div>
       <div className="installation-test-metrics">

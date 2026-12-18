@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import InstallationJobsPage, { InstallationJobDetailPage, InstallationWorkspacePage } from '../src/features/installations/pages/InstallationJobsPage'
 import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
 import InstallationGroundTests from '../src/features/installations/components/InstallationGroundTests'
+import InstallationTests from '../src/features/installations/components/InstallationTests'
 import InstallationFieldWork from '../src/features/installations/components/InstallationFieldWork'
 import ZonePlacement from '../src/features/installations/components/ZonePlacement'
 import AutomaticSetupStatus from '../src/features/installations/components/AutomaticSetupStatus'
@@ -11,6 +12,7 @@ import FarmDeviceLink from '../src/features/installations/components/FarmDeviceL
 import InstallationPlacementMap from '../src/features/installations/components/InstallationPlacementMap'
 import { FieldDialog } from '../src/features/installations/components/FieldDialog'
 import { api } from '../src/shared/api'
+import { timeoutMessage } from '../src/shared/utils/errorMessage.js'
 import { PERMISSIONS as P } from '../src/app/config/permissions'
 
 vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ user: { id: 9 }, can: permission => permission === P.INSTALLATIONS_WORK }) }))
@@ -524,6 +526,44 @@ it('assigns an active technician and converts the agreed appointment to UTC', as
   expect(request).toHaveBeenCalledWith('/api/installation-requests/8/jobs', { method: 'POST', toastMessage: 'Đã phân công kỹ thuật viên.', body: { expectedRevision: 0, technicianId: 9, scheduledAt: '2030-01-15T02:00:00.000Z', note: 'Customer agreed' } })
 })
 
+it('saves a scoped sample only after confirmation and refreshes the report without starting a flight', async () => {
+  const path = '/api/installation-jobs/42/field-work/tests'
+  const saved = vi.fn()
+  const report = vi.fn()
+  const sample = { id: 5, number: 1, state: 'Simulated', resultCurrent: true, preparedAt: '2026-12-16T08:00:00Z',
+    snapshot: { farmName: 'Nông trại', configurations: [{ configuration: { sensors: [{ setupId: 7 }] } }], zones: [] },
+    results: [{ target: { setupId: 7 }, status: 'Passed' }] }
+  let created = false
+  const request = vi.spyOn(api, 'request').mockImplementation(async (url, options) => {
+    if (options.method === 'POST') {
+      expect(url).toBe(path + '/sample')
+      expect(options.body).toEqual({ expectedRevision: 9, executionId: expect.stringMatching(/^[a-f0-9-]{36}$/) })
+      created = true
+      return sample
+    }
+    expect(url).toBe(path)
+    return created ? [sample] : []
+  })
+  const panel = enabled => <InstallationTests jobId={42} revision={9} requiresMount canWork
+    canCreateSample={enabled} onSampleSaved={saved} onReport={report} />
+  const { rerender } = renderComponent(panel(false))
+  await screen.findByText('Chưa có lần kiểm thử.')
+  expect(screen.queryByRole('button', { name: 'Tạo dữ liệu mẫu' })).toBeNull()
+  rerender(panel(true))
+  const open = await screen.findByRole('button', { name: 'Tạo dữ liệu mẫu' })
+  fireEvent.click(open)
+  fireEvent.click(screen.getByRole('button', { name: 'Hủy' }))
+  expect(created).toBe(false)
+  fireEvent.click(open)
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo và lưu vào công việc' }))
+  await screen.findByText(/Dữ liệu mẫu · Không phải kết quả kiểm thử thật/)
+  expect(request.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1)
+  expect(saved).toHaveBeenCalledTimes(1)
+  expect(screen.queryByText('Kiểm thử đạt')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Chuyển sang báo cáo' }))
+  expect(report).toHaveBeenCalledTimes(1)
+})
+
 const groundPath = '/api/installation-jobs/42/field-work/ground-tests'
 const groundView = { revision: 9, zones: [{ id: 6, name: 'Khu Tây' }], devices: [
   { zoneId: 6, serialId: 7, serial: 'ESP-7', lineId: 10, positionConfirmed: true, deploymentRole: 'SENSOR_GATEWAY' },
@@ -542,6 +582,53 @@ const failed = { ...prepared, sessionId: 'old', executionId: 'old-run', state: '
       ] }] } }
 const groundReady = { canPrepare: true, canStart: true, blockers: [], scope: groundScope }
 
+it('stops polling empty flight history until the Pi is mounted, and recovers from a timeout', async () => {
+  vi.useFakeTimers()
+  try {
+    const request = vi.spyOn(api, 'request').mockRejectedValueOnce(new Error(timeoutMessage)).mockResolvedValue([])
+    const panel = mountRequired => <InstallationTests jobId={42} revision={9} requiresMount={mountRequired} canWork />
+    const { rerender } = renderComponent(panel(true))
+    await act(async () => {})
+    expect(screen.getByText(timeoutMessage)).toBeTruthy()
+    await act(async () => { await vi.advanceTimersByTimeAsync(12000) })
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Chưa có lần kiểm thử.')).toBeTruthy()
+    expect(screen.queryByText('Chuẩn bị lần kiểm thử toàn nông trại')).toBeNull()
+    rerender(panel(false))
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+    expect(request).toHaveBeenCalledTimes(4)
+    expect(screen.getByText('Chuẩn bị lần kiểm thử toàn nông trại')).toBeTruthy()
+  } finally { vi.useRealTimers() }
+})
+
+it('distinguishes a history timeout from a detail timeout and reloads just the index', async () => {
+  const request = vi.spyOn(api, 'request').mockRejectedValueOnce(Object.assign(new Error(timeoutMessage), { status: 0 }))
+    .mockResolvedValueOnce([])
+  render(<InstallationGroundTests path={groundPath} view={groundView} canPrepare={false} />)
+  expect(await screen.findByText('Không tải được lịch sử kiểm thử.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại' }))
+  expect(await screen.findByText('Chưa có phiên kiểm thử mặt đất.')).toBeTruthy()
+  expect(request.mock.calls.map(([path]) => path)).toEqual([groundPath + '/history', groundPath + '/history'])
+})
+
+it('fetches only the selected attempt after loading the ground history index', async () => {
+  const rows = [{ sessionId: 'old', state: 'FAILED', sealedAt: failed.sealedAt, createdAt: failed.createdAt },
+    { sessionId: 'prior', state: 'VERIFIED', sealedAt: failed.sealedAt, createdAt: failed.createdAt }]
+  const request = vi.spyOn(api, 'request').mockImplementation(async path => {
+    if (path === groundPath + '/history') return rows
+    if (path === groundPath + '/old') return failed
+    throw Object.assign(new Error(), { status: 403 })
+  })
+  render(<InstallationGroundTests path={groundPath} view={groundView} canPrepare />)
+  expect(await screen.findByText('Thiếu kênh đo')).toBeTruthy()
+  expect(request.mock.calls.map(([path]) => path)).toEqual([groundPath + '/history', groundPath + '/old'])
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'prior' } })
+  expect(await screen.findByText(/không còn quyền kiểm thử/)).toBeTruthy()
+  expect(screen.queryByText('Thiếu kênh đo')).toBeNull()
+  expect(screen.queryByText('Chuẩn bị lượt tiếp theo')).toBeNull()
+  expect(request.mock.calls.at(-1)[0]).toBe(groundPath + '/prior')
+})
+
 it('shows partial data, retries the same set with a new execution and lets the technician revisit history', async () => {
   let sessions = [failed]
   const writes = []
@@ -551,7 +638,7 @@ it('shows partial data, retries the same set with a new execution and lets the t
       sessions = [prepared, failed]
       return prepared
     }
-    if (path === groundPath) return sessions
+    if (path === groundPath + '/history') return sessions
     if (path.endsWith('/readiness?sensorGatewaySerialIds=7')) return groundReady
     return sessions.find(s => path === groundPath + '/' + s.sessionId)
   })
@@ -582,7 +669,7 @@ it('requires confirmation and sends only the current execution and revision on c
       writes.push([path, options.body])
       session = { ...session, state: 'CANCELLED', current: false, reason: 'TECHNICIAN_CANCELLED' }
     }
-    return path === groundPath ? [session] : path.includes('/readiness') ? groundReady : session
+    return path === groundPath + '/history' ? [session] : path.includes('/readiness') ? groundReady : session
   })
   render(<InstallationGroundTests path={groundPath} view={groundView} canPrepare />)
   fireEvent.click(await screen.findByText('Hủy phiên'))
@@ -601,7 +688,7 @@ it('reconciles a lost prepare response and reuses the execution id if no session
       writes.push(options.body)
       throw new Error('Mất kết nối')
     }
-    if (path === groundPath) return []
+    if (path === groundPath + '/history') return []
     return path.endsWith('=7') ? groundReady : { canPrepare: false, blockers: ['TARGET_OUTSIDE_SCOPE'] }
   })
   const view = { ...groundView, devices: [...groundView.devices, { ...groundView.devices[0], serial: 'ESP-9', serialId: 9 }] }
@@ -619,7 +706,7 @@ it('reconciles a lost prepare response and reuses the execution id if no session
 
 it('does not offer a new session after mounting and handles a disabled preview without a write', async () => {
   const request = vi.spyOn(api, 'request').mockRejectedValueOnce(Object.assign(new Error(), { status: 404 }))
-    .mockImplementation(async path => path === groundPath ? [failed] : failed)
+    .mockImplementation(async path => path === groundPath + '/history' ? [failed] : failed)
   render(<InstallationGroundTests path={groundPath} view={groundView} canPrepare={false} />)
   expect(await screen.findByText(/Máy chủ chưa mở/)).toBeTruthy()
   fireEvent.click(screen.getByText('Tải lại'))
@@ -664,6 +751,7 @@ it('labels the last ground status during a timeout and hides it after access is 
     .mockRejectedValueOnce(Object.assign(new Error(), { status: 403 }))
   render(<InstallationGroundTests path={groundPath} view={groundView} canPrepare />)
   expect(await screen.findByText(/Trạng thái gần nhất.*Chờ Raspberry Pi bắt đầu/)).toBeTruthy()
+  expect(screen.getByText('Không tải được chi tiết lượt kiểm thử.')).toBeTruthy()
   expect(screen.queryByText('Hủy phiên')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Tải lại' }))
   expect(await screen.findByText(/không còn quyền kiểm thử/)).toBeTruthy()

@@ -35,7 +35,7 @@
 
 **Kết quả ngày 08/12/2026.** KTV mở **Công việc dịch vụ** từ dashboard, chuyển trang và mở đúng `/app/service-jobs/{id}`. Link cũ `?jobId=` chuyển đến URL mới. Tải lại giữ hồ sơ. Back hoặc breadcrumb trả về trang danh sách, sự cố hoặc lịch bảo trì ban đầu. Khi đi từ lịch bảo trì, URL lưu cả lịch đang chọn và trang lịch sử.
 
-**Bằng chứng.** 14/14 ca Vitest đạt với API mô phỏng. Một ca Edge kiểm liên kết dashboard, trang 2, tải lại, Back, breadcrumb từ hai loại hồ sơ nguồn và phản hồi `403` mô phỏng. Giao diện KTV được kiểm ở 1440, 768 và 390 px. Build Frontend đạt. Kiểm thử toàn luồng với Backend thật dành cho đợt cuối. [Ca Edge điều hướng](../../e2e/service-job-navigation.spec.js) · [Ca component công việc dịch vụ](../../tests/service-jobs.test.jsx)
+**Bằng chứng.** 14/14 ca Vitest đạt với API mô phỏng. Một ca Edge kiểm liên kết dashboard, trang 2, tải lại, Back, breadcrumb từ hai loại hồ sơ nguồn và phản hồi `403` mô phỏng. Giao diện KTV được kiểm ở 1440, 768 và 390 px. Build Frontend đạt. Kiểm thử toàn luồng với Backend thật dành cho đợt cuối. [Ca Edge điều hướng](../../../e2e/service-job-navigation.spec.js) · [Ca component công việc dịch vụ](../../../tests/service-jobs.test.jsx)
 
 <a id="mf03-14"></a>
 
@@ -59,7 +59,7 @@
 
 **Kết quả ngày 08/12/2026.** Khi lập, KTV thấy tổng dự kiến. Sau khi lưu, KTV và Admin tra đơn giá gốc, số lượng, lý do, thành tiền và tổng đã chốt. Owner và Admin mở từng bản báo cáo để xem chứng từ, kết quả kết nối, vận hành và quyết định. Khi gặp `409`, người dùng đọc lại dữ liệu trước khi gửi tiếp. Ghi chú quyết định thuộc đúng phiên bản. Nháp báo cáo và ảnh còn trong hồ sơ đang mở.
 
-**Kiểm chứng.** 17/17 ca Vitest trong ba nhóm `service-plan`, `service-reports` và `service-jobs` đạt. Một ca Edge dùng API mô phỏng kiểm giá hiện hành khác giá đã lưu, dòng bảo hành, chứng từ bắt buộc, lý do khóa duyệt và bản lịch sử bị trả. Màn quyết định được kiểm ở 1440, 768 và 390 px. Luồng với Backend thật còn `UNVERIFIED`. [Ca Edge MF03-14](../../e2e/service-report-review.spec.js)
+**Kiểm chứng.** 17/17 ca Vitest trong ba nhóm `service-plan`, `service-reports` và `service-jobs` đạt. Một ca Edge dùng API mô phỏng kiểm giá hiện hành khác giá đã lưu, dòng bảo hành, chứng từ bắt buộc, lý do khóa duyệt và bản lịch sử bị trả. Màn quyết định được kiểm ở 1440, 768 và 390 px. Luồng với Backend thật còn `UNVERIFIED`. [Ca Edge MF03-14](../../../e2e/service-report-review.spec.js)
 
 <a id="mf03-15"></a>
 
@@ -83,7 +83,7 @@
 
 **Kết quả ngày 08/12/2026.** 3/3 ca API với PostgreSQL tạm đạt. Hai ca sửa thiết bị điện tử chạy từ báo sự cố theo serial đến đóng việc. Mỗi ca có một phép kiểm chưa đạt, Admin trả bản 1 kèm lý do. Chủ hợp đồng xác nhận lại bản 2 sau sửa. DB lưu bản 1 bị trả, bản 2 được duyệt, một lần đóng việc và sự cố đã giải quyết. Ca hợp đồng giấy kiểm giá đã lưu và thời điểm trả thiết bị cũ, cấp thiết bị mới khi Admin duyệt cuối.
 
-**Bằng chứng FE.** 6/6 ca Vitest đạt với API mô phỏng, gồm mở lần lượt hai bản để xem đúng cặp thiết bị cũ và mới của từng lần thay. Demo trên Edge cho sự cố chưa biết serial đã có ở MF03-08. Luồng sửa chữa của bước này được kiểm ở mức API và DB. [Lịch sử thay thiết bị](../../tests/service-replacement.test.jsx) · [Demo báo theo Farm](phase-01-incident-intake.md#mf03-08)
+**Bằng chứng FE.** 6/6 ca Vitest đạt với API mô phỏng, gồm mở lần lượt hai bản để xem đúng cặp thiết bị cũ và mới của từng lần thay. Demo trên Edge cho sự cố chưa biết serial đã có ở MF03-08. Luồng sửa chữa của bước này được kiểm ở mức API và DB. [Lịch sử thay thiết bị](../../../tests/service-replacement.test.jsx) · [Demo báo theo Farm](phase-01-incident-intake.md#mf03-08)
 
 ## Bàn giao
 

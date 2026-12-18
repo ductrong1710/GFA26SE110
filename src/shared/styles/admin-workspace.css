@@ -167,19 +167,7 @@
 .proposal-version-dialog .app-ui-data-table { min-width: 0; }
 .farm-success { margin: 0; background: var(--ui-success-bg); border: 1px solid #d4e7d9; border-radius: 8px; color: var(--ui-primary); padding: 12px 16px; }
 .app-ui .app-ui-button.farm-danger { color: var(--ui-danger); border-color: #eacdc8; }
-.farm-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); border: 1px solid var(--ui-border); border-radius: 16px; padding: 0; margin: auto; background: white; color: var(--ui-text); box-shadow: 0 20px 70px rgb(10 35 25 / 20%); overflow: auto; }
-.farm-dialog::backdrop { background: rgb(10 30 24 / 45%); }
-.farm-dialog header, .farm-dialog footer { padding: 20px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.farm-dialog header { border-bottom: 1px solid var(--ui-border); }
-.farm-dialog h2 { margin: 0; font-size: 22px; }
-.farm-dialog-eyebrow { margin: 0 0 4px; color: var(--ui-muted); font-size: 10px; letter-spacing: 1px; }
-.farm-dialog footer { justify-content: flex-end; border-top: 1px solid var(--ui-border); }
-.farm-dialog-fields { padding: 24px; display: grid; gap: 16px; }
-.farm-dialog-fields label { display: grid; gap: 7px; min-width: 0; color: var(--ui-text); font-size: 13px; }
-.farm-dialog-fields input, .farm-dialog-fields select, .farm-dialog-fields textarea { width: 100%; min-width: 0; min-height: 40px; padding: 9px 12px; color: var(--ui-text); border: 1px solid #cdd9d1; border-radius: 7px; background: white; font: inherit; }
-.farm-dialog-fields textarea { resize: vertical; }
 .farm-form-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.farm-form-note { color: var(--ui-muted); margin: 0; font-size: 12px; }
 .farm-form-error { margin: 0 24px 20px; padding: 12px; color: var(--ui-danger); background: var(--ui-danger-bg); border-radius: 8px; }
 @media (max-width: 1300px) { .admin-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .farms-layout { grid-template-columns: 240px minmax(0, 1fr); } }
 @media (max-width: 1050px) { .farm-monitoring-layout { grid-template-columns: minmax(0, 1fr); } .farm-monitoring-panel { max-height: none; } .farm-monitoring-map .boundary-map { height: clamp(520px, 72vh, 760px); } }
@@ -187,7 +175,7 @@
 @media (max-width: 700px) { .admin-grid { grid-template-columns: minmax(0, 1fr); } .admin-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .farm-detail-grid { grid-template-columns: minmax(0, 1fr); } .farm-summary-grid { grid-template-columns: minmax(0, 1fr); } .farm-report-list > li { align-items: flex-start; flex-direction: column; } .admin-user-activity li { flex-wrap: wrap; } .admin-user-activity time { margin-left: 50px; } }
 @media (max-width: 700px) { .farm-monitoring-map { padding: 10px; } .farm-monitoring-map .boundary-map { height: min(68vh, 620px); min-height: 440px; } .farm-monitoring-map__legend { gap: 7px 10px; padding: 7px; } .farm-monitoring-map__legend > span { font-size: 12px; } }
 @media (max-width: 640px) { .proposal-version-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); } .proposal-version-dialog .consultation-proposal__detail { gap: 12px; padding: 16px; } .proposal-version-dialog .consultation-visit__facts { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 420px) { .farm-form-pair { grid-template-columns: minmax(0, 1fr); } .farm-dialog-fields, .farm-dialog header, .farm-dialog footer { padding: 16px; } }
+@media (max-width: 420px) { .farm-form-pair { grid-template-columns: minmax(0, 1fr); } }
 
 .admin-history { list-style: none; padding: 0; max-height: 20rem; overflow: auto; }
 .admin-history li { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: .25rem .75rem; padding: .4rem 0; }

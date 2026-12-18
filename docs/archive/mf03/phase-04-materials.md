@@ -104,7 +104,7 @@
 
 **Hợp đồng cho FE.** KTV gửi `{expectedVersion,serials:[{productId,serial}]}`. Lần đầu dùng phiên bản đã duyệt lượng. Nếu Admin trả danh sách ở bản 1, KTV gửi toàn bộ danh sách sửa với `expectedVersion: 2`. Lượng vẫn được giữ và quyết định duyệt lượng nằm trên bản gốc. Admin gửi `{expectedVersion,approve,reason}` cho bản đang chờ duyệt xuất. Đọc lý do trả từ `versions[].issueReview` và bút toán xuất từ `lines[].serials[].issueMovementId`.
 
-**Kiểm chứng 08/12/2026.** Build Release đạt và 6/6 ca HTTP của nhóm phiếu vật tư đạt trên PostgreSQL tạm với TestMailbox. Một serial mất khả dụng chặn cả lượt xuất. Hai job dịch vụ tranh cùng serial chỉ có một job giữ được. Gửi lại quyết định duyệt chỉ ghi một bút toán cho mỗi serial. Ca MF01 dùng dữ liệu giữ serial dựng sẵn. Kiểm tranh chấp giữa hai luồng HTTP thuộc MF03-23. Kho hiện dùng chung, giờ nhận vật tư vẫn chờ chủ nghiệp vụ và phụ trách kho chốt riêng ở MF03-19. [Quyết định về ba mốc công tác](pending-decisions.md#mf03-32)
+**Kiểm chứng 08/12/2026.** Build Release đạt và 6/6 ca HTTP của nhóm phiếu vật tư đạt trên PostgreSQL tạm với TestMailbox. Một serial mất khả dụng chặn cả lượt xuất. Hai job dịch vụ tranh cùng serial chỉ có một job giữ được. Gửi lại quyết định duyệt chỉ ghi một bút toán cho mỗi serial. Ca MF01 dùng dữ liệu giữ serial dựng sẵn. Kiểm tranh chấp giữa hai luồng HTTP thuộc MF03-23. Kho hiện dùng chung, giờ nhận vật tư vẫn chờ chủ nghiệp vụ và phụ trách kho chốt riêng ở MF03-19. [Quyết định về ba mốc công tác](../../mf03/pending-decisions.md#mf03-32)
 
 <a id="mf03-20"></a>
 
@@ -150,7 +150,7 @@
 
 **Kết quả 08/12/2026.** KTV mở **Phiếu vật tư** từ đúng công việc. URL `?materials=list`, `new` hoặc ID phiếu cho phép quay lại danh sách, bản nháp hoặc phiếu đang xem. Danh mục SKU lấy từ `GET …/material-requests/products` khi lập hoặc sửa lượng. Khi lượng đã được giữ, form nhận danh sách serial cho từng SKU. Bản nháp gắn với tài khoản, công việc, phiếu và phiên bản trong cùng thẻ.
 
-**Kiểm chứng.** 8/8 ca Vitest với fixture, 1/1 ca HTTP quyền danh mục và 1/1 ca Edge với Backend thật trên PostgreSQL tạm. Edge kiểm lập, trả, sửa, duyệt lượng, khai serial, đọc lịch sử và quay lại công việc. Kiểm giao diện ở 1440/768/390 px, mô phỏng lỗi tải danh mục và mất phản hồi sau khi ghi. Ảnh nằm trong thư mục output của [ca Edge](../../e2e/service-material-request.spec.js). Giao diện Admin thuộc MF03-22.
+**Kiểm chứng.** 8/8 ca Vitest với fixture, 1/1 ca HTTP quyền danh mục và 1/1 ca Edge với Backend thật trên PostgreSQL tạm. Edge kiểm lập, trả, sửa, duyệt lượng, khai serial, đọc lịch sử và quay lại công việc. Kiểm giao diện ở 1440/768/390 px, mô phỏng lỗi tải danh mục và mất phản hồi sau khi ghi. Ảnh nằm trong thư mục output của [ca Edge](../../../e2e/service-material-request.spec.js). Giao diện Admin thuộc MF03-22.
 
 <a id="mf03-22"></a>
 
@@ -171,7 +171,7 @@
 
 **Kết quả 08/12/2026.** Admin duyệt hoặc trả theo bước và phiên bản đang xem. Trả phiếu cần lý do. Tab cũ tự đọc lại quyết định cùng mã người duyệt. Mất phản hồi sau khi xuất sẽ đọc lại phiếu. Mỗi serial đã xuất có liên kết chứng từ và đường về đúng phiếu hoặc công việc.
 
-**Kiểm chứng.** 13/13 ca Vitest dùng fixture và 1/1 ca Edge ở 1440, 768 và 390 px. Edge dùng API thật, PostgreSQL tạm và SMTP giả. Hai tài khoản Admin mở cùng một phiếu. Tab cũ nhận 409 sau khi Admin đầu trả lượng. KTV sửa lượng, khai lại serial sau khi bị trả. Ngắt phản hồi sau khi máy chủ đã duyệt xuất vẫn chỉ ghi một quyết định duyệt xuất và một bút toán cho serial. Đã mở chứng từ, tải lại URL và quay về phiếu/job. Ca mất quyền duyệt dùng phản hồi 403 mô phỏng. [Ca Vitest](../../tests/service-material-request.test.jsx) · [Ca Edge và ảnh chụp theo kích thước](../../e2e/service-material-request.spec.js)
+**Kiểm chứng.** 13/13 ca Vitest dùng fixture và 1/1 ca Edge ở 1440, 768 và 390 px. Edge dùng API thật, PostgreSQL tạm và SMTP giả. Hai tài khoản Admin mở cùng một phiếu. Tab cũ nhận 409 sau khi Admin đầu trả lượng. KTV sửa lượng, khai lại serial sau khi bị trả. Ngắt phản hồi sau khi máy chủ đã duyệt xuất vẫn chỉ ghi một quyết định duyệt xuất và một bút toán cho serial. Đã mở chứng từ, tải lại URL và quay về phiếu/job. Ca mất quyền duyệt dùng phản hồi 403 mô phỏng. [Ca Vitest](../../../tests/service-material-request.test.jsx) · [Ca Edge và ảnh chụp theo kích thước](../../../e2e/service-material-request.spec.js)
 
 <a id="mf03-23"></a>
 

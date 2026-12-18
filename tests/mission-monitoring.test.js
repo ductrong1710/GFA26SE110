@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createOperationsState, changeOperationsState } from '../src/data/mock/operationsState.js'
-import { createFarmWorkspace } from '../src/data/mock/farmWorkspace.js'
-import { getMissionMonitoring, updateMissionMonitoring, allowedMissionStatuses, supportsTelemetry } from '../src/data/mock/missionMonitoring.js'
-import { emptyMissionPlan, groupCollectionPoints, makePlannedWaypoints, saveMissionPlan } from '../src/data/mock/missionPlanning.js'
-import { getOperatorDashboard } from '../src/data/mock/operationsSelectors.js'
-import { getFarmOwnerDashboard } from '../src/data/mock/farmOwnerDashboard.js'
-import { collectionAttempts } from '../src/data/mock/collectionAttempts.js'
+import { createOperationsState, changeOperationsState } from './fixtures/mock/operationsState.js'
+import { createFarmWorkspace } from './fixtures/mock/farmWorkspace.js'
+import { getMissionMonitoring, updateMissionMonitoring, allowedMissionStatuses, supportsTelemetry } from './fixtures/mock/missionMonitoring.js'
+import { emptyMissionPlan, groupCollectionPoints, makePlannedWaypoints, saveMissionPlan } from './fixtures/mock/missionPlanning.js'
+import { getOperatorDashboard } from './fixtures/mock/operationsSelectors.js'
+import { getFarmOwnerDashboard } from './fixtures/mock/farmOwnerDashboard.js'
+import { collectionAttempts } from './fixtures/mock/collectionAttempts.js'
 
 const workspace = createFarmWorkspace()
 const actor = { id: 3, fullName: 'Linh Pham', activeRole: 'FARM_OWNER' }

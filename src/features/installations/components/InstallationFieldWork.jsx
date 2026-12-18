@@ -401,6 +401,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
         canPrepare={edit && view.status === 'IN_PROGRESS' && !view.farmLinked}
         onDevices={() => goToWork('devices')} />}
       <InstallationTests activeTab={show('tests')} jobId={job.id} revision={view.revision} requiresMount={view.canLinkFarm && !view.farmLinked}
+        canCreateSample={view.canCreateSample} onSampleSaved={query.reload}
         canWork={edit} farmName={view.surveyGeometry?.farmName ?? job.farmName} farmBoundary={view.farmBoundary}
         activeSensors={new Set(view.devices.filter(device => device.positionConfirmed).map(device => device.serialId))}
         onReport={() => goToWork('reports')}
@@ -482,6 +483,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
         onClick={() => open('report')}>{view.status === 'REWORK' ? 'Chỉnh sửa và gửi lại báo cáo' :
           view.canComplete ? 'Lập báo cáo hoàn thành' : 'Lập báo cáo chưa hoàn thành'}</button>}>
       {view.status === 'REWORK' && latest?.reviewNote && <p role="status"><strong>Quản trị viên yêu cầu chỉnh sửa</strong> · {latest.reviewNote}</p>}
+      {view.sampleBasis && <p role="status"><strong>Dữ liệu mẫu.</strong> Báo cáo dùng kết quả mô phỏng. Nghiệm thu trên Development có thể tạo liên kết thanh toán thật.</p>}
       {view.reportReadiness && <>
         <p><strong>{view.canComplete ? 'Đủ điều kiện báo cáo hoàn thành' : view.reportReadiness.reason}</strong></p>
         <dl className="farm-detail-grid">

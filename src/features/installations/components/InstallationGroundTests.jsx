@@ -17,9 +17,10 @@ function newExecutionId() {
     ([4, 6, 8, 10].includes(i) ? '-' : '') + byte.toString(16).padStart(2, '0')).join('')
 }
 
-function QueryState({ query }) {
+function QueryState({ query, step }) {
   if (query.loading) return <p role="status">Đang kiểm tra dữ liệu…</p>
-  if (query.error) return <div role="alert" className="ground-summary">{groundError(query.error)}
+  if (query.error) return <div role="alert" className="ground-summary">
+    <strong>{step}</strong> <span>{groundError(query.error)}</span>
     <button type="button" className={button} onClick={query.reload}>Tải lại</button>
   </div>
 }
@@ -58,7 +59,7 @@ function Prepare({ path, view, previous, submit, pending, reload, onDevices, cho
       </label>)}
     </fieldset>}
     {!valid && <p role="status">{boards.length ? 'Chọn từ 1 đến 20 bộ thu.' : 'Xác nhận vị trí bộ thu cảm biến trong mục Thiết bị.'}</p>}
-    <QueryState query={readiness} />
+    <QueryState query={readiness} step="Không kiểm tra được điều kiện thiết bị." />
     {allowed && <Connections scope={ready.scope} blockers={ready.blockers} view={view} />}
     {ready?.blockers.map(code => <p key={code}>{groundReason(code)}</p>)}
     {ready?.canPrepare && !allowed && <p role="alert">Danh sách thiết bị đã thay đổi. Hãy tải lại.</p>}
@@ -81,8 +82,9 @@ export default function InstallationGroundTests({ path, view, canPrepare, onDevi
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState('')
   const operation = useRef(null)
-  // Session reads revalidate the scope under the same transaction lock as writes.
-  const history = useApiQuery(path, signal => api.request(path, { signal, timeout: setupWriteTimeout }))
+  // Navigation metadata only. Actions and evidence always come from the selected detail.
+  const indexUrl = path + '/history'
+  const history = useApiQuery(indexUrl, signal => api.request(indexUrl, { signal, timeout: setupWriteTimeout }))
   const sessions = history.data ?? []
   const active = sessions.find(isOpen)
   const current = sessions.find(row => row.sessionId === selected) ?? active ?? sessions[0]
@@ -126,7 +128,7 @@ export default function InstallationGroundTests({ path, view, canPrepare, onDevi
   return <SectionCard title="Kiểm thử IoT mặt đất" className="ground-tests"
     description="Kiểm tra cảm biến trước khi ghép Raspberry Pi với UAV. Kết quả này không thay thế kiểm thử bay.">
     {error && <p role="alert">{error}</p>}
-    <QueryState query={history} />
+    <QueryState query={history} step="Không tải được lịch sử kiểm thử." />
     {sessions.length > 1 && <label>Lịch sử kiểm thử mặt đất
       <select value={current.sessionId} disabled={pending} onChange={event => {
         setChosen(null)
@@ -135,12 +137,13 @@ export default function InstallationGroundTests({ path, view, canPrepare, onDevi
         setConfirm('')
       }}>
         {sessions.map((s, index) => <option key={s.sessionId} value={s.sessionId}>
-          Lần {sessions.length - index} · {time(s.createdAt)} · {sessionLabels[s.sessionId === session?.sessionId ? session.state : s.state]}
+          Lần {sessions.length - index} · {time(s.createdAt)} · {s.sessionId === session?.sessionId
+            ? sessionLabels[session.state] : s.state === 'VERIFIED' ? 'Đã từng đạt' : sessionLabels[s.state]}
         </option>)}
       </select>
     </label>}
     {active && active !== current && <button type="button" className={button} onClick={() => setSelected(active.sessionId)}>Về phiên đang mở</button>}
-    <QueryState query={detail} />
+    <QueryState query={detail} step="Không tải được chi tiết lượt kiểm thử." />
     {stale && <p role="status">Đang chờ cập nhật. Trạng thái gần nhất của phiên này là {sessionLabels[session?.state ?? current.state]}.</p>}
     {session && <>
       <GroundTestEvidence session={session} view={view} />
