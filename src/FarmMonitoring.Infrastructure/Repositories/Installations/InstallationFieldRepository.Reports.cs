@@ -207,26 +207,33 @@ public sealed partial class InstallationFieldRepository
             .SequenceEqual((draft?.Report.Wiring ?? latest?.Wiring ?? []).OrderBy(x => x.SensorSerialId))))
             throw new ConflictException("Lưu đấu nối và kiểm thử lại trước khi gửi báo cáo.");
         normalized = normalized with { Wiring = wiring };
+        var validatedLocalEspBoards = scope.Expansion is null && scope.Crop is null && scope.Request.RentalSupplementId is null;
         if (wiring is not null && (input.Wiring is not null || submit))
         {
             if (wiring.Length > 500 || wiring.Any(row => row is null) ||
                 wiring.Select(row => row.SensorSerialId).Distinct().Count() != wiring.Length)
                 throw new ValidationException("Mỗi cảm biến chỉ được nối với một Sensor Gateway.");
-            var placed = (await DevicesAsync(scope, layout, ct)).Where(device => device.PositionConfirmed)
-                .ToDictionary(device => device.SerialId);
-            var typeIds = placed.Values.Select(device => device.TypeId).Distinct().ToArray();
-            var types = await db.Set<InventoryDeviceType>().AsNoTracking().Where(type => typeIds.Contains(type.Id))
-                .ToDictionaryAsync(type => type.Id, ct);
+            // Same position rule as DevicesAsync: an issued serial, a live setup and a matching layout line.
+            // Wiring does not need readings, telemetry, registration history or SKU images.
+            var serialIds = wiring.SelectMany(w => new[] { w.GatewaySerialId, w.SensorSerialId }).Distinct().ToArray();
+            var bindings = await (from serial in IssuedFieldSerials(jobId).AsNoTracking()
+                                  join setup in Setups on serial.Id equals setup.StockSerialId
+                                  join product in HardwareProducts on serial.Device.ProductId equals product.Id
+                                  where setup.ReleasedAt == null && serialIds.Contains(serial.Id)
+                                  select new { Serial = serial, Product = product }).ToArrayAsync(ct);
+            var placed = bindings.ToDictionary(x => x.Serial.Id, x => (
+                Line: layout.Lines.SingleOrDefault(line => line.Id == x.Serial.LineKey), x.Product));
             foreach (var group in wiring.GroupBy(row => row.GatewaySerialId))
             {
-                if (!placed.TryGetValue(group.Key, out var gateway) || gateway.DeploymentRole != "SENSOR_GATEWAY" || gateway.ZoneId is null)
+                if (!placed.TryGetValue(group.Key, out var gateway) || gateway.Line?.DeploymentRole != "SENSOR_GATEWAY" || gateway.Line.ZoneId is null)
                     throw new ValidationException("Chọn Sensor Gateway đã xác nhận vị trí trong Zone.");
-                var board = InstallationHardwareCatalog.Board(BoardCode(types[gateway.TypeId]));
+                var board = InstallationHardwareCatalog.Board(BoardCode(gateway.Product));
+                validatedLocalEspBoards &= board?.BoardType == "ESP8266";
                 var occupied = new HashSet<string>();
                 foreach (var row in group)
                 {
-                    if (!placed.TryGetValue(row.SensorSerialId, out var sensor) || sensor.DeploymentRole != "SENSOR" ||
-                        sensor.ZoneId != gateway.ZoneId || InstallationHardwareCatalog.Driver(types[sensor.TypeId].DriverCode) is not { } driver)
+                    if (!placed.TryGetValue(row.SensorSerialId, out var sensor) || sensor.Line?.DeploymentRole != "SENSOR" ||
+                        sensor.Line.ZoneId != gateway.Line.ZoneId || InstallationHardwareCatalog.Driver(sensor.Product.DriverCode) is not { } driver)
                         throw new ValidationException("Chọn cảm biến đã xác nhận vị trí, cùng Zone và có driver tương thích.");
                     InstallationHardwareCatalog.ValidateSignalPin(driver, board, row.Pin, occupied);
                 }
@@ -299,7 +306,7 @@ public sealed partial class InstallationFieldRepository
         if (!submit && input.Wiring is not null && scope.Crop is null && layout.Survey is not null &&
             scope.Technician && job.Status == InstallationJobStatus.IN_PROGRESS)
         {
-            var issues = await PrepareWiringAsync(jobId, actor, job.Revision, input.Wiring, now, ct);
+            var issues = await PrepareWiringAsync(jobId, actor, job.Revision, input.Wiring, now, ct, validatedLocalEspBoards);
             var current = await Trips.SingleAsync(x => x.Id == trip.Id, ct);
             current.ReportDraftJson = Write(new StoredFieldReportDraft(normalized, actual, results, issues));
             await db.SaveChangesAsync(ct);

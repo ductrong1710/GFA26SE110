@@ -227,8 +227,9 @@ public static class ApiServiceExtensions
                         if (versionClaim is not null && !int.TryParse(versionClaim, out version))
                         { context.Fail("Phiên đăng nhập không hợp lệ."); return; }
                         var repository = context.HttpContext.RequestServices.GetRequiredService<FarmMonitoring.Application.Interfaces.IAuthRepository>();
-                        var user = await repository.GetUserByIdAsync(userId, context.HttpContext.RequestAborted);
+                        var user = await repository.GetAccessAsync(userId, context.HttpContext.RequestAborted);
                         if (user is null || user.PasswordVersion != version) context.Fail("Phiên đăng nhập đã bị thu hồi.");
+                        else context.HttpContext.Items[CurrentRoleHandler.ValidatedAccess] = user;
                     },
                     OnChallenge = async context =>
                     {

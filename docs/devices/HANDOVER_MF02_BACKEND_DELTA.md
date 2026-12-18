@@ -934,7 +934,7 @@ IMPLEMENTED: metadata/prepare/managed targets/reconcile, Pi opt-in managed crede
 
 ### Giai đoạn 2 — Installation Ground Test
 
-**IMPLEMENTED** trên Backend Testing. Xem [hợp đồng đầy đủ](../api/API.md#mf01-installation-ground-test). Thêm migration InstallationGroundTests cho sessions, batches và records. Worker dùng installation-ground-tests/next, kiểm tra phạm vi online, start, records và complete hoặc failure. Gửi endCollection=true cùng lô cuối. Không gửi flight event. Không chuyển các mẫu sang outbox vận hành.
+**IMPLEMENTED** trên Backend Development và Testing. Xem [hợp đồng đầy đủ](../api/API.md#mf01-installation-ground-test). Thêm migration InstallationGroundTests cho sessions, batches và records. Worker dùng installation-ground-tests/next, kiểm tra phạm vi online, start, records và complete hoặc failure. Gửi endCollection=true cùng lô cuối. Không gửi flight event. Không chuyển các mẫu sang outbox vận hành.
 
 **UNVERIFIED** thiết bị thật, mất nguồn thực, chuyển mạng, độ lệch đồng hồ và tương thích qua mạng thật giữa Pi và Backend. Không mở trên hệ thống thật.
 
@@ -942,7 +942,7 @@ IMPLEMENTED: metadata/prepare/managed targets/reconcile, Pi opt-in managed crede
 
 ### Giai đoạn 2.1 — Farm mới chưa kích hoạt
 
-**IMPLEMENTED** trong Testing. Thay thế giới hạn Farm chờ kích hoạt của Giai đoạn 2 với [phạm vi cấp cấu hình theo hồ sơ lắp mới](../api/API.md#mf01-21--provisioning-trước-kích-hoạt). Khi mất phân công, kết thúc chuyến, hủy hồ sơ, thay thiết bị, thu hồi registration/credential hoặc đổi cấu hình, dừng tải và ACK phiên bản cũ. Không suy từ setup-targets ra quyền thu, sync, bay hay quyền thuê. HTTP 403 ở collection-targets và sync online khi chưa có quyền thuê là điều kiện dự kiến. Không chuyển sang offline grant hoặc thử lại bằng danh tính khác.
+**IMPLEMENTED** trong Development và Testing. Thay thế giới hạn Farm chờ kích hoạt của Giai đoạn 2 với [phạm vi cấp cấu hình theo hồ sơ lắp mới](../api/API.md#mf01-21--provisioning-trước-kích-hoạt). Khi mất phân công, kết thúc chuyến, hủy hồ sơ, thay thiết bị, thu hồi registration/credential hoặc đổi cấu hình, dừng tải và ACK phiên bản cũ. Không suy từ setup-targets ra quyền thu, sync, bay hay quyền thuê. HTTP 403 ở collection-targets và sync online khi chưa có quyền thuê là điều kiện dự kiến. Không chuyển sang offline grant hoặc thử lại bằng danh tính khác.
 
 Áp dụng migration ReleaseSealedGroundGateway sau InstallationGroundTests trong database kiểm thử. Worker phải lưu sessionId, executionId và requestId trước khi gọi complete. Khi mất phản hồi, replay hoặc GET theo ID dù /next trả null hay phiên khác. Phiên đã niêm phong nhả Pi và không hết hạn theo expiresAt. Từ Giai đoạn 6, kiểm tra receipt ngay cả khi complete trả FAILED. Dùng expiresAt từ Backend, không hardcode 15 phút. Không thay đổi hash, sample key, receipt hoặc nonce.
 
@@ -991,3 +991,17 @@ $env:E2E_BROWSER = 'msedge'
 Tệp JSON chỉ chứa dữ liệu fixture được chọn, không chứa thông tin xác thực HTTP. Dùng cửa sổ shell riêng và không đưa tệp vào Git. Worker Pi tính hash, ghi SQLite tạm, so receipt và phục hồi sau mất phản hồi complete. Ca lịch sử trên Edge dùng trực tiếp hai phản hồi KTV từ tệp. Khi không đặt `SMARTFARM_GROUND_FIXTURE`, ca này dùng fixture nội bộ của Frontend. Đường dẫn được chỉ định nhưng không hợp lệ sẽ làm ca thất bại.
 
 **UNVERIFIED** trên phần cứng, truyền HTTP trực tiếp từ Pi, giới hạn request Kestrel, tính bền vững khi mất nguồn và tải đồng thời. Thực hiện [phiếu kiểm thử phòng lab](MF01_GROUND_TEST_CHECKLIST.md) trước khi xác nhận. Việc chạy lại bằng dữ liệu ghi sẵn không thay thế bước này.
+
+## Công bố driver ESP8266 vật lý khi khởi động API
+
+**Đã triển khai** cho manifest `ESP6288@e39cd204`, firmware `1.3.0`, profile `nodemcuv2_physical`. Áp dụng migration `20261217024051_SystemDriverPublisher`, sau đó khởi động lại Backend. Xem [quy tắc công bố](DRIVER_CATALOG.md#official-esp8266-release) và [quy trình thiết lập](../DEVICE_SETUP_WORKFLOW.md). Lịch sử `SYSTEM_PUBLISHED` có tác nhân hệ thống. Hai driver DHT11 và SOIL_MOISTURE có sẵn trước khi thiết bị kết nối. Giữ nguyên điều kiện registration, manifest thực tế, provisioning, ACK và quyền thu thập.
+
+**Bằng chứng** gồm manifest xuất từ serializer C++ với stubs trên máy phát triển, kiểm tra model EF và 12 ca DriverCatalogApiTests trên PostgreSQL 18 tạm. **UNVERIFIED** trên thiết bị vật lý và database đang sử dụng.
+
+## MF01 — Thiết lập trước nghiệm thu trong Development
+
+**IMPLEMENTED.** Quy tắc chỉ dành cho Testing đã được thay thế. Cùng điều kiện môi trường áp dụng cho ngoại lệ Farm chưa kích hoạt và cả hai nhóm API kiểm thử. Xem [quy trình và cấu hình thư mục](../DEVICE_SETUP_WORKFLOW.md) cùng [API kiểm thử](../api/API.md#mf01-installation-ground-test). KTV và Pi không được cấp quyền vận hành qua luồng này. Giữ nguyên cơ chế ACK, hết hạn, lưu trữ mã hóa, đối soát và kiểm thử bay riêng.
+
+**TESTED trên máy phát triển.** Build Release, 62 ca unit có liên quan và một kịch bản HTTP trên PostgreSQL 18 dùng một lần. Trên cùng một hồ sơ ở trạng thái chờ nghiệm thu, host Development nhận được setup target, cấu hình cảm biến, bootstrap mã hóa và phiên kiểm thử. Host Production chặn quyền trước nghiệm thu và hai nhóm API kiểm thử. Cả hai từ chối collection-targets khi chưa có quyền thuê. Kịch bản tạo, thu, đồng bộ và đánh giá phiên chạy trên host Testing với dữ liệu kiểm thử. Hai host bổ sung sử dụng kho tạm riêng, không truy cập kho của tài khoản vận hành.
+
+**UNVERIFIED.** Vận hành thực tế qua HTTPS với Pi, ESP8266, cảm biến và việc đọc lại bootstrap sau khi khởi động lại trên máy triển khai. Người vận hành xác minh trên mạng được phép với đúng serial và kiểm tra từng receipt. Giữ nguyên trạng thái Farm và hợp đồng cho đến bước nghiệm thu hợp lệ.

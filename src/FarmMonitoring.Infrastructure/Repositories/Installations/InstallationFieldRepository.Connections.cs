@@ -16,7 +16,10 @@ public sealed partial class InstallationFieldRepository
 {
     private DbSet<InstallationGatewayConfiguration> Configurations => db.Set<InstallationGatewayConfiguration>();
 
-    private sealed record ConnectionAsset(InstallationDeviceSetup Setup, FieldConnectionAsset View, ConfigurationProfile Profile);
+    private sealed record ConnectionAsset(InstallationDeviceSetup Setup, FieldConnectionAsset View, InventoryDeviceType Product)
+    {
+        public ConfigurationProfile Profile => new(Product.DriverCode, Product.SensorBoardCode, Product.DeploymentRole);
+    }
 
     internal readonly record struct ConfigurationProfile(string? DriverCode, string? SensorBoardCode, string? DeploymentRole)
     {
@@ -72,10 +75,10 @@ public sealed partial class InstallationFieldRepository
             .ToDictionaryAsync(x => x.Id, ct);
         var uavIds = setups.Select(x => x.UavId).Concat(gateways.Values.Select(x => x.UavId))
             .OfType<int>().Distinct().ToArray();
-        var activeUavs = await db.Uavs.Where(x => uavIds.Contains(x.Id) && x.IsActive)
+        int[] activeUavs = uavIds.Length == 0 ? [] : await db.Uavs.Where(x => uavIds.Contains(x.Id) && x.IsActive)
             .Select(x => x.Id).ToArrayAsync(ct);
         var typeIds = setups.Select(x => x.StockSerial.Device.ProductId).Distinct().ToArray();
-        var types = await db.Set<InventoryDeviceType>().Where(x => typeIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        var types = await HardwareProducts.Where(x => typeIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
         var assets = new List<ConnectionAsset>();
         foreach (var setup in setups)
         {
@@ -109,7 +112,7 @@ public sealed partial class InstallationFieldRepository
                 mountedOn, driver?.Measurements.ToArray() ?? line?.Measurements ?? [], type.DriverCode, BoardCode(type),
                 kind == "UAV_GATEWAY" && (gateway?.UavId is int mountedUav ? activeUavs.Contains(mountedUav) :
                     local && CanLinkFarm(scope, layout) && await GroundPiSetups().AnyAsync(s => s.Id == setup.Id, ct)), retainedInZone),
-                new(type.DriverCode, type.SensorBoardCode, type.DeploymentRole)));
+                type));
         }
         return [.. assets];
     }
@@ -451,12 +454,15 @@ public sealed partial class InstallationFieldRepository
         var sensors = payload.Sensors.Select(x => x.SetupId).ToArray();
         var ids = sensors.Append(row.SensorGatewaySetupId).Append(row.UavGatewaySetupId).ToArray();
         var installed = ConnectionSetups(request?.FarmId ?? row.ServicePlan!.Job.Incident!.FarmId);
-        var profiles = await installed.Where(x => ids.Contains(x.Id))
+        var devices = await installed.Where(x => ids.Contains(x.Id))
             .Join(db.Set<InventoryDeviceType>(), setup => setup.StockSerial.Device.ProductId, type => type.Id,
-                (setup, type) => new { setup.Id, type.DriverCode, type.SensorBoardCode, type.DeploymentRole })
-            .ToDictionaryAsync(x => x.Id, x => new ConfigurationProfile(x.DriverCode, x.SensorBoardCode, x.DeploymentRole), ct);
-        return profiles.Count == ids.Length && ConfigurationProfilesMatch(payload, row.SensorGatewaySetupId, profiles) &&
-            await installed.CountAsync(x => sensors.Contains(x.Id) && x.SensorNodeId == row.Registration.SensorNodeId, ct) == sensors.Length;
+                (setup, type) => new { setup.Id, setup.SensorNodeId, type.DriverCode, type.SensorBoardCode, type.DeploymentRole })
+            .ToArrayAsync(ct);
+        if (devices.Length != ids.Length) return false;
+        var profiles = devices.ToDictionary(x => x.Id, x => new ConfigurationProfile(x.DriverCode, x.SensorBoardCode, x.DeploymentRole));
+        var sensorIds = sensors.ToHashSet();
+        return ConfigurationProfilesMatch(payload, row.SensorGatewaySetupId, profiles) &&
+            devices.Count(x => sensorIds.Contains(x.Id) && x.SensorNodeId == row.Registration.SensorNodeId) == sensors.Length;
     }
 
     private static bool ConfigurationProfilesMatch(FieldClusterConfiguration configuration, int gatewaySetupId,

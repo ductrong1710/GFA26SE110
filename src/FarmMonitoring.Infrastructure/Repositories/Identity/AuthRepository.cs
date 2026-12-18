@@ -7,6 +7,12 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed class AuthRepository(AppDbContext db, TimeProvider clock) : IAuthRepository
 {
+    public Task<AccountAccess?> GetAccessAsync(int id, CancellationToken ct) =>
+        db.Users.AsNoTracking().Where(x => x.Id == id)
+            .Select(x => new AccountAccess(x.Id, x.PasswordVersion, x.IsActive,
+                x.UserRoles.Select(r => r.Role.Name).ToArray()))
+            .SingleOrDefaultAsync(ct);
+
     public Task<User?> GetUserByEmailAsync(string normalizedEmail, CancellationToken ct) =>
         db.Users.Include(x => x.UserRoles).ThenInclude(x => x.Role)
             .SingleOrDefaultAsync(x => x.Email == normalizedEmail, ct);

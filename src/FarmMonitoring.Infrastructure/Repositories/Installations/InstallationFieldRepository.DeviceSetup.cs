@@ -11,6 +11,17 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class InstallationFieldRepository
 {
+    private const string ConfirmPiFirst = "Hãy xác nhận Raspberry Pi trong phần thiết bị cấp nông trại.";
+
+    // Installation reads only hardware metadata. Never transfer SKU image bytes on polling paths.
+    private IQueryable<InventoryDeviceType> HardwareProducts => db.Set<InventoryDeviceType>().AsNoTracking()
+        .Select(x => new InventoryDeviceType
+        {
+            Id = x.Id, Sku = x.Sku, Title = x.Title, Active = x.Active, DeploymentRole = x.DeploymentRole,
+            SensorBoardCode = x.SensorBoardCode, DriverCode = x.DriverCode, FirmwareDriverId = x.FirmwareDriverId,
+            ImageType = x.ImageType
+        });
+
     private static string? BoardCode(InventoryDeviceType sku) =>
         sku.SensorBoardCode ?? (sku.DeploymentRole == GatewayTypes.Sensor ? InstallationHardwareCatalog.NodeMcu : null);
 
@@ -54,15 +65,18 @@ public sealed partial class InstallationFieldRepository
             .SingleOrDefaultAsync(x => x.StockSerialId == serialId && x.StockSerial.Report.JobId == scope.Job.Id, ct)
             ?? throw new ConflictException("Chưa xác nhận vị trí ESP8266 của công việc.");
         var published = await PublishedDriversAsync(await InstalledReportAsync(gateway.GatewayId, ct), ct);
+        var serials = input.SetupSensors.Select(x => x.SerialId).ToArray();
+        var products = await ConnectionSetups(scope.Request.FarmId)
+            .Where(x => serials.Contains(x.StockSerialId) && x.StockSerial.Report.JobId == scope.Job.Id &&
+                x.ZoneId == gateway.ZoneId && x.StockSerial.FieldUnavailableAt == null)
+            .Join(HardwareProducts, x => x.StockSerial.Device.ProductId, type => type.Id,
+                (setup, type) => new { setup.StockSerialId, Product = type })
+            .ToDictionaryAsync(x => x.StockSerialId, x => x.Product, ct);
         var pins = new HashSet<string>(); var channels = new HashSet<string>();
         foreach (var selected in input.SetupSensors)
         {
-            var setup = await ConnectionSetups(scope.Request.FarmId).Include(x => x.StockSerial).ThenInclude(x => x.Device)
-                .SingleOrDefaultAsync(x => x.StockSerialId == selected.SerialId && x.StockSerial.Report.JobId == scope.Job.Id &&
-                    x.ZoneId == gateway.ZoneId && x.StockSerial.FieldUnavailableAt == null, ct)
-                ?? throw new ConflictException("Cảm biến chưa được xác nhận vị trí trong cùng Zone.");
-            var product = await db.Set<InventoryDeviceType>()
-                .SingleAsync(x => x.Id == setup.StockSerial.Device.ProductId, ct);
+            if (!products.TryGetValue(selected.SerialId, out var product))
+                throw new ConflictException("Cảm biến chưa được xác nhận vị trí trong cùng Zone.");
             if (ResolveDriver(product, published) is not { } driver)
                 throw new ConflictException("Chưa xác định được driver firmware phù hợp với SKU và ESP8266.");
             var definition = JsonSerializer.Deserialize<JsonElement>(driver.DefinitionJson);
@@ -79,7 +93,7 @@ public sealed partial class InstallationFieldRepository
         var setup = await ConnectionSetups(scope.Request.FarmId).Include(x => x.StockSerial).ThenInclude(x => x.Device)
             .SingleOrDefaultAsync(x => x.StockSerialId == serialId && x.StockSerial.Report.JobId == scope.Job.Id &&
                 x.StockSerial.FieldUnavailableAt == null, ct) ?? throw new ConflictException("Chưa xác nhận vị trí hoặc serial không khả dụng.");
-        var product = await db.Set<InventoryDeviceType>().SingleAsync(x => x.Id == setup.StockSerial.Device.ProductId, ct);
+        var product = await HardwareProducts.SingleAsync(x => x.Id == setup.StockSerial.Device.ProductId, ct);
         if (!product.Active || product.DeploymentRole != GatewayTypes.Sensor ||
             InstallationHardwareCatalog.Board(BoardCode(product))?.BoardType != "ESP8266")
             throw new ConflictException("Serial không có profile ESP8266 hợp lệ.");
@@ -104,32 +118,48 @@ public sealed partial class InstallationFieldRepository
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task<DeviceSetupView> DeviceSetupAsync(int jobId, int serialId, int actor, DateTimeOffset now, CancellationToken ct)
+    private sealed record SetupOptions(Scope Scope, InstallationDeviceSetup? Board, string Serial, string ZoneName,
+        InventoryDeviceType Product, FieldConnectionAsset[] Gateways, DeviceSetupSensor[] Sensors, string? BlockedReason);
+
+    private async Task<SetupOptions> SetupOptionsAsync(int jobId, int serialId, int actor, DateTimeOffset now, CancellationToken ct)
     {
         var scope = await ScopeAsync(jobId, actor, false, ct);
         if (!scope.Technician && !scope.Admin) throw AccessDeniedException.OutsideScope();
-        var stock = await ApprovedSerials(jobId).Include(x => x.Device).SingleOrDefaultAsync(x => x.Id == serialId && x.ReleasedAt == null, ct)
-            ?? throw new NotFoundException("Serial không thuộc công việc.");
-        var product = await db.Set<InventoryDeviceType>().SingleAsync(x => x.Id == stock.Device.ProductId, ct);
+        var board = await ApprovedSerials(jobId).Where(x => x.Id == serialId && x.ReleasedAt == null)
+            .Join(HardwareProducts, x => x.Device.ProductId, type => type.Id,
+                (serial, type) => new { serial.LineKey, serial.Device.DeviceCode, Product = type })
+            .SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Serial không thuộc công việc.");
+        var product = board.Product;
         if (InstallationHardwareCatalog.Board(BoardCode(product))?.BoardType != "ESP8266")
             throw new ConflictException("Thiết bị không có profile ESP8266.");
         var layout = await LayoutAsync(scope, ct);
-        var line = layout.Lines.SingleOrDefault(x => x.Id == stock.LineKey)
+        var line = layout.Lines.SingleOrDefault(x => x.Id == board.LineKey)
             ?? throw new ConflictException("Thiết bị chưa có dòng phân bổ trong phương án lắp đặt hiện hành.");
         var setup = await Setups.AsNoTracking().SingleOrDefaultAsync(x => x.StockSerialId == serialId && x.ReleasedAt == null, ct);
         var assets = await ConnectionAssetsAsync(scope, layout, now, ct);
         var pi = assets.Where(x => x.View.Kind == "UAV_GATEWAY" && x.View.CanConnectSensors).Select(x => x.View).ToArray();
         var sensors = new List<DeviceSetupSensor>();
         var published = await PublishedDriversAsync(await InstalledReportAsync(setup?.GatewayId, ct), ct);
-        foreach (var asset in assets.Where(x => x.View.Kind == "SENSOR" && x.View.ZoneId == line?.ZoneId && !x.View.ExistingRental))
+        foreach (var asset in assets.Where(x => x.View.Kind == "SENSOR" && x.View.ZoneId == line.ZoneId && !x.View.ExistingRental))
         {
-            var sku = await db.Set<InventoryDeviceType>()
-                .SingleAsync(x => x.Id == asset.Setup.StockSerial.Device.ProductId, ct);
-            var driver = ResolveDriver(sku, published);
+            var driver = ResolveDriver(asset.Product, published);
             sensors.Add(new(asset.View.SerialId, asset.View.Serial, asset.View.Name, asset.View.DriverCode,
                 driver is null ? null : JsonSerializer.Deserialize<JsonElement>(driver.DefinitionJson),
                 driver is null ? "Chờ bản phát hành driver firmware và thông tin tương thích của ESP8266." : null));
         }
+        string? blocked = !scope.Technician ? "Chỉ KTV đang được phân công được thiết lập." :
+            scope.Job.Status != InstallationJobStatus.IN_PROGRESS ? "Công việc không còn cho phép thiết lập." :
+            setup?.Latitude is null || setup.ZoneId is null ? "Chưa xác nhận vị trí ESP8266." :
+            pi.Length == 0 ? ConfirmPiFirst : null;
+        try { await RequireInstallationAsync(jobId, ct); } catch (ConflictException e) { blocked ??= e.Message; }
+        return new(scope, setup, board.DeviceCode, layout.Zones.SingleOrDefault(x => x.Id == line.ZoneId)?.Name ?? "Chưa có Zone",
+            product, pi, sensors.ToArray(), blocked);
+    }
+
+    public async Task<(DeviceSetupView View, InstallationBootstrapTarget? Target)> DeviceSetupAsync(
+        int jobId, int serialId, int actor, DateTimeOffset now, CancellationToken ct)
+    {
+        var (scope, setup, serial, zoneName, product, pi, sensors, blocked) = await SetupOptionsAsync(jobId, serialId, actor, now, ct);
         var config = await Configurations.AsNoTracking().Where(x => x.JobId == jobId && x.SensorGatewaySetup.StockSerialId == serialId && x.SupersededAt == null)
             .OrderByDescending(x => x.Version).FirstOrDefaultAsync(ct);
         var reg = setup?.GatewayId is int gatewayId ? await db.GatewaySensorRegistrations.AsNoTracking().Include(x => x.UavGateway)
@@ -141,11 +171,6 @@ public sealed partial class InstallationFieldRepository
             .Where(x => x.JobId == jobId && x.SensorGatewaySetupId == setup.Id).OrderByDescending(x => x.Version).FirstOrDefaultAsync(ct);
         var receipt = dynamic is null ? null : await db.Set<SensorProvisioningReceipt>().AsNoTracking()
             .Where(x => x.ConfigurationId == dynamic.Id).OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
-        string? blocked = !scope.Technician ? "Chỉ KTV đang được phân công được thiết lập." :
-            scope.Job.Status != InstallationJobStatus.IN_PROGRESS ? "Công việc không còn cho phép thiết lập." :
-            setup?.Latitude is null || setup.ZoneId is null ? "Chưa xác nhận vị trí ESP8266." :
-            pi.Length == 0 ? "Hãy xác nhận Raspberry Pi trong phần thiết bị cấp nông trại." : null;
-        try { await RequireInstallationAsync(jobId, ct); } catch (ConflictException e) { blocked ??= e.Message; }
         var needsPiKey = pi.Length == 1 && !await db.Set<GatewayCredential>().AnyAsync(c => c.IsActive && c.RevokedAt == null &&
             Setups.Any(s => s.StockSerialId == pi[0].SerialId && s.ReleasedAt == null && s.GatewayId == c.GatewayId), ct);
         var currentDynamic = dynamic is not null && config is not null && dynamic.SavedAt >= config.SavedAt &&
@@ -190,9 +215,15 @@ public sealed partial class InstallationFieldRepository
                     test?.PreparedAt));
             }
         }
-        return new(jobId, serialId, scope.Job.Revision, await db.Farms.Where(x => x.Id == scope.Request.FarmId).Select(x => x.Name).SingleAsync(ct),
-            layout.Zones.SingleOrDefault(x => x.Id == line.ZoneId)?.Name ?? "Chưa có Zone", stock.Device.DeviceCode, product.Title,
-            BoardCode(product), blocked is null, blocked, pi, sensors.ToArray(), config is null ? null : ConfigurationView(config), checks.ToArray());
+        var view = new DeviceSetupView(jobId, serialId, scope.Job.Revision, scope.Request.Farm.Name, zoneName, serial, product.Title,
+            BoardCode(product), blocked is null, blocked, pi, sensors, config is null ? null : ConfigurationView(config), checks.ToArray());
+        InstallationBootstrapTarget? target = null;
+        if (view.CanEdit && reg is not null && config is not null)
+        {
+            try { target = await BootstrapTargetAsync(scope, serialId, now, ct); }
+            catch (Exception e) when (e is ConflictException or AccessDeniedException) { /* Readiness only. */ }
+        }
+        return (view, target);
     }
 
     public async Task<InstallationBootstrapTarget[]> ManagedSetupTargetsAsync(int gatewayId, DateTimeOffset now, CancellationToken ct)
@@ -205,12 +236,16 @@ public sealed partial class InstallationFieldRepository
             InstallationBootstrapTarget[] targets;
             try { targets = await InstallationBootstrapTargetsAsync(job, gatewayId, now, ct); }
             catch (Exception e) when (e is ConflictException or AccessDeniedException or NotFoundException) { continue; }
+            if (targets.Length == 0) continue;
+            var serials = targets.Select(x => x.SerialId).ToArray();
+            var rows = await Configurations.AsNoTracking()
+                .Where(x => x.JobId == job && serials.Contains(x.SensorGatewaySetup.StockSerialId) && x.SupersededAt == null)
+                .Select(x => new { x.SensorGatewaySetup.StockSerialId, x.PayloadJson, x.SavedByUserId, x.Job!.TechnicianId })
+                .ToDictionaryAsync(x => x.StockSerialId, ct);
             foreach (var target in targets)
-            {
-                var row = await Configurations.AsNoTracking().SingleAsync(x => x.JobId == job && x.SensorGatewaySetup.StockSerialId == target.SerialId && x.SupersededAt == null, ct);
-                if (Read<FieldClusterConfiguration>(row.PayloadJson).SetupSensors is not null && row.SavedByUserId ==
-                    await db.InstallationJobs.Where(x => x.Id == job).Select(x => x.TechnicianId).SingleAsync(ct)) result.Add(target);
-            }
+                if (rows.TryGetValue(target.SerialId, out var row) && row.SavedByUserId == row.TechnicianId &&
+                    Read<FieldClusterConfiguration>(row.PayloadJson).SetupSensors is not null)
+                    result.Add(target);
         }
         return result.ToArray();
     }

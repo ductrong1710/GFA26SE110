@@ -69,7 +69,7 @@ public sealed record SensorGatewayOption(string Code, string Name);
 
 public interface IInstallationFieldRepository
 {
-    Task<DeviceSetupView> DeviceSetupAsync(int jobId, int serialId, int actor, DateTimeOffset now, CancellationToken ct);
+    Task<(DeviceSetupView View, InstallationBootstrapTarget? Target)> DeviceSetupAsync(int jobId, int serialId, int actor, DateTimeOffset now, CancellationToken ct);
     Task<InstallationBootstrapTarget[]> ManagedSetupTargetsAsync(int gatewayId, DateTimeOffset now, CancellationToken ct);
     Task<DynamicSensorRevision> ReconcileSetupAsync(int gatewayId, int jobId, int serialId, DateTimeOffset now, CancellationToken ct);
     Task<InstallationBootstrapTarget> InstallationBootstrapTargetAsync(int jobId, int serialId, int actor, DateTimeOffset now, CancellationToken ct);

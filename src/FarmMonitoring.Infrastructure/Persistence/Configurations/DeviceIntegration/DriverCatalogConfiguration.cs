@@ -9,7 +9,10 @@ public sealed class DriverCatalogConfiguration : IEntityTypeConfiguration<Driver
 {
     public void Configure(EntityTypeBuilder<DriverManifestRelease> b)
     {
-        b.ToTable("driver_manifest_releases"); b.HasKey(x => x.Id);
+        b.ToTable("driver_manifest_releases", t => t.HasCheckConstraint("ck_driver_release_publisher",
+            "published_by_user_id IS NOT NULL OR (board_type = 'ESP8266' AND firmware_version = '1.3.0' " +
+            $"AND source = '{OfficialDriverSeeder.Source}' AND manifest_hash = '{OfficialDriverSeeder.Hash}')"));
+        b.HasKey(x => x.Id);
         b.Property(x => x.Id).UseIdentityByDefaultColumn();
         b.Property(x => x.BoardType).HasMaxLength(64); b.Property(x => x.FirmwareVersion).HasMaxLength(32);
         b.Property(x => x.ManifestHash).HasMaxLength(64); b.Property(x => x.ManifestJson).HasColumnType("jsonb");

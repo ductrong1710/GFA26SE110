@@ -15,16 +15,22 @@ public sealed partial class InstallationFieldRepository
             throw new ConflictException("Công việc không còn ở trạng thái cho phép thiết lập ESP8266.");
         await RequireInstallationAsync(scope.Job.Id, ct);
         if (scope.Crop is not null) CropConversionInstallation.RequireReady(scope.Crop, now);
-        var setup = await ConnectionSetups(scope.Request.FarmId).AsNoTracking().Include(x => x.StockSerial).ThenInclude(x => x.Device)
-            .SingleOrDefaultAsync(x => x.StockSerialId == serialId && x.StockSerial.Report.JobId == scope.Job.Id, ct)
+        var board = await ConnectionSetups(scope.Request.FarmId).AsNoTracking()
+            .Include(x => x.StockSerial).ThenInclude(x => x.Device)
+            .Where(x => x.StockSerialId == serialId && x.StockSerial.Report.JobId == scope.Job.Id)
+            .Join(HardwareProducts, x => x.StockSerial.Device.ProductId, type => type.Id,
+                (setup, type) => new { Setup = setup, Product = type,
+                    ZoneMatches = db.Zones.Any(zone => zone.Id == setup.ZoneId && zone.FarmId == scope.Request.FarmId) })
+            .SingleOrDefaultAsync(ct)
             ?? throw new ConflictException("Serial không thuộc thiết bị đã cấp và xác nhận của công việc, hoặc đã thu hồi.");
-        var product = await db.Set<InventoryDeviceType>().AsNoTracking().SingleAsync(x => x.Id == setup.StockSerial.Device.ProductId, ct);
+        var setup = board.Setup;
+        var product = board.Product;
         if (!product.Active || product.DeploymentRole != GatewayTypes.Sensor ||
             InstallationHardwareCatalog.Board(BoardCode(product))?.BoardType != "ESP8266")
             throw new ConflictException("Thiết bị không có hardware profile ESP8266 tương thích.");
         if (setup.Latitude is null || setup.Longitude is null || setup.ZoneId is not int zoneId)
             throw new ConflictException("Cần xác nhận vị trí Sensor Gateway trong Zone trước khi thiết lập ESP8266.");
-        if (!await db.Zones.AnyAsync(x => x.Id == zoneId && x.FarmId == scope.Request.FarmId, ct))
+        if (!board.ZoneMatches)
             throw AccessDeniedException.OutsideScope();
         var registration = await db.GatewaySensorRegistrations.AsNoTracking().Include(x => x.SensorNode)
             .Include(x => x.SensorGateway).Include(x => x.UavGateway)
@@ -36,11 +42,11 @@ public sealed partial class InstallationFieldRepository
             throw AccessDeniedException.OutsideScope();
         // Installation setup does not require operational rental activation. Reused Pi assets still require their existing entitlement.
         var piSetup = await ConnectionSetups(scope.Request.FarmId).AsNoTracking()
-            .SingleOrDefaultAsync(x => x.GatewayId == registration.UavGatewayId, ct);
+            .Where(x => x.GatewayId == registration.UavGatewayId)
+            .Select(x => new { x.Id, x.StockSerialId, x.StockSerial.Report.JobId }).SingleOrDefaultAsync(ct);
         if (piSetup is null || piSetup.StockSerialId == serialId)
             throw new ConflictException("Pi chưa được cấp hoặc liên kết hợp lệ cho công việc.");
-        var piJob = await db.Set<InstallationStockSerial>().Where(x => x.Id == piSetup.StockSerialId).Select(x => x.Report.JobId).SingleAsync(ct);
-        if (piJob != scope.Job.Id && !await CanReuseGatewayAsync(scope.Request, registration.UavGatewayId, now, ct))
+        if (piSetup.JobId != scope.Job.Id && !await CanReuseGatewayAsync(scope.Request, registration.UavGatewayId, now, ct))
             throw AccessDeniedException.OutsideScope();
         var configuration = await Configurations.AsNoTracking().Include(x => x.Job).ThenInclude(x => x.InstallationRequest)
             .Include(x => x.Registration).ThenInclude(x => x.UavGateway)

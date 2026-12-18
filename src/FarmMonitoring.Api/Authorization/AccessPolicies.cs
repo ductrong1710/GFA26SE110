@@ -25,13 +25,18 @@ public sealed record CurrentRoleRequirement(params string[] Roles) : IAuthorizat
 
 public sealed class CurrentRoleHandler(IAuthRepository users) : AuthorizationHandler<CurrentRoleRequirement>
 {
+    // Only the JWT validation event populates this request-local snapshot.
+    internal static readonly object ValidatedAccess = new();
+
     protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, CurrentRoleRequirement requirement)
     {
         if (context.User.Identity?.IsAuthenticated != true || !int.TryParse(context.User.FindFirst("sub")?.Value,
                 NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id <= 0) return;
-        var ct = (context.Resource as HttpContext)?.RequestAborted ?? CancellationToken.None;
-        var user = await users.GetUserByIdAsync(id, ct);
-        if (user is { IsActive: true } && user.UserRoles.Any(x => requirement.Roles.Contains(x.Role.Name, StringComparer.Ordinal)))
+        var http = context.Resource as HttpContext;
+        var user = http?.Items[ValidatedAccess] as AccountAccess;
+        if (user?.UserId != id)
+            user = await users.GetAccessAsync(id, http?.RequestAborted ?? CancellationToken.None);
+        if (user is { IsActive: true } && user.Roles.Any(role => requirement.Roles.Contains(role, StringComparer.Ordinal)))
             context.Succeed(requirement);
     }
 }

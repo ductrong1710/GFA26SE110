@@ -108,6 +108,20 @@ public sealed class EnvironmentFileTests : IDisposable
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
     }
 
+    [Theory]
+    [InlineData("Development", true)]
+    [InlineData("Testing", true)]
+    [InlineData("Production", false)]
+    [InlineData("Staging", false)]
+    [InlineData("Demo", false)]
+    [InlineData("Development-Lab", false)]
+    [InlineData(null, false)]
+    public void Installation_ground_access_requires_an_explicitly_supported_environment(string? name, bool expected)
+    {
+        var host = name is null ? null : new TestEnvironment { EnvironmentName = name };
+        Assert.Equal(expected, host.AllowsInstallationGroundTests());
+    }
+
     private sealed class TestEnvironment : Microsoft.Extensions.Hosting.IHostEnvironment
     {
         public string EnvironmentName { get; set; } = "Testing";

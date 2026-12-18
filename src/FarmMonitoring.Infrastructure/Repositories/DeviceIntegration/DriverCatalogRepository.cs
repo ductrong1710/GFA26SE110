@@ -16,10 +16,17 @@ public sealed class DriverCatalogRepository(AppDbContext db) : IDriverCatalogRep
         if (!await db.Users.AnyAsync(x => x.Id == actor && x.IsActive && x.UserRoles.Any(r => r.Role.Name == "FarmAdministrator"), ct))
             throw new AccessDeniedException("Cần có quyền quản trị viên hiện hành.");
     }
-    public async Task<DriverManifestResponse> PublishAsync(ParsedManifest m, string source, int actor, DateTimeOffset now, CancellationToken ct)
+    public Task<DriverManifestResponse> PublishAsync(ParsedManifest m, string source, int actor, DateTimeOffset now, CancellationToken ct)
+        => PublishCoreAsync(m, source, actor, now, ct);
+
+    internal Task<DriverManifestResponse> PublishOfficialAsync(DateTimeOffset now, CancellationToken ct)
+        => PublishCoreAsync(OfficialDriverSeeder.ReadManifest(), OfficialDriverSeeder.Source, null, now, ct);
+
+    private async Task<DriverManifestResponse> PublishCoreAsync(ParsedManifest m, string source, int? actor, DateTimeOffset now, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockAsync(ct); await RequireAdmin(actor, ct);
+        await LockAsync(ct);
+        if (actor is int userId) await RequireAdmin(userId, ct);
         var releases = await db.DriverManifestReleases.Where(x => x.BoardType == m.BoardType).ToListAsync(ct);
         var same = releases.SingleOrDefault(x => x.FirmwareVersion == m.FirmwareVersion);
         if (same is not null)
@@ -33,6 +40,10 @@ public sealed class DriverCatalogRepository(AppDbContext db) : IDriverCatalogRep
         foreach (var driver in m.Drivers)
         {
             var existing = prior.Where(x => x.DriverCode == driver.Code).ToArray();
+            // A second release would make automatic setup ambiguous before the first hardware report.
+            // Also respect any retirement decision made by an administrator.
+            if (actor is null && existing.Length > 0)
+                throw new ConflictException($"Đã có trình điều khiển {driver.Code} trong phiên bản khác. Giữ nguyên danh mục hiện tại.");
             if (existing.Any(x => DriverManifestRules.Version(x.DriverVersion) > DriverManifestRules.Version(driver.Version)))
                 throw new ConflictException("Không thể hạ phiên bản trình điều khiển.");
             // JSONB rewrites whitespace/key order: compare parsed JSON semantically.
@@ -44,7 +55,7 @@ public sealed class DriverCatalogRepository(AppDbContext db) : IDriverCatalogRep
             Drivers = m.Drivers.Select(x => new SensorDriverDefinition { DriverCode = x.Code, DriverVersion = x.Version,
                 DisplayName = x.DisplayName, InterfaceType = x.InterfaceType, DefinitionJson = x.Json }).ToList() };
         db.DriverManifestReleases.Add(row);
-        db.DriverCatalogAudits.Add(new() { Action = "PUBLISHED", ActorUserId = actor, BoardType = m.BoardType,
+        db.DriverCatalogAudits.Add(new() { Action = actor is null ? "SYSTEM_PUBLISHED" : "PUBLISHED", ActorUserId = actor, BoardType = m.BoardType,
             FirmwareVersion = m.FirmwareVersion, ManifestHash = m.Hash, SnapshotJson = m.Json, Reason = source, At = now });
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); return ReleaseResponse(row);
     }

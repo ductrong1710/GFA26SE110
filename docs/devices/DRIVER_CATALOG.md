@@ -2,9 +2,19 @@
 
 ## Trust and scope
 
-Only a current FarmAdministrator can publish a reviewed firmware capability manifest. The publication source is an artifact/build reference supplied by that administrator, and the server stores the actor, server timestamp, canonical SHA256 and immutable metadata. This is an explicit human publication workflow, not a cryptographic firmware attestation or automatic promotion of a device report. Verify the firmware artifact and its provenance before publishing. A device API key never grants catalog publication or lifecycle access.
+The original Admin-only publication rule is superseded for a single bundled physical build. All manual publications still require a current FarmAdministrator and a reviewed artifact reference. Only an authorized administrator may change lifecycle status. Device credentials can report observations but cannot publish releases.
 
-Device observations and published releases are separate tables/API views. An Admin can publish and inspect a release before any ESP8266 is online. No hardcoded DHT/soil list or catalog seed exists in production C#. No inventory association, provisioning, Pi manifest polling, sensor instance creation or collection authorization is added in Phase 5.
+### Official ESP8266 release
+
+The API starts `OfficialDriverSeeder` after deployment migrations. The source is `ESP6288@e39cd204ff004db4505205542e839b47ac6f80b9/nodemcuv2_physical`, firmware `1.3.0`. The embedded static manifest includes `DHT11` (digital temperature and humidity) and `SOIL_MOISTURE` (analog A0), both driver version `1.0.0`. Canonical SHA256 is `1562c5d678bff2d4c73118af507667ec9bcfff75296ac075f0249478ff13ff63`. Verify provenance during release review. This digest identifies metadata and does not attest to physical hardware.
+
+1. Apply `20261217024051_SystemDriverPublisher` with the normal migration process and restart the API. A pending migration produces a warning and leaves the database untouched by this publisher.
+2. The API requires explicit physical mode and the pinned canonical hash. A missing or mismatched bundled manifest blocks startup. Rebuild with the reviewed resource before retrying.
+3. Under the catalog transaction lock, insert the immutable release, both ACTIVE definitions and one `SYSTEM_PUBLISHED` audit event with null actor. No Admin account or online device is needed. Exact retries retain the original publisher, IDs, revisions, statuses and timestamps.
+4. For a conflicting version, newer release or earlier release containing either code, retain the catalog and log a warning. Review the existing releases and SKU bindings before publishing changes through the authorized lifecycle. Automatic publication never overrides a retirement decision.
+5. Confirm both entries via the existing catalog endpoint. A real hardware report must still match board, firmware and hash. Publication grants no registration, provisioning, ACK or collection rights.
+
+For a future build, use the physical host compilation flags and source list from ESP6288 `tests/run_host.py`. Serialize `DriverManifest::build` with `DriverRegistry` as in `tests/host/driver_manifest_test.cpp`, capturing UTF-8 immediately after `serializeJson` and before mutable-buffer deserialization. Remove response `success` and per-driver `health` and `configured`. Retain explicit `demoMode: false`. Review the parsed definitions and hash with `DriverManifestRules.Parse`. Update the resource, source pin and tests together. Extend the database allowlist through a reviewed migration retaining prior system releases.
 
 ## Endpoints
 
@@ -87,8 +97,8 @@ Use PATCH with the desired driverCode in the route. Status is scoped to this pub
 ## Demo / verification
 
 1. Apply the additive migration through the normal deployment process after backup/review. This task only migrates disposable test databases.
-2. Admin reviews a firmware artifact/manifest, POSTs it with source reference, then GETs the catalog while the device is offline.
-3. Using a separately provisioned test gateway credential, PUT a direct report or a registered sensor report. Inspect Admin reports and matching hash. No Pi code for polling/uploading manifests is included until Phase 6.
+2. Restart the API and inspect the two ESP8266 entries and the system audit while the device is offline. For another firmware build, an authorized administrator reviews the artifact and POSTs its manifest with a source reference.
+3. Using a separately provisioned test gateway credential, PUT a direct report or a registered sensor report. Inspect Admin reports and matching hash. See the [setup prerequisites](../DEVICE_SETUP_WORKFLOW.md) for Pi configuration.
 4. Retry the same payload concurrently: one release/report identity, no duplicate decision audit. Send older firmware or altered same-version metadata:409. Wrong gateway route/source:403; missing credentials:401.
 5. Admin deprecates a chosen release entry using its revision. Retry stale revision:409. Historical catalog, audit and existing readings remain available.
 6. Hardware trust, actual firmware provenance and real ESP→Pi→API delivery still require supervised verification. Automated evidence is in [Phase 5 report](../development/DRIVER_CATALOG_REPORT.md).

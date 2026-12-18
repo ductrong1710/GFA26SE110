@@ -14,7 +14,7 @@ public sealed partial class InstallationFieldRepository
     {
         var request = scope.Request;
         var job = scope.Job;
-        if (!string.Equals(environment?.EnvironmentName, "Testing", StringComparison.OrdinalIgnoreCase) ||
+        if (!environment.AllowsInstallationGroundTests() ||
             !scope.Technician || scope.Expansion != null || scope.Crop != null ||
             job.Status != InstallationJobStatus.IN_PROGRESS || request.Status != InstallationRequestStatus.APPROVED ||
             request.RentalSupplementId != null || request.CropConversionEstimateId != null ||
@@ -39,11 +39,11 @@ public sealed partial class InstallationFieldRepository
             x.StockSerial.Report.JobId == job.Id && x.StockSerial.FieldUnavailableAt == null &&
             !Faults.Any(f => f.StockSerialId == x.StockSerialId), ct) != ids.Length) return false;
         return await db.Set<ElectronicRental>().AnyAsync(x => x.RequestId == request.Id && x.ProposalId == request.ProposalId &&
-                x.Proposal.Consultation.FarmId == request.FarmId && x.Proposal.Consultation.OwnerId == request.OwnerId &&
-                x.CancellationJson == null && x.ActivatedAt == null && x.AcceptanceId == null && x.RentalContractId == null, ct) &&
-            !await db.RentalContracts.AnyAsync(x => x.FarmId == request.FarmId, ct) &&
-            await db.UserFarms.AnyAsync(x => x.FarmId == request.FarmId && x.UserId == request.OwnerId &&
-                x.User.IsActive && x.User.UserRoles.Any(r => r.Role.Name == RoleNames.FarmOwner), ct) &&
-            await db.GatewayCredentials.AnyAsync(x => x.GatewayId == pi && x.IsActive && x.RevokedAt == null, ct);
+            x.Proposal.Consultation.FarmId == request.FarmId && x.Proposal.Consultation.OwnerId == request.OwnerId &&
+            x.CancellationJson == null && x.ActivatedAt == null && x.AcceptanceId == null && x.RentalContractId == null &&
+            !db.RentalContracts.Any(c => c.FarmId == request.FarmId) &&
+            db.UserFarms.Any(owner => owner.FarmId == request.FarmId && owner.UserId == request.OwnerId &&
+                owner.User.IsActive && owner.User.UserRoles.Any(r => r.Role.Name == RoleNames.FarmOwner)) &&
+            db.GatewayCredentials.Any(c => c.GatewayId == pi && c.IsActive && c.RevokedAt == null), ct);
     }
 }

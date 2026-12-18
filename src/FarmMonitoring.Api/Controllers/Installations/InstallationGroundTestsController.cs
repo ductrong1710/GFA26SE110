@@ -4,19 +4,19 @@ using FarmMonitoring.Api.Contracts;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Installations;
 using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace FarmMonitoring.Api.Controllers;
 
-// Phase 2 is an isolated test contract. No deployment switch can enable this outside Testing.
 [AttributeUsage(AttributeTargets.Class)]
 internal sealed class GroundTestPreviewAttribute : Attribute, IResourceFilter
 {
     public void OnResourceExecuting(ResourceExecutingContext context)
     {
-        if (!context.HttpContext.RequestServices.GetRequiredService<IHostEnvironment>().IsEnvironment("Testing"))
+        if (!context.HttpContext.RequestServices.GetRequiredService<IHostEnvironment>().AllowsInstallationGroundTests())
             context.Result = new NotFoundResult();
     }
 

@@ -1223,6 +1223,8 @@ Migration `B941RentalVideoPolicyVersion` records `rental_terms_versions.VideoPol
 
 Migration `20261204232855_SensorDriverCatalog` adds only `driver_manifest_releases`, `sensor_driver_definitions`, `gateway_driver_reports`, `driver_catalog_audits`. Integer identity keys, snake_case columns, JSONB static metadata/audit snapshots and server timestamps. Releases are unique by board+firmware; definitions by release+driverCode; latest reports by reporting gateway+source gateway+board. Restrictive FKs preserve users/gateways/releases with history. Status/revision have check constraints. No existing table/column, seed or data conversion; no application database was migrated.
 
+Migration `20261217024051_SystemDriverPublisher` makes `driver_manifest_releases.published_by_user_id` nullable while retaining its restrictive FK. Check `ck_driver_release_publisher` allows a null actor only for the exact pinned ESP8266 board, firmware, source and hash. Startup records one system audit and both driver definitions atomically. Downgrade refuses to discard or reassign system history.
+
 Published metadata is immutable; lifecycle is per release entry, reports remain untrusted and history is append-only. All writes use a transaction and catalog advisory lock; duplicate requests do not create duplicate rows/audits. No down-migration on a populated deployment without a reviewed archival plan: EF Down drops only these new feature tables. See [contract and trust model](../devices/DRIVER_CATALOG.md).
 # Phase 7 — Inventory firmware binding (05/12/2026)
 

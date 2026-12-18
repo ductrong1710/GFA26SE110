@@ -120,7 +120,7 @@ public sealed partial class InstallationFieldRepository
             var codes = await db.Gateways.Where(x => x.IsActive && x.GatewayType == GatewayTypes.Sensor &&
                 (boundGateway.HasValue ? x.Id == boundGateway : x.SerialNumber != null && x.SerialNumber.Trim().ToUpper() == stockCode) &&
                 !Setups.Any(setup => setup.GatewayId == x.Id && setup.StockSerialId != serialId && setup.ReleasedAt == null))
-                .Select(x => x.Code).Take(2).ToArrayAsync(ct);
+                .OrderBy(x => x.Id).Select(x => x.Code).Take(2).ToArrayAsync(ct);
             hardware = codes.Length == 1 ? codes[0] : null;
         }
         var hasDriver = input.Kind == "sensor" && await db.Set<InventoryDeviceType>().AnyAsync(
@@ -378,25 +378,63 @@ public sealed partial class InstallationFieldRepository
         if (allocation is not null) allocation.ReleasedAt = now;
     }
 
+    private IQueryable<InstallationStockSerial> IssuedFieldSerials(int jobId) => ApprovedSerials(jobId)
+        .Where(x => x.ReleasedAt == null && x.FieldUnavailableAt == null && x.Device.Status == InventoryDeviceStatus.Issued &&
+            !Faults.Any(f => f.StockSerialId == x.Id));
+
     private async Task<FieldDevice[]> DevicesAsync(Scope scope, Layout layout, CancellationToken ct)
     {
         var jobId = scope.Job.Id;
-        var serials = await ApprovedSerials(jobId).AsNoTracking().Include(x => x.Device).Include(x => x.Report)
-            .Where(x => x.ReleasedAt == null && x.FieldUnavailableAt == null && x.Device.Status == InventoryDeviceStatus.Issued &&
-                !Faults.Any(f => f.StockSerialId == x.Id)).OrderBy(x => x.Id).ToArrayAsync(ct);
+        var serials = await IssuedFieldSerials(jobId).AsNoTracking().Include(x => x.Device).Include(x => x.Report)
+            .OrderBy(x => x.Id).ToArrayAsync(ct);
         var ids = serials.Select(x => x.Id).ToArray();
-        var setups = await Setups.AsNoTracking().Include(x => x.Channels).Where(x => ids.Contains(x.StockSerialId) &&
-            x.ReleasedAt == null).ToDictionaryAsync(x => x.StockSerialId, ct);
+        var current = Setups.AsNoTracking().Where(x => ids.Contains(x.StockSerialId) && x.ReleasedAt == null);
+        var setups = await current.Select(s => new
+        {
+            Setup = s,
+            Node = db.SensorNodes.Where(n => n.Id == s.SensorNodeId)
+                .Select(n => new { n.DeviceCode, n.IsActive, n.ZoneId }).FirstOrDefault(),
+            Gateway = db.Gateways.Where(g => g.Id == s.GatewayId)
+                .Select(g => new { g.Code, g.GatewayType, g.IsActive, g.LastSeenAt }).FirstOrDefault(),
+            Uav = db.Uavs.Where(u => u.Id == s.UavId).Select(u => new
+            {
+                u.Code,
+                Connected = u.IsActive && db.Set<TelemetryRecord>().Any(t => t.UavId == u.Id && t.RecordedAt >= s.ConfiguredAt)
+            }).FirstOrDefault()
+        }).ToDictionaryAsync(x => x.Setup.StockSerialId, ct);
+        var nodeIds = setups.Values.Select(x => x.Setup.SensorNodeId).OfType<int>().Distinct().ToArray();
+        var registrations = nodeIds.Length == 0 ? [] : await db.GatewaySensorRegistrations.AsNoTracking()
+            .Where(x => nodeIds.Contains(x.SensorNodeId) && x.RevokedAt == null && x.SensorGateway.IsActive && x.UavGateway.IsActive)
+            .ToDictionaryAsync(x => x.SensorNodeId, ct);
+        // One bounded latest reading per binding, retaining both cutoffs of that particular setup.
+        var samples = nodeIds.Length == 0 ? [] : await (
+            from setup in current
+            where setup.SensorNodeId != null
+            from link in setup.Channels
+            join channel in db.Set<SensorChannel>() on link.SensorChannelId equals channel.Id
+            where link.ReleasedAt == null && channel.IsActive
+            from reading in db.Set<SensorReading>().Where(x =>
+                x.SensorChannelId == channel.Id && x.IsValid && x.GatewayId != null &&
+                (x.Purpose == SensorReadingPurpose.Operational ||
+                    x.Purpose == SensorReadingPurpose.InstallationTest && x.InstallationJobId == jobId) &&
+                x.MeasuredAt >= setup.ConfiguredAt && x.ReceivedAt >= setup.ConfiguredAt)
+                .OrderByDescending(x => x.MeasuredAt).ThenByDescending(x => x.Id)
+                .Select(x => new { Value = (decimal?)x.Value, MeasuredAt = (DateTimeOffset?)x.MeasuredAt })
+                .Take(1).DefaultIfEmpty()
+            select new { setup.Id, channel.ChannelCode, channel.SensorType, Reading = reading }
+        ).AsNoTracking().ToArrayAsync(ct);
+        var bySetup = samples.ToLookup(x => x.Id);
         var typeIds = serials.Select(x => x.Device.ProductId).Distinct().ToArray();
         var followupTrip = await Trips.Where(x => x.JobId == jobId).OrderByDescending(x => x.Number)
             .Select(x => x.SupplementSourceReportId == null ? null : (int?)x.Id).FirstOrDefaultAsync(ct);
-        var types = await db.Set<InventoryDeviceType>().AsNoTracking().Where(x => typeIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        var types = await HardwareProducts.Where(x => typeIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
         var result = new List<FieldDevice>(serials.Length);
         foreach (var serial in serials)
         {
             var type = types[serial.Device.ProductId];
             var line = layout.Lines.SingleOrDefault(x => x.Id == serial.LineKey);
-            setups.TryGetValue(serial.Id, out var setup);
+            var state = setups.GetValueOrDefault(serial.Id);
+            var setup = state?.Setup;
             string? hardware = null;
             FieldReading[] readings = [];
             var connected = false;
@@ -404,42 +442,33 @@ public sealed partial class InstallationFieldRepository
             GatewaySensorRegistration? registration = null;
             if (setup?.SensorNodeId is int nodeId)
             {
-                var node = await db.SensorNodes.AsNoTracking().SingleAsync(x => x.Id == nodeId, ct);
+                var node = state!.Node!;
                 hardware = node.DeviceCode;
-                var channelIds = setup.Channels.Where(x => x.ReleasedAt == null).Select(x => x.SensorChannelId).ToArray();
-                var channels = await db.Set<SensorChannel>().AsNoTracking().Include(x => x.SensorType)
-                    .Where(x => channelIds.Contains(x.Id) && x.IsActive).ToArrayAsync(ct);
-                foreach (var channel in channels)
+                foreach (var channel in bySetup[setup.Id])
                 {
-                    var reading = await db.Set<SensorReading>().AsNoTracking().Where(x =>
-                            x.SensorChannelId == channel.Id && x.IsValid && x.GatewayId != null &&
-                            (x.Purpose == SensorReadingPurpose.Operational ||
-                                x.Purpose == SensorReadingPurpose.InstallationTest && x.InstallationJobId == scope.Job.Id) &&
-                            x.MeasuredAt >= setup.ConfiguredAt && x.ReceivedAt >= setup.ConfiguredAt)
-                        .OrderByDescending(x => x.MeasuredAt).ThenByDescending(x => x.Id).FirstOrDefaultAsync(ct);
+                    var reading = channel.Reading;
                     var measurement = line?.Measurements.FirstOrDefault(label => MatchesMeasurement(channel.SensorType, label)) ?? channel.SensorType.Code;
                     readings = [.. readings, new(measurement, channel.SensorType.Name, channel.SensorType.Unit,
                         channel.ChannelCode, reading?.Value, reading?.MeasuredAt)];
                 }
                 if (line?.DeploymentRole == "SENSOR")
-                    registration = await db.GatewaySensorRegistrations.AsNoTracking().SingleOrDefaultAsync(x =>
-                        x.SensorNodeId == nodeId && x.RevokedAt == null && x.SensorGateway.IsActive && x.UavGateway.IsActive, ct);
+                    registration = registrations.GetValueOrDefault(nodeId);
                 connected = node.IsActive && line is not null && node.ZoneId == line.ZoneId && line.Measurements.Length > 0 &&
                     line.Measurements.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(
                         readings.Where(x => x.MeasuredAt != null).Select(x => x.MeasurementCode));
             }
-            if (setup?.GatewayId is int gatewayId)
+            if (setup?.GatewayId is not null)
             {
-                var gateway = await db.Gateways.AsNoTracking().SingleAsync(x => x.Id == gatewayId, ct);
+                var gateway = state!.Gateway!;
                 hardware = gateway.Code;
                 gatewayType = gateway.GatewayType;
                 connected = gateway.IsActive && gateway.LastSeenAt >= setup.ConfiguredAt;
             }
-            if (setup?.UavId is int uavId)
+            if (setup?.UavId is not null)
             {
-                var uav = await db.Uavs.AsNoTracking().SingleAsync(x => x.Id == uavId, ct);
+                var uav = state!.Uav!;
                 hardware = uav.Code;
-                connected = uav.IsActive && await db.Set<TelemetryRecord>().AnyAsync(x => x.UavId == uavId && x.RecordedAt >= setup.ConfiguredAt, ct);
+                connected = uav.Connected;
             }
             var boundary = line?.ZoneId is int zoneId ? layout.Zones.Single(x => x.Id == zoneId).Boundary : null;
             var positionConfirmed = setup is not null && line is not null;

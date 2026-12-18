@@ -1783,7 +1783,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("published_at");
 
-                    b.Property<int>("PublishedByUserId")
+                    b.Property<int?>("PublishedByUserId")
                         .HasColumnType("integer")
                         .HasColumnName("published_by_user_id");
 
@@ -1800,7 +1800,10 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasIndex("BoardType", "FirmwareVersion")
                         .IsUnique();
 
-                    b.ToTable("driver_manifest_releases", (string)null);
+                    b.ToTable("driver_manifest_releases", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_driver_release_publisher", "published_by_user_id IS NOT NULL OR (board_type = 'ESP8266' AND firmware_version = '1.3.0' AND source = 'ESP6288@e39cd204ff004db4505205542e839b47ac6f80b9/nodemcuv2_physical' AND manifest_hash = '1562c5d678bff2d4c73118af507667ec9bcfff75296ac075f0249478ff13ff63')");
+                        });
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.ElectronicRental", b =>
@@ -10247,8 +10250,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasOne("FarmMonitoring.Domain.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("PublishedByUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.ElectronicRental", b =>

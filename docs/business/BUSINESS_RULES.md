@@ -1216,7 +1216,7 @@ Phiên bản điều khoản mới ghi nhận 3 chuyến thu thập dữ liệu 
 
 ## IoT Phase 5 — Driver publication and capability observations
 
-Only a current FarmAdministrator publishes a reviewed firmware manifest with an artifact/source reference. Gateway credentials permit observations only, never global publication or lifecycle updates. An unreported published release remains visible to Admin; a reported but unpublished capability remains a separate untrusted observation. Hash matching is not hardware attestation.
+The Admin-only publication rule is superseded solely for the [bundled physical ESP8266 release](../devices/DRIVER_CATALOG.md#official-esp8266-release). API startup may publish the pinned DHT11 and SOIL_MOISTURE definitions once with a system audit. All manual publications still require a current FarmAdministrator and a reviewed artifact/source reference. Gateway credentials permit observations only, never global publication or lifecycle updates. An unreported published release remains visible to Admin; a reported but unpublished capability remains a separate untrusted observation. Hash matching is not hardware attestation.
 
 Board+firmware releases are immutable and version advancement is numeric major.minor.patch. Changed metadata requires appropriate new firmware/driver versions; stale reports cannot replace newer observations. ACTIVE/DEPRECATED is scoped to a published driver entry, with expectedRevision, actor/reason/time audit; no hard delete of history and no implicit disable/reconfigure of deployed nodes. A relayed sensor report requires active gateways, correct UAV_GATEWAY/SENSOR_GATEWAY roles and a current registration; it grants no rental or collection entitlement. No SensorInstance, inventory type link, provisioning or new measurement protocol is introduced.
 
@@ -1377,7 +1377,7 @@ Admin xác nhận điều khoản mới bằng cách lưu một phiên bản. B�
 KTV đang được phân công được đọc bootstrap chỉ cho ESP8266 được cấp cho chính job IN_PROGRESS và chuyến đang lắp đặt. Mapping serial/Node/Zone/Pi và snapshot phải hiện hành, Pi publish theo job, TTL 24 giờ. Quyền này không cấp sensor management, operational collection, activation hoặc acceptance. Owner/AE và KTV khác bị từ chối. Export Administrator vận hành giữ nguyên guard. Chi tiết tiền điều kiện, ngoại lệ và tác động dữ liệu trong mục Thiết lập ESP8266 của MF01.
 
 ### Managed setup intent
-Chỉ KTV được phân công đang lắp đặt được xác nhận intent thiết lập. Identity IoT từ serial đã xác nhận không đồng nghĩa enrollment thành công. Pi sở hữu credential managed bền vững và chỉ gửi qua HTTPS bootstrap; Copy không rotate. Thay assignment làm intent cũ hết hiệu lực. Reconcile recheck hash dưới job lock; APPLIED phải khớp revision/identity/capability hiện hành. Installation setup lease không cấp operational collection. Xem DEVICE_SETUP_WORKFLOW để biết giới hạn kiểm thử mặt đất trong Testing.
+Chỉ KTV được phân công đang lắp đặt được xác nhận intent thiết lập. Identity IoT từ serial đã xác nhận không đồng nghĩa enrollment thành công. Pi sở hữu credential managed bền vững và chỉ gửi qua HTTPS bootstrap; Copy không rotate. Thay assignment làm intent cũ hết hiệu lực. Reconcile recheck hash dưới job lock; APPLIED phải khớp revision/identity/capability hiện hành. Installation setup lease không cấp operational collection. Xem DEVICE_SETUP_WORKFLOW để biết giới hạn kiểm thử mặt đất trong Development và Testing.
 
 ## Master Phase 2 · Bàn giao vật lý
 
@@ -1395,9 +1395,9 @@ Thay thế yêu cầu ghép trước khi cấu hình đối với lắp mới. P
 
 Theo [MF01-UC-016](MF01_BUSINESS_WORKFLOWS.md), mỗi Pi chỉ có một phiên mở. Chỉ RUNNING với quyền online hiện hành được thu mẫu. Phiên mất hiệu lực khi thay đổi phạm vi, registration, phần cứng hoặc ghép UAV. Receipt chứng minh đã lưu bản ghi, không chứng minh cảm biến đạt. Không đưa bằng chứng thử vào số liệu vận hành.
 
-**MF01 2.1 (Testing)**. Ngoại lệ trước kích hoạt chỉ áp dụng cho bootstrap và provisioning theo hồ sơ lắp mới hợp lệ trong MF01-UC-016. Tái kiểm tra khi tải và ACK. Thu hồi khi mất phạm vi. Không cấp quyền thuê, đồng bộ vận hành hoặc bay. Chỉ phiên chưa niêm phong chiếm khóa Pi và chịu thời hạn thu. Niêm phong không phải nghiệm thu.
+**MF01 2.1 (Development và Testing)**. Quy tắc chỉ dành cho Testing đã được thay thế. Chỉ hai môi trường này mở API kiểm thử IoT mặt đất theo công việc cho KTV và Pi. Ngoại lệ trước kích hoạt chỉ áp dụng cho bootstrap và provisioning theo hồ sơ lắp mới hợp lệ trong MF01-UC-016. Tái kiểm tra khi tải và ACK. Thu hồi khi mất phạm vi. Không cấp quyền thuê, đồng bộ vận hành hoặc bay. Chỉ phiên chưa niêm phong chiếm khóa Pi và chịu thời hạn thu. Niêm phong không phải nghiệm thu.
 
-**MF01 Giai đoạn 6 (Testing) — Đánh giá cảm biến**
+**MF01 Giai đoạn 6 (Development và Testing) — Đánh giá cảm biến**
 
 - Backend chốt sau khi kiểm tra lại quyền, phạm vi, phiên bản, hash, ACK và đúng tập receipt không rỗng. Pi không gửi kết luận đạt. Chỉ đánh giá dữ liệu của phiên, từ lúc start đến khi kết thúc thu, đã nhận trước hạn.
 - Từng serial dùng bản ghi mới nhất có điểm đo của chính nó trong cùng registration. Ưu tiên measuredAt, sau đó sequence lớn hơn. DHT11 phải có cả nhiệt độ và độ ẩm trong cùng bản ghi. Không ghép kênh giữa mẫu, không thay mẫu mới lỗi bằng mẫu cũ. Đối chiếu cấu hình, driver và kênh đã xác nhận. Mọi kênh phải có giá trị VALID. Giá trị 0 hợp lệ theo schema. Không thêm ngưỡng nông học.

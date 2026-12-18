@@ -26,12 +26,7 @@ public sealed class DeviceBootstrapController(DeviceBootstrapService bootstrap, 
     public async Task<ApiResponse<DeviceSetupView>> Setup(int jobId, int serialId, CancellationToken ct)
     {
         var actor = current.UserId ?? throw new AuthException("Cần đăng nhập.");
-        var view = await field.DeviceSetupAsync(jobId, serialId, actor, clock.GetUtcNow(), ct);
-        // Return readiness only. Credential values are never part of polling responses.
-        if (view.CanEdit)
-            try { await installation.ReadAsync(jobId, serialId, actor, ct); view = view with { BootstrapReady = true }; }
-            catch (Exception e) when (e is ConflictException or AccessDeniedException) { }
-        return ApiResponse<DeviceSetupView>.Ok(view);
+        return ApiResponse<DeviceSetupView>.Ok(await installation.SetupAsync(jobId, serialId, actor, ct));
     }
 
     [HttpPost("api/installation-jobs/{jobId:int}/device-setup/{serialId:int}/prepare")]

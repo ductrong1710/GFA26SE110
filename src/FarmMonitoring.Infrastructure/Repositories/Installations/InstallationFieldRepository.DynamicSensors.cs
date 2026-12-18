@@ -32,7 +32,7 @@ public sealed partial class InstallationFieldRepository
             report is null || report.DemoMode || report.LastReportedAt > now || report.BoardType != "ESP8266"
                 ? "Cần capability ESP8266 thật, đúng gateway và firmware đã được báo cáo." : null;
         var published = await PublishedDriversAsync(report, ct);
-        var products = await db.Set<InventoryDeviceType>().AsNoTracking()
+        var products = await HardwareProducts
             .Where(x => setups.Select(s => s.StockSerial.Device.ProductId).Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
         var options = new List<DynamicSensorOption>();
         foreach (var setup in setups.Where(x => x.ZoneId == gatewaySetup.ZoneId && x.GatewayId == null && x.UavId == null))

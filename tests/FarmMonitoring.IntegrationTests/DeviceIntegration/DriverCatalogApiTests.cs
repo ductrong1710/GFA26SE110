@@ -3,7 +3,9 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using FarmMonitoring.Application.Features.DeviceIntegration.DriverCatalog;
 using FarmMonitoring.Domain.Entities;
+using Microsoft.Extensions.Hosting;
 using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -24,6 +26,67 @@ public sealed class DriverCatalogApiTests(ApiFactory factory)
         foreach (var driver in doc["drivers"]!.AsArray()) driver!["supportedBoardTypes"] = new JsonArray(board);
         return doc;
     }
+    [Fact]
+    public async Task Startup_publishes_physical_ESP8266_once_without_users_and_preserves_retirement()
+    {
+        await using var isolated = new ApiFactory { SeedAccounts = false };
+        await isolated.InitializeAsync();
+        await using var restarted = isolated.WithWebHostBuilder(_ => { });
+        await using var scope = restarted.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var seeder = scope.ServiceProvider.GetServices<IHostedService>().OfType<OfficialDriverSeeder>().Single();
+        var release = await db.DriverManifestReleases.AsNoTracking().Include(x => x.Drivers).SingleAsync();
+        Assert.Null(release.PublishedByUserId);
+        Assert.Equal(OfficialDriverSeeder.Source, release.Source);
+        Assert.Equal("ESP8266", release.BoardType);
+        Assert.Equal("1.3.0", release.FirmwareVersion);
+        var observed = DriverManifestRules.Parse(JsonSerializer.SerializeToElement(Manifest("ESP8266", "1.3.0")));
+        Assert.Equal(observed.Hash, release.ManifestHash);
+        Assert.Equal(new[] { "DHT11", "SOIL_MOISTURE" }, release.Drivers.Select(x => x.DriverCode).Order());
+        Assert.All(release.Drivers, d => { Assert.Equal("ACTIVE", d.Status); Assert.Equal(1, d.Revision); });
+        Assert.Empty(await db.GatewayDriverReports.ToListAsync());
+        Assert.Empty(await db.Users.ToListAsync());
+
+        await db.SensorDriverDefinitions.Where(d => d.DriverCode == "DHT11")
+            .ExecuteUpdateAsync(set => set.SetProperty(d => d.Status, "DEPRECATED").SetProperty(d => d.Revision, 2));
+        await Task.WhenAll(seeder.StartAsync(default), seeder.StartAsync(default));
+        Assert.Equal(release.Id, await db.DriverManifestReleases.Select(x => x.Id).SingleAsync());
+        var retired = await db.SensorDriverDefinitions.SingleAsync(d => d.DriverCode == "DHT11");
+        Assert.Equal("DEPRECATED", retired.Status);
+        Assert.Equal(2, retired.Revision);
+        var audit = await db.DriverCatalogAudits.SingleAsync();
+        Assert.Equal("SYSTEM_PUBLISHED", audit.Action);
+        Assert.Null(audit.ActorUserId);
+        Assert.Equal(release.ManifestHash, audit.ManifestHash);
+    }
+
+    [Theory]
+    [InlineData("1.1.0")]
+    [InlineData("1.3.0")]
+    [InlineData("1.4.0")]
+    public async Task Startup_preserves_existing_admin_catalog_without_conflicting_or_ambiguous_drivers(string version)
+    {
+        await using var isolated = new ApiFactory();
+        await isolated.InitializeAsync();
+        await using var scope = isolated.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var admin = await db.Users.Where(x => x.Email == isolated.SeedAdminEmail).Select(x => x.Id).SingleAsync();
+        var manifest = Manifest("ESP8266", version);
+        manifest["drivers"]![0]!["displayName"] = "Previously reviewed DHT11";
+        var catalog = scope.ServiceProvider.GetRequiredService<IDriverCatalogRepository>();
+        var original = await catalog.PublishAsync(DriverManifestRules.Parse(JsonSerializer.SerializeToElement(manifest)),
+            "Reviewed artifact", admin, DateTimeOffset.UtcNow, default);
+        await using var restarted = isolated.WithWebHostBuilder(_ => { });
+        await using var check = restarted.Services.CreateAsyncScope();
+        var after = check.ServiceProvider.GetRequiredService<AppDbContext>();
+        var preserved = await after.DriverManifestReleases.SingleAsync();
+        Assert.Equal(original.Id, preserved.Id);
+        Assert.Equal(original.ManifestHash, preserved.ManifestHash);
+        Assert.Equal(admin, preserved.PublishedByUserId);
+        Assert.Equal(2, await after.SensorDriverDefinitions.CountAsync());
+        Assert.Equal("PUBLISHED", (await after.DriverCatalogAudits.SingleAsync()).Action);
+    }
+
     [Fact]
     public async Task Offline_publication_is_idempotent_immutable_and_preserves_deprecated_history()
     {

@@ -40,11 +40,23 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actor} FOR NO KEY UPDATE").LoadAsync(ct);
             await CropConversionInstallation.LockForJobAsync(db, jobId, ct);
         }
-        var roles = await db.UserRoles.Where(x => x.UserId == actor && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
-        var job = await (write
-                ? db.InstallationJobs.FromSqlInterpolated($"SELECT * FROM installation_jobs WHERE id = {jobId} FOR UPDATE")
-                : db.InstallationJobs.AsNoTracking()).SingleOrDefaultAsync(x => x.Id == jobId, ct)
-            ?? throw new NotFoundException("Không tìm thấy nhiệm vụ lắp đặt.");
+        var rolesQuery = db.UserRoles.Where(x => x.UserId == actor && x.User.IsActive).Select(x => x.Role.Name);
+        InstallationJob job;
+        string[] roles;
+        if (write)
+        {
+            roles = await rolesQuery.ToArrayAsync(ct);
+            job = await db.InstallationJobs.FromSqlInterpolated($"SELECT * FROM installation_jobs WHERE id = {jobId} FOR UPDATE")
+                .SingleOrDefaultAsync(x => x.Id == jobId, ct)
+                ?? throw new NotFoundException("Không tìm thấy nhiệm vụ lắp đặt.");
+        }
+        else
+        {
+            var access = await db.InstallationJobs.AsNoTracking().Where(x => x.Id == jobId)
+                .Select(x => new { Job = x, Roles = rolesQuery.ToArray() }).SingleOrDefaultAsync(ct)
+                ?? throw new NotFoundException("Không tìm thấy nhiệm vụ lắp đặt.");
+            (job, roles) = (access.Job, access.Roles);
+        }
         var technician = roles.Contains(RoleNames.Technician) && job.TechnicianId == actor;
         var admin = roles.Contains(RoleNames.FarmAdministrator);
         if (!technician && !admin) throw AccessDeniedException.OutsideScope();
@@ -69,7 +81,7 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
                 g.Uav != null && g.Uav.IsActive && g.SerialNumber != null && g.Uav.SerialNumber != null &&
                 issued.Contains(g.SerialNumber) && issued.Contains(g.Uav.SerialNumber) && g.SerialNumber != g.Uav.SerialNumber &&
                 Setups.Any(s => s.StockSerial.Report.JobId == jobId && s.ReleasedAt == null && s.GatewayId == g.Id))
-                .Select(g => new FarmPair(g.SerialNumber!, g.Code, g.Uav!.SerialNumber!, g.Uav.Code)).Take(2).ToArrayAsync(ct);
+                .OrderBy(g => g.Id).Select(g => new FarmPair(g.SerialNumber!, g.Code, g.Uav!.SerialNumber!, g.Uav.Code)).Take(2).ToArrayAsync(ct);
             if (pairs.Length == 1) pair = pairs[0];
         }
         return new(job, request, technician, admin, expansion, crop, pair);

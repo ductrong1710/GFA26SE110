@@ -27,6 +27,13 @@ if (testing)
         local.Remove(key);
 }
 EnvironmentFile.AddTo(builder.Configuration, local);
+// Keep automated fixtures and deployed environments out of the developer's protected store.
+if (!testing && builder.Environment.IsDevelopment() && builder.Configuration["DeviceBootstrap:Directory"] is null)
+{
+    var profile = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    if (Path.IsPathFullyQualified(profile))
+        builder.Configuration["DeviceBootstrap:Directory"] = Path.Combine(profile, "SmartFarm", "Development", "DeviceBootstrap");
+}
 if (testing)
 {
     var smtpPort = Environment.GetEnvironmentVariable("SMARTFARM_TEST_SMTP_PORT");
@@ -71,6 +78,7 @@ builder.Services.AddOptions<ForwardedHeadersOptions>()
 
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsDevelopment(),
     demonstrationEnvironment: builder.Environment.IsEnvironment("Demo") || builder.Environment.IsEnvironment("Testing"));
+builder.Services.AddHostedService<OfficialDriverSeeder>();
 builder.Services.AddApiServices();
 builder.Services.AddRateLimiter(options =>
 {
