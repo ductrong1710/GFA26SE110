@@ -348,7 +348,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             if (request.FinishedAt is null || !(expiredWithoutAttempt || request.StartedAt.HasValue && GroundMissionRules.CanAcceptCollection(mission, started)))
                 return Rejected("Lần thu thập phải có thời điểm thật nằm trong nhiệm vụ mặt đất.");
             if (request.Status == CollectionStatuses.Success && (request.RecordsReceived == 0 ||
-                await repository.OperationalRecordCountAsync(mission.Id, target.SensorNodeId, ct) == 0))
+                !await repository.HasOperationalRecordAsync(mission.Id, target.SensorNodeId, ct)))
                 return Rejected("Không thể báo thành công khi chưa có số đo cảm biến được chấp nhận.");
         }
         var previous = attempts.SingleOrDefault(x => x.MissionTargetId == target.Id && x.AttemptNo == request.AttemptNo);

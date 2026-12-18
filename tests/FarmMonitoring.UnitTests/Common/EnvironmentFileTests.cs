@@ -122,6 +122,26 @@ public sealed class EnvironmentFileTests : IDisposable
         Assert.Equal(expected, host.AllowsInstallationGroundTests());
     }
 
+    [Theory]
+    [InlineData("Development", "1", "1", true)]
+    [InlineData("Development", "1", null, false)]
+    [InlineData("Development", null, "1", false)]
+    [InlineData("Development", "1", "2", false)]
+    [InlineData("Development", "2", "2", false)]
+    [InlineData("Testing", "1", "1", false)]
+    [InlineData("Staging", "1", "1", false)]
+    [InlineData("Production", "1", "1", false)]
+    public void Sample_checkout_requires_explicit_development_scope(string name, string? job, string? payment, bool expected)
+    {
+        var host = new TestEnvironment { EnvironmentName = name };
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["InstallationSimulation:JobId"] = job,
+            ["InstallationSimulation:PaymentJobId"] = payment
+        }).Build();
+        Assert.Equal(expected, host.AllowsSampleJob(settings, 1, payment: true));
+    }
+
     private sealed class TestEnvironment : Microsoft.Extensions.Hosting.IHostEnvironment
     {
         public string EnvironmentName { get; set; } = "Testing";

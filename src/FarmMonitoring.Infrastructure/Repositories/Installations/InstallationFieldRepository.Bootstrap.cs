@@ -81,7 +81,7 @@ public sealed partial class InstallationFieldRepository
         var job = await db.InstallationJobs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == jobId, ct)
             ?? throw AccessDeniedException.OutsideScope();
         // Validate the assigned technician and the same installation rules, without impersonating a web principal.
-        var scope = await ScopeAsync(jobId, job.TechnicianId, false, ct);
+        var scope = await ScopeAsync(jobId, job.TechnicianId, false, ct, includeFarmPair: false);
         if (!scope.Technician) throw AccessDeniedException.OutsideScope();
         var serials = await ConnectionSetups(scope.Request.FarmId).AsNoTracking()
             .Where(x => x.StockSerial.Report.JobId == jobId && db.GatewaySensorRegistrations.Any(reg =>

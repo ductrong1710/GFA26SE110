@@ -45,8 +45,11 @@ public sealed record GroundCommand(Guid ExecutionId, Guid RequestId, GroundSourc
     bool EndCollection = false, string[]? ReceiptKeys = null, string? ErrorCode = null);
 public sealed record GroundResponse(GroundSessionView Session, Guid RequestId, string PayloadHash, string[] ReceiptKeys);
 
+public sealed record GroundHistoryItem(Guid SessionId, DateTimeOffset CreatedAt, string State, DateTimeOffset? SealedAt);
+
 public interface IInstallationGroundTests
 {
+    Task<GroundHistoryItem[]> GroundIndexAsync(int jobId, int actor, CancellationToken ct);
     Task<GroundReadiness> ReadinessAsync(int jobId, int actor, int[] serials, CancellationToken ct);
     Task<GroundSessionView> PrepareGroundAsync(int jobId, int actor, PrepareGroundTest input, Guid? retryOf, CancellationToken ct);
     Task<GroundSessionView[]> GroundHistoryAsync(int jobId, int actor, Guid? id, GroundVersion? cancel, CancellationToken ct);

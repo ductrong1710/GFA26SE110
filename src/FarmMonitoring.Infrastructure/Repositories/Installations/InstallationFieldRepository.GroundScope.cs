@@ -33,8 +33,10 @@ public sealed partial class InstallationFieldRepository
         if (gateway.UavId.HasValue || !gateway.IsActive) return Block("GROUND_PI_REQUIRED");
         if (!await db.GatewayCredentials.FromSqlInterpolated($"SELECT * FROM gateway_credentials WHERE gateway_id = {pi} FOR SHARE")
             .AnyAsync(k => k.IsActive && k.RevokedAt == null, ct)) return Block("PI_CREDENTIAL_REQUIRED");
-        if (await FlightReservation.Active(db, now).AnyAsync(x => x.GatewayId == pi, ct) ||
-            await db.Missions.AnyAsync(x => x.GatewayId == pi && (x.Status == MissionStatus.SCHEDULED || x.Status == MissionStatus.RUNNING), ct) ||
+        var reserved = FlightReservation.Active(db, now).Where(x => x.GatewayId == pi).Select(_ => 1);
+        if (await db.Missions.Where(x => x.GatewayId == pi &&
+                (x.Status == MissionStatus.SCHEDULED || x.Status == MissionStatus.RUNNING))
+                .Select(_ => 1).Concat(reserved).AnyAsync(ct) ||
             await TestAttempts.FromSqlInterpolated($"""
                 SELECT *, xmin FROM installation_test_attempts
                 WHERE ("SnapshotJson"->>'gatewayId')::int = {pi} AND "State" IN ('Prepared','Flying','Syncing')
@@ -54,8 +56,8 @@ public sealed partial class InstallationFieldRepository
         {
             var cluster = ConfigurationView(row).Configuration;
             var board = row.SensorGatewaySetup;
-            if (cluster.FarmId != farm || !await db.Zones.AnyAsync(z => z.Id == cluster.ZoneId && z.FarmId == farm, ct) ||
-                !await db.SensorNodes.AnyAsync(n => n.Id == row.Registration.SensorNodeId && n.ZoneId == cluster.ZoneId, ct))
+            if (cluster.FarmId != farm || !await db.SensorNodes.AnyAsync(n =>
+                n.Id == row.Registration.SensorNodeId && n.ZoneId == cluster.ZoneId && n.Zone.FarmId == farm, ct))
                 return Block("ZONE_SCOPE_CHANGED");
             if (cluster.CommissioningScope != "GROUND_COMMISSIONING" || cluster.MountedUavId.HasValue ||
                 !cluster.WiringValidated || cluster.SetupSensors is not { Length: > 0 } desired ||
@@ -89,6 +91,15 @@ public sealed partial class InstallationFieldRepository
             if (ack is not { Status: "APPLIED" } || ack.GatewayId != pi || ack.SensorGatewayId != reg.SensorGatewayId ||
                 ack.SensorNodeId != reg.SensorNodeId || ack.Version != head.Version || ack.PayloadHash != head.PayloadHash)
                 blockers.Add("FIRMWARE_APPLIED_REQUIRED");
+            var setupIds = payload.Sensors.Select(s => s.SetupId).ToArray();
+            var bound = await (from link in db.Set<InstallationChannelBinding>()
+                join channel in db.SensorChannels on link.SensorChannelId equals channel.Id
+                where setupIds.Contains(link.SetupId) && link.ReleasedAt == null && channel.IsActive &&
+                    channel.SensorNodeId == reg.SensorNodeId
+                orderby channel.Id
+                select new { link.SetupId, Channel = new GroundChannel(channel.Id, channel.ChannelCode, channel.SensorType.Code) })
+                .ToArrayAsync(ct);
+            var bindingsBySetup = bound.ToLookup(x => x.SetupId, x => x.Channel);
             var sensors = new List<GroundSensor>();
             foreach (var sensor in payload.Sensors.OrderBy(x => x.SerialId))
             {
@@ -97,12 +108,7 @@ public sealed partial class InstallationFieldRepository
                 if (physical is null || physical.Channels.Length != sensor.Channels.Count || sensor.Channels.Count == 0 ||
                     !sensor.Configuration.TryGetProperty("enabled", out var enabled) || enabled.ValueKind != System.Text.Json.JsonValueKind.True)
                     return Block("SENSOR_MAPPING_CHANGED");
-                var bindings = await (from link in db.Set<InstallationChannelBinding>()
-                    join channel in db.SensorChannels on link.SensorChannelId equals channel.Id
-                    where link.SetupId == sensor.SetupId && link.ReleasedAt == null && channel.IsActive &&
-                        channel.SensorNodeId == reg.SensorNodeId
-                    orderby channel.Id
-                    select new GroundChannel(channel.Id, channel.ChannelCode, channel.SensorType.Code)).ToArrayAsync(ct);
+                var bindings = bindingsBySetup[sensor.SetupId].ToArray();
                 if (!InstallationGroundEvaluation.CoversDriver(sensor.DriverCode, bindings) ||
                     bindings.Length != physical.Channels.Length || bindings.Any(b =>
                     !physical.Channels.Any(p => p.ChannelCode == b.ChannelCode && SameCode(p.MeasurementCode, b.MeasurementCode)) ||

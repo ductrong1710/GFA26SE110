@@ -75,8 +75,13 @@ public sealed class ReportRepository(AppDbContext db, TimeProvider clock, Rental
     private async Task<DashboardOperations> OperationsAsync(FarmAccessScope scope, IQueryable<int> farmIds, DateTimeOffset now, CancellationToken ct)
     {
         var contracts = db.RentalContracts.Where(x => farmIds.Contains(x.FarmId) && (scope.IsAdministrator || x.OwnerId == scope.UserId));
-        var active = contracts.Where(x => x.Status == RentalStatus.ACTIVE && x.StartAt <= now && x.EndAt > now);
         var warningAt = now.AddDays(rentalSettings.WarningDays);
+        var counts = await contracts.GroupBy(_ => 1).Select(group => new
+        {
+            Active = group.Count(x => x.Status == RentalStatus.ACTIVE && x.StartAt <= now && x.EndAt > now),
+            Ending = group.Count(x => x.Status == RentalStatus.ACTIVE && x.StartAt <= now && x.EndAt > now && x.EndAt <= warningAt),
+            Expired = group.Count(x => x.Status == RentalStatus.EXPIRED || x.Status == RentalStatus.ACTIVE && x.EndAt <= now)
+        }).SingleOrDefaultAsync(ct);
         var installations = await db.InstallationJobs.CountAsync(x => farmIds.Contains(x.InstallationRequest.FarmId) &&
             (scope.IsAdministrator || x.InstallationRequest.OwnerId == scope.UserId) && x.Status != InstallationJobStatus.APPROVED, ct);
         var serviceCounts = await db.ServiceJobs.Where(x => contracts.Any(c => c.Id == (x.RentalDeviceAssignmentId != null
@@ -87,8 +92,7 @@ public sealed class ReportRepository(AppDbContext db, TimeProvider clock, Rental
             .OrderByDescending(x => x.Date).ThenByDescending(x => x.Id).Take(5)
             .Select(x => new RecentCultivation(x.Id, x.SeasonId, x.Season.Name, x.Date, x.Type.ToString(), x.Description)).ToArrayAsync(ct);
         return new(installations, serviceCounts.GetValueOrDefault(ServiceJobType.MAINTENANCE), serviceCounts.GetValueOrDefault(ServiceJobType.REPAIR),
-            await active.CountAsync(ct), await active.CountAsync(x => x.EndAt <= warningAt, ct),
-            await contracts.CountAsync(x => x.Status == RentalStatus.EXPIRED || x.Status == RentalStatus.ACTIVE && x.EndAt <= now, ct),
+            counts?.Active ?? 0, counts?.Ending ?? 0, counts?.Expired ?? 0,
             rentalSettings.WarningDays, await seasons.CountAsync(x => x.Status == CropSeasonStatus.ACTIVE, ct), recent,
             await seasons.Where(x => x.OwnerId == scope.UserId).OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
                 .Take(2).Select(x => x.Id).ToArrayAsync(ct));

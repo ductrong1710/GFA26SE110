@@ -51,7 +51,10 @@ public sealed partial class ElectronicRentalRepository
             var rental = await AccessAsync(actor, id, true, ct);
             await db.Entry(rental).ReloadAsync(ct);
             await ValidateDepositAsync(rental, ct);
-            await RequireAcceptedAsync(db, rental, ct);
+            var accepted = await RequireAcceptedAsync(db, rental, ct);
+            if (InstallationFieldRepository.HasSampleBasis(accepted.Report.FieldSnapshotJson) &&
+                !environment.AllowsSampleJob(settings, accepted.JobId, payment: true))
+                throw new ConflictException("Chưa bật thanh toán cho báo cáo mẫu của công việc này.");
             if (rental.CancellationJson is not null || rental.ActivatedAt.HasValue || rental.BalanceVerifiedAt.HasValue || rental.BalanceVnd <= 0)
                 throw new ConflictException("Hợp đồng không còn khoản tiền thuê phải thanh toán.");
             if (await BalanceAttempts(db, id).AnyAsync(x => x.Status != "SUCCEEDED" && x.ProviderCode == "00", ct))
@@ -170,6 +173,7 @@ public sealed partial class ElectronicRentalRepository
             where rental.CancellationJson == null && rental.ActivatedAt == null && rental.BalanceVerifiedAt == null &&
                 rental.BalanceVnd > 0 && rental.BalanceConfigurationFailedAt == null && accepted.DecidedAt <= now.AddMinutes(-2) && rental.RequestId != null &&
                 !db.Set<PayOsTransaction>().Any(x => x.ElectronicRentalId == rental.Id && x.PaymentType == "RENTAL_BALANCE")
+            orderby accepted.DecidedAt, rental.Id
             select new { rental.Id, rental.Request!.OwnerId }).Take(20).ToArrayAsync(ct);
         foreach (var rental in missingFirstAttempt)
             await TryCheckoutAfterAcceptanceAsync(rental.OwnerId, rental.Id, provider, ct);

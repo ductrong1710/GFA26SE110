@@ -41,6 +41,7 @@ public sealed partial class ConsultationRepository
                 hold.Proposal != null && hold.Proposal.ApprovedRentalFarmJson != null &&
                 hold.Proposal.Status == ProposalStatus.WAITING_DEPOSIT &&
                 !db.Set<PayOsTransaction>().Any(order => order.RentalStockHoldId == hold.Id))
+            .OrderBy(hold => hold.ExpiresAt).ThenBy(hold => hold.Id)
             .Select(hold => new { hold.Id, hold.Proposal!.ConsultationId }).Take(20).ToArrayAsync(ct);
         foreach (var candidate in unstarted)
         {

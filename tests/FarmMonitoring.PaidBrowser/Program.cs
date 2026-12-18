@@ -22,6 +22,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Npgsql;
 
+if (args is ["--installation-sandbox", var webRoot])
+    return await InstallationSandbox.RunAsync(webRoot);
 if (args.Length != 2) throw new ArgumentException("Expected the frontend directory and Playwright configuration.");
 if (Path.GetFullPath(args[1]) != Path.Combine(Path.GetFullPath(args[0]), "playwright.config.js"))
     throw new ArgumentException("Use the repository Playwright configuration for the isolated fixture.");

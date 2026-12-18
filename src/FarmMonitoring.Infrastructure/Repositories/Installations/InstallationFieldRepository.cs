@@ -33,7 +33,8 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
     private const string Approved = "APPROVED";
     private const string Returned = "RETURNED";
 
-    private async Task<Scope> ScopeAsync(int jobId, int actor, bool write, CancellationToken ct, bool returning = false)
+    private async Task<Scope> ScopeAsync(int jobId, int actor, bool write, CancellationToken ct, bool returning = false,
+        bool includeFarmPair = true)
     {
         if (write)
         {
@@ -70,7 +71,7 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
         if (write && crop is not null && !returning)
             CropConversionInstallation.RequireReady(crop, clock.GetUtcNow());
         FarmPair? pair = null;
-        if (expansion is null && crop is null && request.RentalSupplementId is null &&
+        if (includeFarmPair && expansion is null && crop is null && request.RentalSupplementId is null &&
             request.Proposal?.ApprovedRentalFarmJson is not null)
         {
             var lines = request.Proposal.Lines.Where(l => l.EquipmentScope == "FARM").Select(l => l.Id).ToArray();
@@ -334,7 +335,8 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             required, actual, layout.Survey, verification, CanConfigureFarm(scope), readiness, stockReturns, retained,
             layout.Crop is null ? null : CropRequirements(layout.Crop), cropReturns, canReturnAfterExpiry, stored?.Shortages,
             draft?.Report.Wiring ?? stored?.Wiring, await WarehousePendingAsync(jobId, ct), summary, draft?.SetupIssues,
-            CanLinkFarm(scope, layout), scope.Pair is not null);
+            CanLinkFarm(scope, layout), scope.Pair is not null, CanCreateSample(scope),
+            attempt?.State == InstallationTestState.Simulated);
     }
 
     private bool CanConfigureFarm(Scope scope) =>

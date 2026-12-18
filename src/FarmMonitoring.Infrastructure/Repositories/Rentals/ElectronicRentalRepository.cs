@@ -14,7 +14,9 @@ using Microsoft.Extensions.Options;
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProvider clock,
-    IOptions<RentalDocumentSettings>? documentSettings = null)
+    IOptions<RentalDocumentSettings>? documentSettings = null,
+    Microsoft.Extensions.Hosting.IHostEnvironment? environment = null,
+    Microsoft.Extensions.Configuration.IConfiguration? settings = null)
 {
     private bool IsDemonstration => documentSettings?.Value.Demonstration == true;
 
@@ -38,7 +40,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         bool CanPublish, bool CanConfirm, bool CanCheckout, DocumentInfo? Document, DateTimeOffset? BalanceVerifiedAt,
         DateTimeOffset? ActivatedAt, DateTimeOffset? WarrantyEndsAt, ZonePeriod[] ZonePeriods,
         DateTimeOffset? FarmEndsAt, RentalCancellation? Cancellation, bool CanCancel = false, string? PaymentStage = null,
-        bool TermsReviewRequired = false);
+        bool TermsReviewRequired = false, bool SampleBasis = false);
     private sealed record Actor(int Id, string FullName, bool Admin);
 
     private async Task<Actor> ActorAsync(int id, CancellationToken ct)
@@ -87,17 +89,27 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         var actor = await ActorAsync(user, ct);
         var rental = await AccessAsync(actor, id, false, ct);
         await db.Entry(rental).Collection(x => x.Zones).LoadAsync(ct);
-        var job = await db.InstallationJobs.AsNoTracking().FirstOrDefaultAsync(x => x.InstallationRequestId == rental.RequestId, ct);
+        var installation = await db.InstallationJobs.AsNoTracking().Where(x => x.InstallationRequestId == rental.RequestId)
+            .Select(job => new
+            {
+                Job = job,
+                Sample = db.Set<InstallationTestAttempt>().Where(t => t.InstallationJobId == job.Id)
+                    .OrderByDescending(t => t.Number).Select(t => t.State == InstallationTestState.Simulated).FirstOrDefault()
+            }).FirstOrDefaultAsync(ct);
+        var job = installation?.Job;
+        var sample = rental.AcceptanceId.HasValue && installation?.Sample == true;
         var latest = await BalanceAttempts(db, id).AsNoTracking().OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
         var now = clock.GetUtcNow();
         var view = ToView(rental, actor, job, actor.Admin ? await CurrentTermsAsync(ct) : null);
         return view with
         {
+            SampleBasis = sample,
             CanCancel = actor.Admin && EligibleForCancellation(rental, latest, now) && latest?.ProviderCode != "00",
             PaymentStage = rental.BalanceConfigurationFailedAt != null || latest is { PaymentLinkId: null, Status: "FAILED" }
                 ? "LINK_CREATION_FAILED" : latest is not null ? PaymentView(latest, now).Status
                 : view.Status == "WAITING_BALANCE" && rental.BalanceVnd > 0 ? "NOT_CREATED" : null,
-            CanCheckout = view.CanCheckout && (rental.BalanceConfigurationFailedAt != null ||
+            CanCheckout = view.CanCheckout && (!sample || environment.AllowsSampleJob(settings, job?.Id, payment: true)) &&
+                (rental.BalanceConfigurationFailedAt != null ||
                 latest is not null && latest.ProviderCode != "00" &&
                 (latest.Status is "FAILED" or "EXPIRED" or "RECONCILIATION_REQUIRED" ||
                     latest.Status == "PENDING" && latest.ExpiresAt <= now)),

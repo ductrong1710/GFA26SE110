@@ -24,6 +24,10 @@ public sealed class InstallationFieldController(IInstallationFieldRepository fie
     public async Task<ApiResponse<InstallationTestView[]>> Tests(int jobId, CancellationToken ct) =>
         ApiResponse<InstallationTestView[]>.Ok(await field.TestsAsync(jobId, Actor, clock.GetUtcNow(), ct));
 
+    [HttpPost("tests/sample")]
+    public async Task<ApiResponse<InstallationTestView>> CreateSample(int jobId, PrepareInstallationTest input, CancellationToken ct) =>
+        ApiResponse<InstallationTestView>.Ok(await field.CreateSampleAsync(jobId, Actor, input, clock.GetUtcNow(), ct));
+
     [HttpPost("tests")]
     public async Task<ApiResponse<InstallationTestView>> PrepareTest(int jobId, PrepareInstallationTest input, CancellationToken ct) =>
         ApiResponse<InstallationTestView>.Ok(await field.PrepareTestAsync(jobId, Actor, input, clock.GetUtcNow(), ct));

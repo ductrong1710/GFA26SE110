@@ -226,9 +226,13 @@ public sealed partial class InstallationFieldRepository
         return (view, target);
     }
 
-    public async Task<InstallationBootstrapTarget[]> ManagedSetupTargetsAsync(int gatewayId, DateTimeOffset now, CancellationToken ct)
+    public Task<InstallationBootstrapTarget[]> ManagedSetupTargetsAsync(int gatewayId, DateTimeOffset now, CancellationToken ct)
+        => ManagedSetupTargetsForJobAsync(gatewayId, null, now, ct);
+
+    private async Task<InstallationBootstrapTarget[]> ManagedSetupTargetsForJobAsync(int gatewayId, int? jobId, DateTimeOffset now, CancellationToken ct)
     {
-        var jobs = await Configurations.AsNoTracking().Where(x => x.Registration.UavGatewayId == gatewayId && x.SupersededAt == null &&
+        var jobs = await Configurations.AsNoTracking().Where(x => (!jobId.HasValue || x.JobId == jobId) &&
+            x.Registration.UavGatewayId == gatewayId && x.SupersededAt == null &&
             x.Job.Status == InstallationJobStatus.IN_PROGRESS && x.SavedByUserId == x.Job.TechnicianId).Where(x => x.JobId != null).Select(x => x.JobId!.Value).Distinct().ToArrayAsync(ct);
         var result = new List<InstallationBootstrapTarget>();
         foreach (var job in jobs)
@@ -252,12 +256,12 @@ public sealed partial class InstallationFieldRepository
 
     public async Task<DynamicSensorRevision> ReconcileSetupAsync(int gatewayId, int jobId, int serialId, DateTimeOffset now, CancellationToken ct)
     {
-        if (!(await ManagedSetupTargetsAsync(gatewayId, now, ct)).Any(x => x.JobId == jobId && x.SerialId == serialId))
+        if (!(await ManagedSetupTargetsForJobAsync(gatewayId, jobId, now, ct)).Any(x => x.JobId == jobId && x.SerialId == serialId))
             throw AccessDeniedException.OutsideScope();
         var row = await Configurations.AsNoTracking().SingleAsync(x => x.JobId == jobId && x.SensorGatewaySetup.StockSerialId == serialId && x.SupersededAt == null, ct);
         var desired = Read<FieldClusterConfiguration>(row.PayloadJson).SetupSensors!;
         var actor = row.SavedByUserId;
-        var view = await DynamicSensorsAsync(jobId, serialId, actor, now, ct);
+        var view = await ReadDynamicSensorsAsync(jobId, serialId, actor, now, 1, ct);
         if (!view.CanEdit) throw new ConflictException(view.BlockedReason ?? "Chờ capability phù hợp.");
         if (view.History.FirstOrDefault() is { } latest && latest.SavedAt >= row.SavedAt)
         {

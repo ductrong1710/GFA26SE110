@@ -38,17 +38,21 @@ public sealed partial class InstallationFieldRepository
         (setup.FarmId == farmId || db.Zones.Any(zone => zone.Id == setup.ZoneId && zone.FarmId == farmId)));
 
     // Only a local, issued Farm receiver confirmed by the current technician during an open installation.
-    private IQueryable<InstallationDeviceSetup> GroundPiSetups() => Setups.Where(s =>
+    // Only a simulated report may recheck its submitted trip. Device APIs always require an open installation.
+    private IQueryable<InstallationDeviceSetup> GroundPiSetups(int? sampleReviewJobId = null) => Setups.Where(s =>
         s.ServicePlanId == null && s.ReleasedAt == null && s.EquipmentScope == "FARM" && s.ZoneId == null &&
         s.StockSerial.ProposalLineId != null && s.StockSerial.FieldUnavailableAt == null && s.StockSerial.ReleasedAt == null &&
         s.StockSerial.Report.Status == InstallationStockReportStatus.Approved && s.StockSerial.Device.Status == InventoryDeviceStatus.Issued &&
-        s.StockSerial.Report.Job.Status == InstallationJobStatus.IN_PROGRESS && s.StockSerial.Report.Job.TechnicianId == s.ConfirmedByUserId &&
+        s.StockSerial.Report.Job.TechnicianId == s.ConfirmedByUserId &&
         s.StockSerial.Report.Job.InstallationRequest.FarmId == s.FarmId &&
         s.StockSerial.Report.Job.InstallationRequest.Proposal!.ApprovedRentalFarmJson != null &&
         s.StockSerial.Report.Job.InstallationRequest.RentalSupplementId == null &&
         s.StockSerial.Report.Job.InstallationRequest.CropConversionEstimateId == null &&
         !Faults.Any(f => f.StockSerialId == s.StockSerialId) &&
-        Trips.Any(t => t.JobId == s.StockSerial.Report.JobId && t.InstallationStartedAt != null && t.InstallationCompletedAt == null) &&
+        (s.StockSerial.Report.Job.Status == InstallationJobStatus.IN_PROGRESS &&
+            Trips.Any(t => t.JobId == s.StockSerial.Report.JobId && t.InstallationStartedAt != null && t.InstallationCompletedAt == null) ||
+         sampleReviewJobId != null && s.StockSerial.Report.JobId == sampleReviewJobId &&
+            s.StockSerial.Report.Job.Status == InstallationJobStatus.REPORT_SUBMITTED) &&
         db.Gateways.Any(g => g.Id == s.GatewayId && g.GatewayType == GatewayTypes.Uav && g.IsActive &&
             g.UavId == null && g.SerialNumber == s.StockSerial.Device.DeviceCode));
 
@@ -413,9 +417,10 @@ public sealed partial class InstallationFieldRepository
         return ConfigurationView(row);
     }
 
-    private IQueryable<InstallationGatewayConfiguration> DeviceConfigurationRows(int gatewayId, bool requireOpenInstallation = true)
+    private IQueryable<InstallationGatewayConfiguration> DeviceConfigurationRows(int gatewayId,
+        bool requireOpenInstallation = true, int? sampleReviewJobId = null)
     {
-        var ground = GroundPiSetups();
+        var ground = GroundPiSetups(sampleReviewJobId);
         var allowFarm = farmRentalTesting?.Enabled == true;
         return Configurations.Include(x => x.Job).ThenInclude(job => job.InstallationRequest)
             .Include(x => x.Registration).ThenInclude(x => x.UavGateway)
@@ -439,7 +444,8 @@ public sealed partial class InstallationFieldRepository
                 Trips.Any(trip => trip.JobId == row.JobId && trip.InstallationStartedAt != null && trip.InstallationCompletedAt == null)));
     }
 
-    private async Task<bool> ConfigurationCurrentAsync(InstallationGatewayConfiguration row, DateTimeOffset now, CancellationToken ct)
+    private async Task<bool> ConfigurationCurrentAsync(InstallationGatewayConfiguration row, DateTimeOffset now, CancellationToken ct,
+        int? sampleReviewJobId = null)
     {
         if (row.HardwareInvalidatedAt.HasValue) return false;
         var request = row.Job?.InstallationRequest;
@@ -449,7 +455,7 @@ public sealed partial class InstallationFieldRepository
         if (row.Registration.UavGateway.UavId != payload.MountedUavId) return false;
         if (payload.MountedUavId is null && (payload.CommissioningScope != "GROUND_COMMISSIONING" ||
             row.ServicePlanId != null || request?.FarmId != payload.FarmId || row.SavedByUserId != row.Job?.TechnicianId ||
-            !await GroundPiSetups().AnyAsync(s => s.Id == row.UavGatewaySetupId && s.StockSerial.Report.JobId == row.JobId &&
+            !await GroundPiSetups(sampleReviewJobId).AnyAsync(s => s.Id == row.UavGatewaySetupId && s.StockSerial.Report.JobId == row.JobId &&
                 s.GatewayId == row.Registration.UavGatewayId && s.StockSerialId == payload.UavGatewaySerialId, ct))) return false;
         var sensors = payload.Sensors.Select(x => x.SetupId).ToArray();
         var ids = sensors.Append(row.SensorGatewaySetupId).Append(row.UavGatewaySetupId).ToArray();

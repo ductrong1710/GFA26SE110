@@ -35,13 +35,11 @@ public sealed class SyncRepository(AppDbContext db) : ISyncRepository
         ?? await db.SensorReadings.Include(x => x.TimeReview).SingleOrDefaultAsync(x => x.SensorChannelId == channelId && x.SourceRecordKey == key, ct);
     public async Task<IReadOnlyList<CollectionAttempt>> AttemptsAsync(int missionId, CancellationToken ct) =>
         await db.CollectionAttempts.Where(x => x.MissionId == missionId).ToListAsync(ct);
-    public async Task<long> OperationalRecordCountAsync(int missionId, int nodeId, CancellationToken ct)
-    {
-        var saved = await db.SensorReadings.Where(x => x.MissionId == missionId && x.HistoricalSensorNodeId == nodeId && x.Purpose == SensorReadingPurpose.Operational)
-            .Select(x => x.SourceRecordKey).Distinct().ToListAsync(ct);
-        return saved.Concat(db.SensorReadings.Local.Where(x => x.MissionId == missionId && x.HistoricalSensorNodeId == nodeId && x.Purpose == SensorReadingPurpose.Operational)
-            .Select(x => x.SourceRecordKey)).Distinct().LongCount();
-    }
+    public async Task<bool> HasOperationalRecordAsync(int missionId, int nodeId, CancellationToken ct) =>
+        db.SensorReadings.Local.Any(x => x.MissionId == missionId && x.HistoricalSensorNodeId == nodeId &&
+            x.Purpose == SensorReadingPurpose.Operational) ||
+        await db.SensorReadings.AnyAsync(x => x.MissionId == missionId && x.HistoricalSensorNodeId == nodeId &&
+            x.Purpose == SensorReadingPurpose.Operational, ct);
     public void AddReading(SensorReading reading) => db.SensorReadings.Add(reading);
     public void AddAttempt(CollectionAttempt attempt) => db.CollectionAttempts.Add(attempt);
     public void AddBatch(SyncBatch batch) => db.SyncBatches.Add(batch);

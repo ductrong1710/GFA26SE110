@@ -27,18 +27,20 @@ public sealed partial class InstallationFieldRepository
 
         var snapshot = Read<FieldClusterConfiguration>(cluster.PayloadJson);
         if (snapshot.CommissioningScope != "GROUND_COMMISSIONING" || snapshot.MountedUavId.HasValue ||
-            !snapshot.WiringValidated || snapshot.SensorGatewaySerial != board.StockSerial.Device.DeviceCode ||
-            !await GroundPiSetups().AnyAsync(x => x.Id == cluster.UavGatewaySetupId && x.GatewayId == pi &&
-                x.StockSerial.Report.JobId == job.Id && x.FarmId == request.FarmId, ct)) return false;
-        var trip = await Trips.AsNoTracking().Where(x => x.JobId == job.Id).OrderByDescending(x => x.Number).FirstOrDefaultAsync(ct);
-        if (trip?.InstallationStartedAt == null || trip.InstallationCompletedAt != null || trip.ReturnedAt != null ||
-            trip.TechnicianId != job.TechnicianId) return false;
+            !snapshot.WiringValidated || snapshot.SensorGatewaySerial != board.StockSerial.Device.DeviceCode) return false;
 
+        // Evaluate the same predicates in one statement, including the most recent trip only.
         var ids = snapshot.Sensors.Select(x => x.SetupId).Append(board.Id).ToArray();
-        if (await ConnectionSetups(request.FarmId).CountAsync(x => ids.Contains(x.Id) && x.ZoneId == zoneId &&
-            x.StockSerial.Report.JobId == job.Id && x.StockSerial.FieldUnavailableAt == null &&
-            !Faults.Any(f => f.StockSerialId == x.StockSerialId), ct) != ids.Length) return false;
+        var trip = Trips.Where(x => x.JobId == job.Id).OrderByDescending(x => x.Number).Take(1);
+        var receivers = GroundPiSetups();
+        var installed = ConnectionSetups(request.FarmId);
         return await db.Set<ElectronicRental>().AnyAsync(x => x.RequestId == request.Id && x.ProposalId == request.ProposalId &&
+            receivers.Any(r => r.Id == cluster.UavGatewaySetupId && r.GatewayId == pi &&
+                r.StockSerial.Report.JobId == job.Id && r.FarmId == request.FarmId) &&
+            trip.Any(t => t.InstallationStartedAt != null && t.InstallationCompletedAt == null && t.ReturnedAt == null &&
+                t.TechnicianId == job.TechnicianId) &&
+            installed.Count(s => ids.Contains(s.Id) && s.ZoneId == zoneId && s.StockSerial.Report.JobId == job.Id &&
+                s.StockSerial.FieldUnavailableAt == null && !Faults.Any(f => f.StockSerialId == s.StockSerialId)) == ids.Length &&
             x.Proposal.Consultation.FarmId == request.FarmId && x.Proposal.Consultation.OwnerId == request.OwnerId &&
             x.CancellationJson == null && x.ActivatedAt == null && x.AcceptanceId == null && x.RentalContractId == null &&
             !db.RentalContracts.Any(c => c.FarmId == request.FarmId) &&

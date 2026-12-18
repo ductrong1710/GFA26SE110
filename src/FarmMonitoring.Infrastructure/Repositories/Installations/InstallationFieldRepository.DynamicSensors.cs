@@ -55,7 +55,11 @@ public sealed partial class InstallationFieldRepository
     private static DynamicSensorRevision DynamicView(SensorConfigurationRevision row) => new(row.Id, row.Version,
         row.PayloadHash, "SAVED", row.SavedByUserId, row.SavedAt, Read<DynamicSensorPayload>(row.PayloadJson));
 
-    public async Task<DynamicSensorView> DynamicSensorsAsync(int jobId, int serialId, int actor, DateTimeOffset now, CancellationToken ct)
+    public Task<DynamicSensorView> DynamicSensorsAsync(int jobId, int serialId, int actor, DateTimeOffset now, CancellationToken ct)
+        => ReadDynamicSensorsAsync(jobId, serialId, actor, now, 50, ct);
+
+    private async Task<DynamicSensorView> ReadDynamicSensorsAsync(int jobId, int serialId, int actor,
+        DateTimeOffset now, int historyLimit, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
         var scope = await ScopeAsync(jobId, actor, false, ct);
@@ -64,7 +68,7 @@ public sealed partial class InstallationFieldRepository
             ?? throw new NotFoundException("Serial không thuộc công việc.");
         var history = await db.Set<SensorConfigurationRevision>().AsNoTracking()
             .Where(x => x.JobId == jobId && x.SensorGatewaySetupId == setup.Id)
-            .OrderByDescending(x => x.Version).Take(50).ToArrayAsync(ct);
+            .OrderByDescending(x => x.Version).Take(historyLimit).ToArrayAsync(ct);
         DynamicContext context;
         try { context = await DynamicContextAsync(scope, serialId, now, ct); }
         catch (Exception error) when (history.Length > 0 && error is NotFoundException or ConflictException)
@@ -109,17 +113,19 @@ public sealed partial class InstallationFieldRepository
         var registration = context.Registration!; var report = context.Report!;
         var pins = new HashSet<string>(StringComparer.Ordinal); var channels = new HashSet<string>(StringComparer.Ordinal);
         var sensors = new List<DynamicSensorSnapshot>();
+        // Fetch ownership once for this node. Keep validation and conflict ordering per serial.
+        var bindings = await (from channel in db.SensorChannels
+            join link in db.Set<InstallationChannelBinding>() on channel.Id equals link.SensorChannelId
+            where channel.SensorNodeId == registration.SensorNodeId && link.ReleasedAt == null
+            select new { channel.ChannelCode, link.SetupId }).ToArrayAsync(ct);
+        var owners = bindings.ToLookup(b => b.ChannelCode, b => b.SetupId, StringComparer.Ordinal);
         foreach (var inputSensor in input.Sensors.OrderBy(x => x.SerialId))
         {
             var option = context.Options.SingleOrDefault(x => x.SerialId == inputSensor.SerialId);
             if (option is not { Available: true, Definition: not null, DriverId: not null })
                 throw new ConflictException(option?.UnavailableReason ?? "Serial ngoài job/Zone hoặc chưa được xuất/nhận.");
             DynamicSensorRules.Validate(inputSensor, option.Definition.Value, pins, channels);
-            var codes = inputSensor.Channels.Values.ToArray();
-            var existing = await db.SensorChannels.Where(x => x.SensorNodeId == registration.SensorNodeId && codes.Contains(x.ChannelCode))
-                .Select(x => x.Id).ToArrayAsync(ct);
-            if (existing.Length > 0 && await db.Set<InstallationChannelBinding>().AnyAsync(x => existing.Contains(x.SensorChannelId) &&
-                x.ReleasedAt == null && x.SetupId != option.SetupId, ct))
+            if (inputSensor.Channels.Values.Any(code => owners[code].Any(owner => owner != option.SetupId)))
                 throw new ConflictException("Channel đang thuộc serial khác; không được ghi đè ownership.");
             sensors.Add(new(option.SerialId, option.SetupId, option.Serial, option.DriverId.Value, option.DriverCode!, option.DriverVersion!,
                 inputSensor.Pins.ToDictionary(x => x.Key, x => DynamicSensorRules.Pin(x.Value)), inputSensor.Channels,

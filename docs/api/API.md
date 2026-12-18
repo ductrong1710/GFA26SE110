@@ -2244,6 +2244,7 @@ Dùng JWT của KTV phụ trách và tiền tố `/api/installation-jobs/{jobId}
 | Thao tác | Đầu vào | data |
 |---|---|---|
 | GET | Không có | Mảng Session mới nhất trước |
+| GET /history | Không có | Mảng `{sessionId,createdAt,state,sealedAt}` mới nhất trước, chỉ cho KTV phụ trách. Trạng thái đã lưu dùng để chọn lượt. Mở `GET /{sessionId}` để đối chiếu hiệu lực, thời hạn và kết quả trước khi thao tác. |
 | GET /readiness | Lặp query `sensorGatewaySerialIds=41` hoặc bỏ để xét mọi cụm hiện hành | `{canPrepare,canStart,blockers,scope}` |
 | POST | `{"expectedRevision":7,"executionId":"8a2b5b17-9f36-434d-af60-d9bcd6cb7991","sensorGatewaySerialIds":[41]}` | Session |
 | GET /{sessionId} | Không có | Session kèm evaluation theo từng cảm biến |
@@ -2343,3 +2344,15 @@ Chỉ trong Development và Testing, Backend cho phép ngoại lệ với Farm c
 1. KTV phụ trách dùng bootstrap theo job. Pi xác thực bằng DeviceAuthentication ở `/api/device/gateways/{gatewayId}`. GET `/installation-setup-targets` và GET `/installation-jobs/{jobId}/bootstrap-targets` chỉ cấp phạm vi thiết lập. PUT `/installation-jobs/{jobId}/sensor-bootstrap/{sensorGatewayId}` giữ schema cũ. Không dùng endpoint quản trị để lấy quyền tạm.
 2. Báo capability vật lý qua luồng hiện tại. POST `/installation-jobs/{jobId}/sensor-bootstrap/{serialId}/reconcile` sau khi có manifest phù hợp. GET `/sensor-configurations` và POST `/sensor-configurations/{configurationId}/ack` kiểm tra lại phạm vi. Không thay đổi version, hash, chữ ký hoặc nonce. Không tự nhận APPLIED.
 3. Mất điều kiện thì offer không còn được cấp, ACK bị từ chối. Khi gặp 401/403, 404/409 hoặc không còn target, dừng cấp mới và đối soát phiên. Không chuyển bản ghi qua danh tính khác. Chỉ thu theo phiên RUNNING có canCollect. Với Pi chưa có quyền thuê, GET collection-targets và POST sync online bị từ chối HTTP 403. Không cấp phép mission thương mại hoặc bay. Farm đã kích hoạt giữ kiểm tra hiện hành.
+
+### MF01 – Dữ liệu mô phỏng trên công việc Development
+
+`POST /api/installation-jobs/{jobId}/field-work/tests/sample` nhận `{ "executionId": "b987af45-6301-4c9a-b04e-c75661983984", "expectedRevision": 15 }`. Client sinh UUID mới theo thao tác và dùng revision hiện tại. Chỉ mở trong Development khi `InstallationSimulation__JobId` khớp job. TestServer dùng cấu hình fixture riêng. GET field-work trả canCreateSample và sampleBasis. Quyền được kiểm tra lại khi ghi. Ngoài phạm vi trả 403, sai revision hoặc cấu hình không đủ trả 409.
+
+Trả InstallationTestView có state Simulated. Lượt lưu trong installation_test_attempts của database đang cấu hình. Lặp executionId trả lại kết quả cũ. Cùng chuyến và cấu hình còn hiệu lực dùng lại lượt mẫu. Không phát lệnh bay, sửa ACK, ghi SensorReadings hoặc thay đổi phiên IoT. Endpoint /tests/mock của PaidBrowser vẫn chỉ dành cho fixture độc lập.
+
+#### Nghiệm thu mẫu có thanh toán thật
+
+GET /api/installation-acceptances/{jobId} trả sampleBasis và canAcceptSample. Chỉ hiển thị xác nhận mẫu khi canDecide và canAcceptSample đúng. POST /api/installation-acceptances/{jobId}/decision giữ roundId, reportRevision, agree, note và các trường phản ánh. Riêng agree=true cho báo cáo mẫu yêu cầu thêm acknowledgeSamplePayment=true. Thiếu xác nhận trả 400. Chỉ đúng chủ trại mới được quyết định. Ngoài phạm vi trả 403. Sai phiên bản hoặc chưa bật cả hai cấu hình InstallationSimulation__JobId và InstallationSimulation__PaymentJobId cho đúng công việc Development trả 409. Không yêu cầu cờ này với báo cáo thật hoặc phản ánh.
+
+GET /api/electronic-rentals/{id} có sampleBasis để hiển thị cảnh báo. Checkout tiền thuê còn lại tự động và cấp lại theo quyền Admin đều kiểm tra phạm vi trước khi tạo link mẫu. Không có endpoint giả thanh toán. Không thay đổi webhook, đối soát hay điều kiện kích hoạt. Link PayOS đã tạo có thể thu tiền thật dù sau đó tắt cờ. TestServer dùng TestFixture:SimulationJobId và TestFixture:SimulationPaymentJobId riêng với provider giả lập.

@@ -35,6 +35,10 @@ public sealed class InstallationGroundTestsController(IInstallationGroundTests t
     public async Task<ApiResponse<GroundSessionView[]>> List(int jobId, CancellationToken ct) =>
         ApiResponse<GroundSessionView[]>.Ok(await tests.GroundHistoryAsync(jobId, Actor, null, null, ct));
 
+    [HttpGet("history")]
+    public async Task<ApiResponse<GroundHistoryItem[]>> History(int jobId, CancellationToken ct) =>
+        ApiResponse<GroundHistoryItem[]>.Ok(await tests.GroundIndexAsync(jobId, Actor, ct));
+
     [HttpGet("readiness")]
     public async Task<ApiResponse<GroundReadiness>> Readiness(int jobId, [FromQuery] int[] sensorGatewaySerialIds, CancellationToken ct) =>
         ApiResponse<GroundReadiness>.Ok(await tests.ReadinessAsync(jobId, Actor, sensorGatewaySerialIds, ct));

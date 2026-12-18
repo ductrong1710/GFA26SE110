@@ -1902,7 +1902,7 @@ Serial phải thuộc lượt xuất chính đang hiệu lực và đúng SKU. N
 
 **Phạm vi cập nhật.** Giới hạn cũ chỉ dành cho Testing đã được thay thế. KTV được phân công và Pi được xác thực có thể làm theo quy trình dưới đây trong Development và Testing. Các môi trường khác giữ chặn cả hai nhóm API kiểm thử và ngoại lệ cấp cấu hình trước kích hoạt. Trước khi bắt đầu, người vận hành kiểm tra [HTTPS và kho bootstrap mã hóa](../DEVICE_SETUP_WORKFLOW.md). Khi kho không khả dụng, sửa đường dẫn và quyền của tài khoản chạy API rồi để Pi gửi lại. Không thay đổi trạng thái Farm hoặc hợp đồng để xử lý lỗi.
 
-1. KTV được phân công mở **Công việc lắp đặt → Chi tiết → Lắp đặt → Kiểm thử → Kiểm thử IoT mặt đất**. Từ mục **Thiết bị**, sau khi xác nhận Pi, có thể chọn **Mở kiểm thử IoT mặt đất**. Chỉ công việc lắp mới có quyền liên kết thiết bị cấp nông trại, đang lắp và chưa ghép UAV mới cho tạo phiên. Người duyệt báo cáo không có thao tác này.
+1. KTV được phân công mở **Công việc lắp đặt → Chi tiết → Lắp đặt → Kiểm thử → Kiểm thử IoT mặt đất**. Từ mục **Thiết bị**, sau khi xác nhận Pi, có thể chọn **Mở kiểm thử IoT mặt đất**. Danh sách lịch sử hiển thị trạng thái đã lưu của từng lượt. Mở lượt ghi **Đã từng đạt** để xem kết quả và kiểm tra phạm vi còn hiệu lực. Chỉ công việc lắp mới có quyền liên kết thiết bị cấp nông trại, đang lắp và chưa ghép UAV mới cho tạo phiên. Người duyệt báo cáo không có thao tác này.
 2. Chọn 1–20 bộ thu cảm biến theo khu vực và số sê-ri kho. Danh sách chỉ xét thiết bị chính đã xác nhận vị trí, không có sự cố. Kiểm tra tín hiệu Pi, thông tin phần cứng, phiên bản phần mềm nhúng và phản hồi áp dụng cấu hình. Điều kiện kết nối là của cả nhóm đã chọn. Khi máy chủ cho phép chuẩn bị đúng tập sê-ri, bấm **Bắt đầu kiểm thử mặt đất**. Web gửi mã thực hiện mới, phiên bản công việc và danh sách ID sê-ri. Không nhập lại ID nút cảm biến.
 3. Backend tạo phiên theo thời hạn cấu hình (mặc định thử nghiệm 15 phút) và lưu phạm vi bất biến. Chờ heartbeat, capability thật, ACK cụm của Pi và APPLIED của ESP đúng phiên bản trước khi cho Pi bắt đầu.
 4. Pi gửi bằng chứng theo [hợp đồng API](../api/API.md#mf01-installation-ground-test). Backend lưu riêng từng bản ghi, trả receipt và niêm phong sau khi đối soát đủ khóa.
@@ -3580,3 +3580,36 @@ Nếu thiếu migration, áp dụng migration rồi khởi động lại. Nếu 
 Với công việc xác nhận vị trí trên bản đồ, KTV được phân công dùng **Copy cấu hình ESP8266** ngay dưới serial trong **Tổng quan vị trí lắp đặt**. Chỉ cho sao chép khi Backend xác nhận quyền theo công việc và cấu hình Pi còn hiệu lực cho đúng thiết bị. Khi chưa sẵn sàng, KTV kiểm tra trạng thái bên dưới serial. Thao tác chỉ đọc, không thay đổi cấu hình hay kết quả kiểm thử. Kiểm chứng giao diện bằng fixture trong `tests/installation-bootstrap.test.jsx` và `tests/device-bootstrap.browser.mjs` của Frontend.
 
 Luồng thao tác rời rạc trước đây được thay bằng nút **Thiết lập thiết bị** và ba bước Cấu hình/Kết nối/Kiểm tra. KTV đúng assignment xác nhận serial/GPIO; Prepare tái sử dụng SaveCluster transaction tạo identity/registration/channel, lưu setup intent. Pi opt-in poll targets theo gateway, lưu credential managed rồi publish, reconcile sau capability thật; ESP signed ACK mới xác nhận applied. Không thay acceptance/rental/collection guards. Chi tiết tác nhân, tiền điều kiện, luồng chính, từng ngoại lệ, nâng cấp và PENDING/UNVERIFIED ở [Device Setup Workflow](../DEVICE_SETUP_WORKFLOW.md). Đây là tài liệu kỹ thuật bổ sung, MF01 vẫn là đặc tả nghiệp vụ chính. Các endpoint bootstrap thủ công cũ còn là fallback. Kiểm thử mặt đất trước nghiệm thu chỉ có trong Development và Testing. Không giả lập bay để hoàn thành kiểm thử.
+
+### Thử luồng sau kiểm thử MF01 trên PostgreSQL riêng
+
+Chỉ dùng khi phát triển. Từ thư mục BackEnd, chạy `./scripts/Test-Postgres.ps1 -Configuration Release -InstallationSandbox` bằng PowerShell. Cần .NET, PostgreSQL cục bộ, FFmpeg và thư mục FrontEnd đã cài phụ thuộc. Có thể truyền `-PostgresBin` và `-FrontendPath` nếu khác bố cục mặc định. Script tạo cụm PostgreSQL tạm trên cổng riêng, chạy migration, mở API và giao diện thử trên `http://127.0.0.1:5191`. Chờ dòng `Sandbox ready`. Không chạy đồng thời với PaidBrowser dùng cùng cổng.
+
+- Dùng tài khoản kiểm thử trong README FrontEnd. KTV chọn **Mở công việc mẫu → Kiểm thử lắp đặt → Tạo dữ liệu mẫu**. Fixture đã chuẩn bị công việc, xác minh hiện trường, thay UAV lỗi bằng thiết bị dự phòng, ghép cặp và ACK cấu hình cho 2 Zone.
+- Chỉ tiến trình FarmMonitoring.PaidBrowser đăng ký `POST /api/installation-jobs/{jobId}/field-work/tests/mock`. Gửi `expectedRevision` của công việc mẫu bằng tài khoản KTV được phân công. Endpoint kiểm tra môi trường Testing, database, công việc, vai trò, trạng thái và revision. Yêu cầu lặp cùng phiên dùng lại lần kiểm thử đã tạo.
+- Fixture mô phỏng mốc thời gian bay trong vòng đời kiểm thử toàn Farm trên database tạm. Không gửi lệnh bay hoặc sự kiện bay cho hệ thống thật. Client thử gửi hai giá trị cùng mẫu cho mỗi DHT11 qua API đồng bộ, đối chiếu biên nhận rồi để Backend đánh giá. Không đặt cờ đạt trực tiếp. Dữ liệu này không xác minh phần cứng, kiểm thử IoT mặt đất hoặc quyền vận hành thật.
+- KTV gửi báo cáo kèm ảnh thử. Admin duyệt kỹ thuật. Chủ nông trại xác nhận hoặc phản ánh theo nghiệp vụ. Email và PayOS dùng dịch vụ giả lập. Không nhập thông tin thật.
+- Dừng bằng Ctrl+C hoặc tạo tệp `stop-sandbox` theo đường dẫn script in ra. Phiên tự đóng sau hai giờ. PostgreSQL tạm được dọn khi script kết thúc. Khởi động lại để tạo công việc mới. Không chuyển dữ liệu sang môi trường khác.
+
+### Thử báo cáo ngay trên dữ liệu Development
+
+KTV được phân công có thể chọn **Kiểm thử → Kiểm thử lắp đặt → Tạo dữ liệu mẫu** cho đúng nhiệm vụ lắp mới đã bật InstallationSimulation__JobId. Xác nhận trong hộp thoại ghi vào database của Backend. Cần đủ serial được cấp, Raspberry Pi đã xác nhận, các bộ thu và cảm biến đã lưu đúng cấu hình, vị trí và đấu nối. Kết thúc phiên mặt đất đang chạy trước. Không thay thế lượt kiểm thử thật trong cùng chuyến.
+
+Lượt Simulated dùng dữ liệu mẫu theo kênh, giữ nguyên mốc bay và trạng thái phần cứng. KTV có thể lập báo cáo sau khi đủ xác minh và ranh giới. Nộp báo cáo vẫn cần ảnh. Admin có thể trả hoặc duyệt để xem luồng tiếp theo. Đây là thay đổi trực tiếp trên công việc, bao gồm thông báo. Nên trả báo cáo nếu cần kiểm thử thật tiếp. Tắt cấu hình khiến lượt mẫu mất hiệu lực làm căn cứ hoàn thành, vẫn giữ lịch sử.
+
+#### Nghiệm thu báo cáo mẫu và thanh toán PayOS trong Development
+
+IMPLEMENTED. Quy tắc cũ chặn mọi nghiệm thu mẫu được thay thế riêng cho nhiệm vụ được bật rõ ràng. Chủ nông trại vẫn có thể phản ánh theo quy trình thông thường.
+
+1. Người vận hành đặt InstallationSimulation__JobId và InstallationSimulation__PaymentJobId cùng ID công việc lắp mới trong BackEnd/.env, rồi khởi động lại API Development. Chỉ bật biến thứ nhất nếu muốn dừng trước nghiệm thu. Production và Staging không chấp nhận các cờ này.
+2. Sau khi Admin duyệt, chủ nông trại có quyền trên đúng Farm mở báo cáo mới nhất, chọn **Xác nhận nghiệm thu**, đọc cảnh báo và đánh dấu đồng ý. Biên bản ghi rõ sử dụng mẫu, khả năng thu tiền thật và giới hạn vận hành. Không khai báo đã kiểm tra phần cứng thật.
+3. Nếu hợp đồng đã ký và còn dư nợ, hệ thống tạo liên kết PayOS thật theo luồng hiện hành. Nếu chưa ký, hoàn thành bước xác nhận hợp đồng trước. Chủ trại mở hợp đồng và kiểm tra số tiền. Chỉ thanh toán khi chấp nhận trả tiền thật. Giao dịch chỉ được ghi nhận sau xác minh như các hợp đồng thông thường.
+4. Có thể đối soát và xem lịch sử thanh toán. Báo cáo mẫu không đủ điều kiện kích hoạt. Kể cả đã thu tiền hoặc số dư bằng 0, hệ thống vẫn không cấp quyền vận hành. Sau nghiệm thu chưa có luồng tự động đổi báo cáo mẫu thành kết quả bay thật.
+
+Ngoại lệ
+
+- Sai chủ trại hoặc sai phạm vi Farm trả 403. Lượt không còn mở hoặc sai phiên bản trả 409, tải lại hồ sơ. Không ghi quyết định.
+- Thiếu cấu hình hoặc sai ID trả 409 khi đồng ý. Thiếu xác nhận rủi ro thu tiền thật trả 400. Người vận hành kiểm tra cấu hình, chủ trại kiểm tra lại thông báo. Không tạo giao dịch.
+- Không tạo được link thì giữ quyết định đã lưu và xử lý theo quy trình đối soát, cấp lại của Admin. Tắt cờ chặn tạo link mới cho báo cáo mẫu. Link đã phát hành không tự hủy và giao dịch đã thu không tự hoàn tiền.
+
+TESTED trên PostgreSQL tạm và PayOS giả lập trong OnlineConsultationReportTests, bao gồm từ chối sai vai trò, kiểm tra phiên bản, xác nhận mẫu, chống trùng, webhook lặp và chặn kích hoạt. Edge kiểm tra giao diện chủ trại với API giả lập ở 390, 768 và 1440 px. UNVERIFIED với PayOS thật và hồ sơ trên Supabase.
