@@ -449,3 +449,15 @@ def test_sealed_verdict_survives_completion_replay_without_another_sensor_read(r
     assert not rig.store.query('SELECT 1 FROM installation_commands WHERE receipts IS NULL')
     assert not rig.store.query('SELECT 1 FROM measurements')
     assert status(rig.store)['installation_ground']['sealed'] == 1
+
+
+def test_confirmed_receipts_still_require_source_and_ack_after_restart(rig):
+    rig.start()
+    rig.worker.step()
+    rig.restart()
+    keys, devices, started = rig.worker.outbox.confirmed(rig.view)
+    assert started and keys == set(rig.view['receiptKeys']) and devices == {'node'}
+    # Losing a durable source must never turn a backend receipt into proof of collection.
+    rig.store.execute('DELETE FROM installation_samples')
+    with pytest.raises(ValueError):
+        rig.worker.outbox.confirmed(rig.view)

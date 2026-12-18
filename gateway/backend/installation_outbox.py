@@ -73,15 +73,26 @@ class InstallationOutbox:
         """Rebuild receipts from validated batches, never from a GET or an ESP ACK alone."""
         keys, devices = set(), set()
         started = False
-        for cmd in self.store.query("""SELECT * FROM installation_commands
-                WHERE session_id=? AND receipts IS NOT NULL""", (view['sessionId'],)):
+        commands = self.store.query("""SELECT * FROM installation_commands
+                WHERE session_id=? AND receipts IS NOT NULL""", (view['sessionId'],))
+        # Select by request (not sample.session_id): _verify_sources must still detect
+        # a mismatched session, missing source, or extra sample. Bound SQLite parameters.
+        requests = [c['request_id'] for c in commands if c['action'] == 'records']
+        sources = {}
+        for offset in range(0, len(requests), 64):
+            batch = requests[offset:offset + 64]
+            placeholders = ','.join('?' for _ in batch)
+            for sample in self.store.query(
+                    f'SELECT * FROM installation_samples WHERE request_id IN ({placeholders})', batch):
+                sources.setdefault(sample['request_id'], []).append(sample)
+        for cmd in commands:
             body = _command(cmd, view)
             require(cmd['delivery_state'] == 'RECEIVED' and cmd['receipts'] == encode(sorted(_keys(body))))
             if cmd['action'] == 'start':
                 started = True
             if cmd['action'] != 'records':
                 continue
-            rows = self.store.query('SELECT * FROM installation_samples WHERE request_id=?', (cmd['request_id'],))
+            rows = sources.get(cmd['request_id'], ())
             _verify_sources(view, body, rows)
             for row in rows:
                 require(row['node_acked'] == 1 and row['sample_key'] not in keys)
