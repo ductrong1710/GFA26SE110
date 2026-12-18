@@ -1,5 +1,5 @@
 """Verify actual Linux routing before addressing a device or sending credentials."""
-from ipaddress import IPv4Address, IPv4Network
+from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 import json
 import re
 import socket
@@ -19,7 +19,41 @@ def clock_is_synced():
         return False
 
 
-def check_route(destination, interface, source, run=subprocess.run, *, timeout=3):
+def _addresses(interface, run, timeout):
+    result = run(['ip', '-j', '-4', 'address', 'show', 'dev', interface],
+                 capture_output=True, text=True, timeout=timeout, check=True)
+    return json.loads(result.stdout)
+
+
+def _auto_wan_source(links, interface, sensor_net):
+    """Only accept a unique usable IPv4 on the selected uplink."""
+    if not links:
+        return None
+    if len(links) != 1 or links[0].get('ifname') != interface:
+        raise ValueError('unexpected WAN interface')
+    link = links[0]
+    if link.get('operstate') in ('DOWN', 'LOWERLAYERDOWN', 'DORMANT'):
+        return None
+    candidates = set()
+    for row in link['addr_info']:
+        if row.get('family') != 'inet' or row.get('scope') != 'global':
+            continue
+        address = IPv4Interface((row['local'], row['prefixlen']))
+        if address.network.overlaps(sensor_net):
+            raise ValueError('WAN overlaps sensor network')
+        ip = address.ip
+        if (ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast or ip.is_reserved
+                or any(row.get(flag) for flag in ('tentative', 'deprecated', 'dadfailed'))
+                or row.get('valid_life_time') == 0 or row.get('preferred_life_time') == 0):
+            continue
+        candidates.add(str(ip))
+    if len(candidates) > 1:
+        raise ValueError('ambiguous WAN address')
+    return next(iter(candidates), None)
+
+
+def check_route(destination, interface, source, run=None, *, timeout=3):
+    run = run or subprocess.run
     result = run(["ip","-j","-4","route","get",str(IPv4Address(destination)),"from",str(IPv4Address(source))],
                  capture_output=True,text=True,timeout=timeout,check=True)
     routes = json.loads(result.stdout)
@@ -83,15 +117,23 @@ def diagnose(cfg, backend, *, run=subprocess.run, resolve=socket.getaddrinfo):
     report = {}
     for role in ('sensor', 'wan'):
         interface, source = getattr(cfg, role+'_interface'), getattr(cfg, role+'_ip')
-        entry = report[role] = {'interface': interface, 'source': source, 'status': 'OK'}
+        auto = role == 'wan' and source == 'auto'
+        entry = report[role] = {'interface': interface, 'source': None if auto else source, 'status': 'OK'}
+        if auto:
+            entry['mode'] = 'auto'
         if role == 'wan' and interface is None and source is None:
             entry.update(status='OFFLINE', hint='No WAN configured; pending data retained, new operational collection blocked.')
             continue
         try:
-            result = run(['ip', '-j', '-4', 'address', 'show', 'dev', interface],
-                         capture_output=True, text=True, timeout=3, check=True)
-            addresses = json.loads(result.stdout)
-            if not any(a.get('local') == source for link in addresses for a in link.get('addr_info', [])):
+            addresses = _addresses(interface, run, 3)
+            if auto:
+                try:
+                    source = _auto_wan_source(addresses, interface, IPv4Network(cfg.sensor_subnet))
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    entry.update(status='ADDRESS_INVALID', hint='Check WAN address, subnet overlap or multiple IPv4 addresses. Set a fixed WAN_IP if needed.')
+                    continue
+                entry['source'] = source
+            if not source or not any(a.get('local') == source for link in addresses for a in link.get('addr_info', [])):
                 entry.update(status='ADDRESS_MISSING', hint='Check DHCP/static address and configured source IP.')
                 continue
         except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError):
@@ -143,15 +185,40 @@ def diagnose(cfg, backend, *, run=subprocess.run, resolve=socket.getaddrinfo):
 
 
 class RoutedHttp(HttpClient):
-    def __init__(self,interface,source,**options):
+    @classmethod
+    def for_wan(cls, cfg):
+        # Online installation checks can span multiple database round trips.
+        # Keep the operational and aircraft network deadlines unchanged.
+        timeout = 20 if getattr(cfg, 'installation_ground_test_enabled', False) else 4
+        client = cls(cfg.wan_interface, cfg.wan_ip, sensor_subnet=cfg.sensor_subnet, timeout=timeout)
+        client.installation = getattr(cfg, 'installation_ground_test_enabled', False)
+        return client
+
+    def __init__(self,interface,source,*,sensor_subnet=None,**options):
         super().__init__(source_address=source,**options)
         self.interface = interface
+        self.installation = False
+        self.sensor_net = IPv4Network(sensor_subnet) if source == 'auto' else None
 
     def request(self,method,url,headers=None,body=None):
         if self.interface is None or self.source_address is None:
             raise UnsentError('backend offline: no WAN interface configured')
         host = urlsplit(url).hostname
-        deadline = time.monotonic() + self.timeout
+        # Ground transitions wait for the installation transaction lock. Bound the
+        # complete exchange independently of ESP, heartbeat and operational calls.
+        slow_path = self.installation and re.fullmatch(
+            r'/api/device/gateways/[0-9]+/(?:installation-ground-tests/[^/]+(?:/[^/]+)?'
+            r'|installation-jobs/[0-9]+/sensor-bootstrap/[0-9]+/reconcile)', urlsplit(url).path)
+        deadline = time.monotonic() + (50 if slow_path else self.timeout)
+        source = self.source_address
+        if source == 'auto':
+            try:
+                links = _addresses(self.interface, subprocess.run, min(3, self.timeout))
+                source = _auto_wan_source(links, self.interface, self.sensor_net)
+            except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError) as exc:
+                raise UnsentError('cannot verify WAN address') from exc
+            if source is None:
+                raise UnsentError('WAN address unavailable')
         try:
             try:
                 destinations = {str(IPv4Address(host))}
@@ -166,15 +233,12 @@ class RoutedHttp(HttpClient):
             if remaining <= 0:
                 raise UnsentError('route verification deadline expired')
             try:
-                check_route(dest,self.interface,self.source_address,timeout=min(3, remaining))
-            except (OSError,subprocess.SubprocessError) as exc:
+                check_route(dest,self.interface,source,timeout=min(3, remaining))
+            except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError) as exc:
                 raise UnsentError("configured network route unavailable") from exc
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise UnsentError('route verification deadline expired')
-        previous_timeout = self.timeout
-        try:
-            self.timeout = remaining
-            return super().request(method,url,headers,body)
-        finally:
-            self.timeout = previous_timeout
+        # Keep the verified source and remaining budget local to this exchange.
+        client = HttpClient(source_address=source, timeout=remaining, max_response=self.max_response)
+        return client.request(method, url, headers, body)

@@ -16,6 +16,10 @@ class SensorFailure(Exception):
     pass
 
 
+class EnrollmentExpired(RuntimeError):
+    """Suspend the current exchange until the Backend renews managed enrollment."""
+
+
 class InstallationGroundTest:
     def __init__(self, store, collector, backend, catalog, clock=time.time):
         self.store, self.collector, self.backend = store, collector, backend
@@ -144,16 +148,32 @@ class InstallationGroundTest:
 
     def _client(self, view, t):
         code = t['deviceCode']
+        def require_lease():
+            trusted = self.collector.registry.trusted.get(code)
+            if trusted and trusted.get('_managedUntil', float('inf')) <= time.time():
+                raise EnrollmentExpired()
+
+        require_lease()
         try:
             node = self.collector._node(code)
         except ValueError as exc:
+            require_lease()
             raise SensorFailure('NODE_OFFLINE') from exc
         matches(node, sourceGatewayId=t['sensorGatewayId'], farmId=view['scope']['farmId'],
                 zoneId=t['zoneId'], firmwareVersion=t['firmwareVersion'], boardType=t['boardType'])
         require(node.get('provisioningSecret') and node.get('sensorNodeId', t['sensorNodeId']) == t['sensorNodeId'])
 
         def check():
-            require(self.collector._node(code, node['ip']) == node)
+            # _node requires a live registration and a non-expired lease on every call.
+            # Renewal can move only the deadline, never identity, address or credentials.
+            require_lease()
+            try:
+                current = self.collector._node(code, node['ip'])
+            except ValueError:
+                require_lease()
+                raise
+            require(current.keys() == node.keys() and
+                    all(current[key] == value for key, value in node.items() if key != '_managedUntil'))
             self._window(view)
 
         client = SensorClient(node, self.collector.http, address_check=check)
@@ -166,19 +186,20 @@ class InstallationGroundTest:
             matches(self._sensor(client.sync_time, int(self.clock())), timeSynced=True)
         return client
 
-    def _manifest(self, client, t):
+    def _manifest(self, client, t, *, renew=False):
+        observed_at = time.monotonic()
         manifest, health = self._sensor(client.driver_observation)
         matches(manifest, demoMode=False)
         body = dict(sourceGatewayId=t['sensorGatewayId'], manifest=manifest)
         self.catalog.check_payload(encode(body))
-        # Compare the live manifest each time. Only re-report an identical observation
-        # once per minute, well inside the Backend's two-minute freshness window.
+        # Include WAN latency in the observation age. The server stamps the
+        # observation before the response has made its way back to the Pi.
         previous = self.observed.get(t['registrationId'])
-        if not previous or previous[0] != body or time.monotonic() - previous[1] >= 60:
+        if renew or not previous or previous[0] != body or observed_at - previous[1] >= 60:
             result = self.backend.report_driver_catalog(body)
             self.catalog.validate_ack(body, result)
             matches(result, matchesPublishedManifest=True, manifestHash=t['manifestHash'])
-            self.observed[t['registrationId']] = (body, time.monotonic())
+            self.observed[t['registrationId']] = (body, observed_at)
         return manifest, health
 
     def _refresh(self, view):
@@ -187,7 +208,20 @@ class InstallationGroundTest:
         if 'CAPABILITY_STALE' in view['blockers']:
             for t in view['scope']['targets']:
                 try:
-                    self._manifest(self._client(view, t), t)
+                    self._manifest(self._client(view, t), t, renew=True)
+                except SensorFailure as exc:
+                    raise ValueError(str(exc)) from exc
+
+    def _before_transition(self, view):
+        # Several live permit checks can outlast the two-minute capability
+        # window. Refresh with real observations, never replay the cached body.
+        for target in view['scope']['targets']:
+            previous = self.observed.get(target['registrationId'])
+            # A durable replay after restart has no in-process observation.
+            # It must respect the server blockers without recontacting the ESP.
+            if previous is not None and time.monotonic() - previous[1] >= 50:
+                try:
+                    self._manifest(self._client(view, target), target, renew=True)
                 except SensorFailure as exc:
                     raise ValueError(str(exc)) from exc
 
@@ -349,12 +383,16 @@ class InstallationGroundTest:
                     stage = 'PERMIT'
                     self._permit(view)
             if view['state'] not in TERMINAL and not view['sealedAt']:
+                if cmd['action'] != 'failure' and view['current'] and not view['blockers']:
+                    stage = 'CAPABILITY'
+                    self._window(view)
+                    self._before_transition(view)
                 self._window(view)
             stage = 'POST'
             result = self.backend.request('POST', self.root + cmd['session_id'] + '/' + cmd['action'], body)
             stage = 'RECEIPT'
             self.outbox.confirm(cmd, view, body, expected, result, self.backend.gateway_id)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, OverflowError) as exc:
+        except (EnrollmentExpired, OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, OverflowError) as exc:
             self.outbox.defer(cmd, exc, stage)
             raise
         return True

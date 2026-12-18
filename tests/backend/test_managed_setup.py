@@ -52,6 +52,23 @@ def test_enroll_persist_publish_and_retry_preserves_credentials(rig):
     assert [c[2] for c in rig.backend.calls if c[0] == 'PUT'][-1] == first
 
 
+def test_installation_refresh_does_not_require_publication_or_extend_stale_access(rig):
+    rig.settings.installation_ground_test_enabled = True
+    worker = rig.create()
+    worker.refresh_targets()
+    first = rig.registry.trusted['ESP-A']
+    assert first['_managedUntil'] == 1060
+    rig.clock[0] += 30
+    worker.refresh_targets()
+    assert rig.registry.trusted['ESP-A'] == dict(first, _managedUntil=1090)
+    rig.clock[0] += 60
+    assert not worker.publish_current()
+    rig.backend.targets = []
+    worker.refresh_targets()
+    assert 'ESP-A' not in rig.registry.trusted and not worker.publish_current()
+    assert all(method == 'GET' for method, *_ in rig.backend.calls)
+
+
 def test_lost_publication_ack_reuses_persisted_keys(rig, monkeypatch):
     worker = rig.create()
     original = rig.backend.request

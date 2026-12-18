@@ -8,6 +8,10 @@ Manifest synchronization is disabled by default. [Driver catalog setup and recov
 
 [Collection targets](docs/api/COLLECTION_TARGETS.md) adds mandatory online authorization before collection and mission preparation. Set the explicit Sensor Gateway mapping and WAN configuration. During WAN loss, registration and existing pending data remain available; new operational collection is blocked. Cached targets do not grant offline permission.
 
+## Two Wi-Fi adapters
+
+The network examples use `full_online`. Connect `wlan0` to the uplink using NetworkManager. `WAN_IP=auto` reads its current IPv4 before each Backend request. The dedicated `wlan1` AP serves ESP8266 nodes at `192.168.4.1/24`. Use separate subnets. Follow the [two-adapter setup and checks](docs/deployment/deployment.md#two-adapter-setup) before starting the service. Existing private environment variables override the JSON example.
+
 ## Local verification
 
 [Secure provisioning](docs/api/PROVISIONING_PROTOCOL.md) describes the opt-in relay, signed ESP configuration/ACK, durable retry and separate credential rotation. Existing v1 measurement/channel mappings remain fixed; unsupported desired configurations return an error instead of being reported applied.
@@ -133,7 +137,7 @@ Set MANAGED_SETUP_ENABLED=true with PROVISIONING_ENABLED=true and DRIVER_CATALOG
 
 Use an isolated online lab Pi with the same gateway identity and protected data directory throughout the session. Apply both Backend test migrations in a disposable environment. The paired implementation is on feature/mf01-rental-workflow with the local Stage 2 and 2.1 changes. This is a pre-acceptance test, separate from operational Ground Collection. See [the protocol and hardware checklist](docs/api/installation-ground-test.md).
 
-Keep the real WAN/sensor interface settings, trusted credentials, HTTPS origin and gateway ID in your existing configuration. Set an online profile (full_online or shared_infrastructure), uav_id to null for an unmounted Pi, and the following flags. The sample configuration defaults to sensor_offline and cannot be used as-is.
+Keep the real WAN/sensor interface settings, trusted credentials, HTTPS origin and gateway identity in your existing configuration. The examples use full_online with installation testing disabled. For an unmounted Pi set `uav_id` to `null` and enable the flags below. For a fresh managed installation replace the placeholder SENSOR-001 entry with `"trusted_nodes": []` and set `MANAGED_SETUP_ENABLED=true`. Preserve real manual entries and previously enrolled nodes.
 
 ```dotenv
 INSTALLATION_GROUND_TEST_ENABLED=true

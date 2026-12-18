@@ -19,6 +19,7 @@ class ManagedSetup:
         self.path = settings.data_dir / 'managed-setup.json'
         self.scope = dict(origin=backend.base_url, gatewayId=backend.gateway_id)
         self.published = {}
+        self._snapshot = None
         self.nodes = {}
         if self.path.exists():
             if self.path.is_symlink() or os.name != 'nt' and self.path.stat().st_mode & 0o077:
@@ -60,6 +61,10 @@ class ManagedSetup:
             ('deviceCode', 'sensorNodeCode'), ('sourceGatewayId', 'sensorGatewayId'), ('farmId', 'farmId'), ('zoneId', 'zoneId')))
 
     def poll_once(self):
+        self.refresh_targets()
+        return self.publish_current()
+
+    def refresh_targets(self):
         now = self.clock()
         targets = self.backend.request('GET', self.backend.root + '/installation-setup-targets')
         if not isinstance(targets, list) or len(targets) > 20:
@@ -108,7 +113,17 @@ class ManagedSetup:
                 active[code] = dict(node, _managedUntil=now + 60)
         self.registry.trusted = active
         self.authorization.trusted = {k: dict(v) for k, v in active.items()}
+        self._snapshot = now, targets, active
+
+    def publish_current(self):
+        snapshot = self._snapshot
+        if snapshot is None:
+            return False
+        received, targets, active = snapshot
+        now = self.clock()
         for target in targets:
+            if self.registry.trusted is not active or not 0 <= self.clock() - received < 60:
+                return False
             code = target['sensorNodeCode']
             node = active[code]
             key = (target['jobId'], target['serialId'], target['sensorNodeId'])
@@ -119,6 +134,8 @@ class ManagedSetup:
                     setup_gateway_password=getattr(self.settings, 'setup_gateway_password', None))
                 publish_setup(settings, self.backend, code, self.env, job_id=target['jobId'])
                 self.published[key] = now
+                if self.registry.trusted is not active or not 0 <= self.clock() - received < 60:
+                    return False
             # A POST reconciles saved intent only; real capability validation remains server-side.
             try:
                 self.backend.request('POST', self.backend.root + '/installation-jobs/' + str(target['jobId']) +

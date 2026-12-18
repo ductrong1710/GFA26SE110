@@ -11,7 +11,9 @@ def config(tmp_path, monkeypatch, **changes):
     # Keep Settings.load and its process overrides, but never load the operator's project .env.
     monkeypatch.setattr('gateway.core.config.__file__', str(tmp_path / 'gateway' / 'core' / 'config.py'))
     values = json.loads((Path(__file__).parents[2]/"config/gateway.example.json").read_text())
-    values.update(data_dir=str(tmp_path), **changes)
+    # Isolate runtime fixtures from the online deployment example and host network.
+    values.update(data_dir=str(tmp_path), network_profile='sensor_offline', wan_interface=None, wan_ip=None)
+    values.update(changes)
     monkeypatch.setenv("GATEWAY_API_KEY", "fake-device-key")
     monkeypatch.setenv("SENSOR_001_TOKEN", "dummy-node")
     values["backend_url"] = "https://backend.example"

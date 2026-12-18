@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 
 from gateway.backend.delivery import encode
-from gateway.backend.installation import InstallationGroundTest
+from gateway.backend.installation import EnrollmentExpired, InstallationGroundTest
 from gateway.backend.installation_contract import command_hash, sample_key, CLUSTERS
 from gateway.core.runtime import Runtime
 from gateway.main import status
@@ -182,6 +182,49 @@ def rig(tmp_path):
         r.store.close()
 
 
+def test_only_lease_deadline_may_renew_during_a_sensor_exchange(rig):
+    trusted = rig.collector.registry.trusted['node']
+    trusted['_managedUntil'] = time.time() + 30
+    client = rig.worker._client(rig.view, rig.view['scope']['targets'][0])
+    trusted['_managedUntil'] += 20
+    assert client.info()['deviceCode'] == 'node'
+    trusted['token'] += '-replaced'
+    with pytest.raises(ValueError):
+        client.info()
+
+
+def test_expired_enrollment_blocks_sensor_io_until_fresh_registration(rig):
+    trusted = rig.collector.registry.trusted['node']
+    trusted['_managedUntil'] = time.time() + 30
+    client = rig.worker._client(rig.view, rig.view['scope']['targets'][0])
+    trusted['_managedUntil'] = time.time() - 1
+    rig.collector.http.request.reset_mock()
+    with pytest.raises(EnrollmentExpired):
+        rig.worker._sensor(client.info)
+    with pytest.raises(EnrollmentExpired):
+        rig.worker.step()
+    rig.collector.http.request.assert_not_called()
+    assert not rig.acked and not rig.posts
+    trusted['_managedUntil'] = time.time() + 30
+    rig.start()
+
+
+def test_slow_transition_uses_fresh_physical_manifest_and_never_replays_cache(rig):
+    rig.start()
+    worker = rig.worker
+    rid = rig.view['scope']['targets'][0]['registrationId']
+    old, stamp_seen = worker.observed[rid]
+    worker.observed[rid] = (old, stamp_seen - 90)
+    rig.backend.report_driver_catalog.reset_mock()
+    worker._before_transition(rig.view)
+    rig.backend.report_driver_catalog.assert_called_once()
+    rig.manifest['demoMode'] = True
+    worker.observed[rid] = (old, stamp_seen - 90)
+    with pytest.raises(ValueError):
+        worker._before_transition(rig.view)
+    rig.backend.report_driver_catalog.assert_called_once()
+
+
 def test_backend_hash_vector():
     body = dict(executionId='8a2b5b17-9f36-434d-af60-d9bcd6cb7991', requestId='dc86b6eb-f4ab-4d98-a38c-c00ddf80222f')
     assert command_hash('start', body) == 'a92271de9a791fb7c5db204260dbd4722e8708d239cb2d4ad7311e1fdd72d27f'
@@ -277,6 +320,26 @@ def test_blocked_backlog_is_not_destroyed(rig):
     rig.worker.step()
     assert rig.posts[-1][1]['errorCode'] == 'QUEUE_BLOCKED_BY_OLDER_RECORDS'
     assert not rig.acked
+
+
+def test_active_managed_session_prioritizes_sync_over_setup_and_keeps_heartbeat(tmp_path, monkeypatch):
+    runtime = Runtime(config(tmp_path, monkeypatch, installation_ground_test_enabled=True,
+        provisioning_enabled=True, driver_catalog_enabled=True, trusted_nodes=[], uav_id=None,
+        network_profile='shared_infrastructure', wan_interface='wlan1', wan_ip='192.168.4.1'))
+    try:
+        runtime._setup_thread = Mock()
+        runtime._heartbeat_thread = Mock()
+        runtime.managed_setup = Mock()
+        monkeypatch.setattr(runtime.store, 'query', Mock(return_value=[{'state': 'RUNNING'}]))
+        runtime._every = Mock()
+        runtime.tick()
+        runtime._every.assert_called_once_with('installation ground test', 3, runtime.installation.step)
+        runtime._every.reset_mock()
+        runtime._every.side_effect = lambda *_: runtime._setup_stop.set()
+        runtime._heartbeat_loop()
+        runtime._every.assert_called_once_with('heartbeat', 30, runtime.backend.heartbeat)
+    finally:
+        runtime.close()
 
 
 def test_installation_only_runtime(tmp_path, monkeypatch):

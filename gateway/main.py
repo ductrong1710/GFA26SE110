@@ -79,7 +79,7 @@ def main(argv=None):
     if args.action == 'publish-setup':
         from gateway.backend.bootstrap import publish_setup
         backend = BackendClient(cfg.backend_url, cfg.gateway_id, cfg.gateway_code, cfg.api_key,
-                                RoutedHttp(cfg.wan_interface, cfg.wan_ip, timeout=4))
+                                RoutedHttp.for_wan(cfg))
         try:
             publish_setup(cfg, backend, args.device_code, job_id=args.job_id)
         except Exception:
@@ -89,7 +89,7 @@ def main(argv=None):
         return 0
     if args.action == 'diagnose':
         backend = BackendClient(cfg.backend_url,cfg.gateway_id,cfg.gateway_code,cfg.api_key,
-                                RoutedHttp(cfg.wan_interface,cfg.wan_ip,timeout=4))
+                                RoutedHttp.for_wan(cfg))
         report = diagnose(cfg,backend)
         print(json.dumps(report,indent=2))
         return 0 if report.get('groundConnectivity') == 'AVAILABLE' else 1

@@ -56,7 +56,7 @@ class Runtime:
         self.sensor_http = RoutedHttp(cfg.sensor_interface,cfg.sensor_ip,timeout=2,max_response=12288)
         self.collector = Collector(self.store,self.registry,self.sensor_http,clock_is_synced, wifi=cfg.wifi,
                                    rssi_source=lambda node: read_sensor_rssi(cfg.sensor_interface, node['ip']))
-        wan = RoutedHttp(cfg.wan_interface,cfg.wan_ip,timeout=4)
+        wan = RoutedHttp.for_wan(cfg)
         self.backend = BackendClient(cfg.backend_url,cfg.gateway_id,cfg.gateway_code,cfg.api_key,wan)
         self.authorization = AuthorizedCollectionTargets(self.backend, cfg.trusted_nodes, store=self.store,
             refresh_seconds=cfg.collection_targets_refresh_seconds)
@@ -87,11 +87,35 @@ class Runtime:
         self.server = None
         self._gps_stop = threading.Event()
         self._gps_logger = None
+        self._setup_thread = None
+        self._heartbeat_thread = None
+        self._setup_stop = threading.Event()
 
     def listen(self):
         self.server = make_server(self.registry,self.cfg.sensor_ip,80)
         self._listener = threading.Thread(target=self.server.serve_forever,name="registration",daemon=True)
         self._listener.start()
+        if self.managed_setup and self.installation is not None:
+            # Keep online enrollment current even when a ground test spans several WAN calls.
+            self._setup_thread = threading.Thread(target=self._refresh_setup, name="setup-targets", daemon=True)
+            self._setup_thread.start()
+            self._heartbeat_thread = threading.Thread(target=self._heartbeat_loop, name="installation-heartbeat", daemon=True)
+            self._heartbeat_thread.start()
+
+    def _heartbeat_loop(self):
+        while not self._setup_stop.is_set():
+            self._every("heartbeat", 30, self.backend.heartbeat)
+            self._setup_stop.wait(1)
+
+    def _refresh_setup(self):
+        while not self._setup_stop.is_set():
+            started = time.monotonic()
+            try:
+                self.managed_setup.refresh_targets()
+            except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
+                LOG.warning("setup targets delayed (%s)", type(exc).__name__)
+            # The lease starts before the HTTP request, not after its response.
+            self._setup_stop.wait(max(1, 20 - (time.monotonic() - started)))
 
     def _every(self,name,interval,fn):
         now = time.monotonic()
@@ -178,12 +202,26 @@ class Runtime:
     def tick(self):
         if self.safety.airborne_possible:
             return
-        self._every("heartbeat",30,self.backend.heartbeat)
+        if not self._heartbeat_thread:
+            self._every("heartbeat",30,self.backend.heartbeat)
+        managed_test = self._setup_thread and self.installation is not None
+        if managed_test:
+            self._every('installation ground test', 3, self.installation.step)
+            active = self.store.query("SELECT state FROM installation_sessions WHERE closed=0 LIMIT 1")
+            if active:
+                # A prepared test already has a pinned cluster. Keep firmware
+                # relay available but avoid competing reconcile writes.
+                if active[0]['state'] == 'PREPARED' and self.cfg.provisioning_enabled:
+                    self._every('provisioning ACK',5,self.provisioning.run_once)
+                    self._every('sensor provisioning',10,self.provisioning.poll_once)
+                return
         if self.managed_setup:
-            self._every("managed setup",30,self.managed_setup.poll_once)
+            setup = self.managed_setup.publish_current if self._setup_thread else self.managed_setup.poll_once
+            self._every("managed setup",30,setup)
         if self.installation is not None:
             # Dedicated online commissioning mode. No mission, offline grant or operational fetch.
-            self._every('installation ground test', 3, self.installation.step)
+            if not managed_test:
+                self._every('installation ground test', 3, self.installation.step)
         else:
             self._every('collection targets',self.cfg.collection_targets_refresh_seconds,self.authorization.refresh)
             self._every("mission",30,self._download)
@@ -202,6 +240,11 @@ class Runtime:
             self._every('sensor provisioning',10,self.provisioning.poll_once)
 
     def close(self):
+        self._setup_stop.set()
+        if self._setup_thread:
+            self._setup_thread.join()
+        if self._heartbeat_thread:
+            self._heartbeat_thread.join()
         try:
             self.recorder.close()
         finally:

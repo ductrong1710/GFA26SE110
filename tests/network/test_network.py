@@ -16,6 +16,35 @@ def settings():
                            wan_interface='usb0', wan_ip='10.9.0.3', backend_url='https://backend.example')
 
 
+@pytest.mark.parametrize('installation, expected', [(True, 20), (False, 4)])
+def test_only_installation_wan_has_longer_deadline(installation, expected):
+    cfg = settings()
+    cfg.installation_ground_test_enabled = installation
+    client = network.RoutedHttp.for_wan(cfg)
+    assert client.timeout == expected
+    assert client.interface == cfg.wan_interface
+    assert client.source_address == cfg.wan_ip
+    assert network.RoutedHttp.for_wan(settings()).timeout == 4
+    assert network.RoutedHttp(cfg.sensor_interface, cfg.sensor_ip, timeout=2).timeout == 2
+
+
+@pytest.mark.parametrize('path,budget', [
+    ('installation-ground-tests/next', 50),
+    ('installation-ground-tests/id/records', 50),
+    ('installation-jobs/1/sensor-bootstrap/2/reconcile', 50),
+    ('installation-setup-targets', 20), ('heartbeat', 20), ('missions/next', 20),
+])
+def test_installation_exchange_deadlines(monkeypatch, path, budget):
+    cfg = settings()
+    cfg.installation_ground_test_enabled = True
+    client = network.RoutedHttp.for_wan(cfg)
+    monkeypatch.setattr(network, 'check_route', lambda *a, **kw: None)
+    monkeypatch.setattr(network.HttpClient, 'request', lambda self, *a, **kw: self.timeout)
+    remaining = client.request('GET', 'https://192.0.2.1/api/device/gateways/1/' + path)
+    assert budget - 1 < remaining <= budget
+    assert client.timeout == 20
+
+
 def resolver(*args):
     return [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('203.0.113.5', 0))]
 
@@ -190,3 +219,76 @@ def test_ap_driver_errors_are_actionable():
     result = network.ap_capability('sensor7', run=Mock(side_effect=FileNotFoundError()))
     assert result['status'] == 'AP_DIAGNOSTIC_UNAVAILABLE'
     assert 'driver' in result['hint']
+
+
+def wan_link(*ips, interface='wlan0', state='UP', prefix=24):
+    rows = [dict(family='inet', scope='global', local=ip, prefixlen=prefix) for ip in ips]
+    return SimpleNamespace(stdout=json.dumps([dict(ifname=interface, operstate=state, addr_info=rows)]))
+
+
+def test_auto_wan_rereads_lease_and_binds_verified_source_after_loss(monkeypatch):
+    leases = iter([wan_link(), wan_link('10.0.0.2'), wan_link(), wan_link('10.0.1.8')])
+    routes = []
+    def run(command, **kwargs):
+        if 'address' in command:
+            assert command == ['ip', '-j', '-4', 'address', 'show', 'dev', 'wlan0']
+            return next(leases)
+        assert command[:-1] == ['ip', '-j', '-4', 'route', 'get', '203.0.113.5', 'from']
+        routes.append(command[-1])
+        return SimpleNamespace(stdout=json.dumps([{'dev': 'wlan0', 'from': command[-1]}]))
+
+    sent = []
+    def send(client, *args):
+        assert client.timeout <= 4 and client.max_response == 1234
+        sent.append(client.source_address)
+    monkeypatch.setattr(network.subprocess, 'run', run)
+    monkeypatch.setattr(network.HttpClient, 'request', send)
+    client = network.RoutedHttp('wlan0', 'auto', sensor_subnet='192.168.4.0/24', timeout=4, max_response=1234)
+    for _ in range(2):
+        with pytest.raises(network.UnsentError):
+            client.request('POST', 'https://203.0.113.5/api/heartbeat')
+        client.request('POST', 'https://203.0.113.5/api/heartbeat')
+    assert sent == routes == ['10.0.0.2', '10.0.1.8']
+    assert client.source_address == 'auto' and client.timeout == 4
+
+
+@pytest.mark.parametrize('addresses', [
+    wan_link('192.168.4.33'), wan_link('192.168.0.10', prefix=16),
+    wan_link('10.1.1.3', '10.1.1.4'), wan_link('169.254.0.2'),
+    wan_link('10.1.1.3', interface='wlan1'), wan_link('10.1.1.3', state='DOWN'),
+    SimpleNamespace(stdout='invalid'), SimpleNamespace(stdout='[]'),
+    FileNotFoundError(), subprocess.TimeoutExpired('ip', 3),
+])
+def test_auto_wan_unsafe_or_missing_address_sends_nothing(monkeypatch, addresses):
+    monkeypatch.setattr(network.subprocess, 'run', Mock(side_effect=[addresses]))
+    monkeypatch.setattr(network.HttpClient, 'request', Mock(side_effect=AssertionError('no credentials')))
+    monkeypatch.setattr(network.socket, 'getaddrinfo', Mock(side_effect=AssertionError('no DNS')))
+    client = network.RoutedHttp('wlan0', 'auto', sensor_subnet='192.168.4.0/24')
+    with pytest.raises(network.UnsentError):
+        client.request('GET', 'https://backend.example')
+
+
+def test_auto_wan_refuses_route_over_sensor_ap(monkeypatch):
+    run = Mock(side_effect=[wan_link('10.1.1.3'), SimpleNamespace(stdout='[{"dev":"wlan1","from":"10.1.1.3"}]')])
+    monkeypatch.setattr(network.subprocess, 'run', run)
+    monkeypatch.setattr(network.HttpClient, 'request', Mock(side_effect=AssertionError('wrong route')))
+    client = network.RoutedHttp('wlan0', 'auto', sensor_subnet='192.168.4.0/24')
+    with pytest.raises(network.UnsentError, match='route'):
+        client.request('GET', 'https://203.0.113.5')
+
+
+@pytest.mark.parametrize('ips,status', [
+    (['10.9.0.3'], 'OK'), ([], 'ADDRESS_MISSING'), (['10.42.0.9'], 'ADDRESS_INVALID'),
+])
+def test_diagnose_auto_wan_only_heartbeats_when_ready(ips, status):
+    cfg, backend = settings(), Mock()
+    cfg.wan_ip = 'auto'
+    def run(command, **kwargs):
+        if 'address' in command and command[-1] == 'usb0':
+            return wan_link(*ips, interface='usb0')
+        return runner(command, **kwargs)
+    report = network.diagnose(cfg, backend, run=run, resolve=resolver)
+    assert report['wan']['status'] == status and report['wan']['mode'] == 'auto'
+    assert report['wan']['source'] == ('10.9.0.3' if status == 'OK' else None)
+    assert backend.heartbeat.call_count == int(status == 'OK')
+    assert report['sensor']['status'] == 'OK' and report['launchConnectivity'] == 'BLOCKED'

@@ -16,6 +16,11 @@ def config_file(tmp_path, monkeypatch, **changes):
     return path
 
 
+@pytest.fixture(autouse=True)
+def isolate_project_env(tmp_path, monkeypatch):
+    monkeypatch.setattr('gateway.core.config.__file__', str(tmp_path / 'gateway' / 'core' / 'config.py'))
+
+
 def test_environment_file_loads_before_settings_and_process_environment_wins(tmp_path, monkeypatch):
     path = config_file(tmp_path, monkeypatch)
     (tmp_path / '.env').write_text('GPS_ENABLED=true\nGPS_SOURCE=UAV\nGPS_BAUD_RATE=19200\n'
@@ -35,6 +40,26 @@ def test_defaults_are_conservative(tmp_path, monkeypatch):
     assert cfg.gps.max_hdop == 4 and cfg.gps.max_age_s == 3
     assert cfg.gps.min_satellites == 4 and cfg.gps.require_3d_fix
     assert cfg.navigation.collection_radius_m == 15
+
+
+def test_two_wlan_examples_and_manual_source_override(tmp_path, monkeypatch):
+    path = config_file(tmp_path, monkeypatch)
+    cfg = Settings.load(path)
+    assert cfg.network_profile == 'full_online'
+    assert (cfg.wan_interface, cfg.wan_ip) == ('wlan0', 'auto')
+    assert (cfg.sensor_interface, cfg.sensor_ip, cfg.sensor_subnet) == ('wlan1', '192.168.4.1', '192.168.4.0/24')
+    assert cfg.setup_gateway_ssid == 'UAV_GATEWAY'
+    example = Path(__file__).parents[2] / '.env.example'
+    (tmp_path / '.env').write_bytes(example.read_bytes())
+    assert Settings.load(path).wan_ip == 'auto'
+    monkeypatch.setenv('ESP_SETUP_GATEWAY_SSID', 'Actual sensor AP')
+    monkeypatch.setenv('WAN_IP', '10.0.1.5')
+    cfg = Settings.load(path)
+    assert cfg.wan_ip == '10.0.1.5'
+    assert cfg.setup_gateway_ssid == 'Actual sensor AP'
+    monkeypatch.setenv('WAN_IP', '192.168.4.5')
+    with pytest.raises(ValueError, match='network source'):
+        Settings.load(path)
 
 
 def test_project_environment_then_adjacent_file_precedence(tmp_path, monkeypatch):
@@ -112,6 +137,9 @@ def test_explicit_network_profiles(tmp_path, monkeypatch, profile, interface, ad
 
 
 @pytest.mark.parametrize('changes', [
+    {'network_profile': 'full_online', 'wan_interface': 'wlan1', 'wan_ip': 'auto'},
+    {'network_profile': 'sensor_offline', 'wan_interface': None, 'wan_ip': 'auto'},
+    {'network_profile': 'shared_infrastructure', 'wan_interface': 'wlan1', 'wan_ip': 'auto'},
     {'network_profile': 'full_online', 'wan_interface': 'wlan1', 'wan_ip': '192.168.4.1'},
     {'network_profile': 'two_interface_offline', 'wan_interface': 'usb0', 'wan_ip': '10.9.0.2'},
     {'network_profile': 'two_interface_offline', 'wan_interface': None, 'wan_ip': '10.9.0.2'},
@@ -189,6 +217,7 @@ def test_ground_configuration_needs_no_aircraft_fields(tmp_path, monkeypatch, pr
 
 def test_legacy_aircraft_settings_are_discarded_with_deprecation(tmp_path, monkeypatch):
     path = config_file(tmp_path, monkeypatch, network_profile='two_interface_offline',
+                       wan_interface=None, wan_ip=None,
                        tello_interface='wlan1', tello_ip='not-an-address', battery_min=0)
     with pytest.warns(DeprecationWarning, match='deprecated'):
         cfg = Settings.load(path)
@@ -198,6 +227,7 @@ def test_legacy_aircraft_settings_are_discarded_with_deprecation(tmp_path, monke
 
 def test_sensor_network_does_not_reserve_old_aircraft_subnet(tmp_path, monkeypatch):
     path = config_file(tmp_path, monkeypatch, network_profile='sensor_offline',
+                       wan_interface=None, wan_ip=None,
                        sensor_ip='192.168.10.1', sensor_subnet='192.168.10.0/24')
     assert Settings.load(path).sensor_ip == '192.168.10.1'
 
@@ -225,4 +255,5 @@ def test_ground_collection_is_opt_in_online_and_does_not_require_uav(tmp_path, m
 
 def test_ground_collection_rejects_offline_network_profile(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match='online network'):
-        Settings.load(config_file(tmp_path, monkeypatch, ground_collection_enabled=True))
+        Settings.load(config_file(tmp_path, monkeypatch, ground_collection_enabled=True,
+                                  network_profile='sensor_offline', wan_interface=None, wan_ip=None))

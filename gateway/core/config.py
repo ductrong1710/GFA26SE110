@@ -186,7 +186,11 @@ class Settings:
             raise ValueError("invalid network interface")
         sensor_net = IPv4Network(values["sensor_subnet"])
         sensor = IPv4Address(values['sensor_ip'])
-        wan = None if offline else IPv4Address(values['wan_ip'])
+        auto_wan = values['wan_ip'] == 'auto'
+        if auto_wan and profile != 'full_online':
+            raise ValueError('automatic WAN address requires full_online')
+        # Resolve on each request so a late DHCP lease or renewal needs no restart.
+        wan = None if offline or auto_wan else IPv4Address(values['wan_ip'])
         if (sensor not in sensor_net or
                 (wan is not None and wan in sensor_net and interfaces[0] != interfaces[1])
                 or sensor in (sensor_net.network_address,sensor_net.broadcast_address)
@@ -196,7 +200,7 @@ class Settings:
         values.setdefault('driver_catalog_enabled', False)
         values.setdefault('provisioning_enabled', False)
         values.setdefault('managed_setup_enabled', False)
-        values['setup_gateway_ssid'] = env.get('ESP_SETUP_GATEWAY_SSID')
+        values['setup_gateway_ssid'] = env.get('ESP_SETUP_GATEWAY_SSID', values.get('setup_gateway_ssid'))
         values['setup_gateway_password'] = env.get('ESP_SETUP_GATEWAY_PASSWORD')
         values.setdefault('offline_collection_enabled', False)
         if values['ground_collection_enabled'] and values['offline_collection_enabled']:

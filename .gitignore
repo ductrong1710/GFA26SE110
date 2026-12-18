@@ -12,4 +12,5 @@ dist/
 *.h264
 *.mp4
 config/local.json
+config/gateway.json
 data/
