@@ -52,6 +52,7 @@ void encodeData(JsonObject out, const DeviceSettingsData& d) {
     out["gatewaySsid"] = d.gatewaySsid; out["gatewayPassword"] = d.gatewayPassword;
     out["gatewayBaseUrl"] = d.gatewayBaseUrl; out["deviceSecret"] = d.deviceSecret;
     out["provisioningSecret"] = d.provisioningSecret;
+    if (d.storageNode) { out["storageNode"] = d.storageNode; out["sequenceFloor"] = d.sequenceFloor; }
 }
 bool decode(const char* bytes, size_t size, DeviceSettingsData& d) {
     DynamicJsonDocument doc(4096);
@@ -62,7 +63,13 @@ bool decode(const char* bytes, size_t size, DeviceSettingsData& d) {
     std::string serialized; serializeJson(doc,serialized);
     if (serialized.size() != size || memcmp(serialized.data(),bytes,size)) return false;
     auto obj = doc["settings"].as<JsonObjectConst>();
-    if (obj.size() != 9) return false;
+    if (obj.size() != 9 && obj.size() != 11) return false;
+    d.storageNode = 0; d.sequenceFloor = 0;
+    if (obj.size() == 11) {
+        if (!obj["storageNode"].is<int>() || obj["storageNode"].as<int>() <= 0 ||
+            obj["storageNode"] != obj["nodeId"] || !obj["sequenceFloor"].is<uint32_t>()) return false;
+        d.storageNode = obj["storageNode"]; d.sequenceFloor = obj["sequenceFloor"];
+    }
     for (const char* key : {"deviceCode", "gatewaySsid", "gatewayPassword", "gatewayBaseUrl", "deviceSecret", "provisioningSecret"})
         if (!obj[key].is<const char*>() || obj[key].as<JsonString>().size() != strlen(obj[key].as<const char*>())) return false;
     for (const char* key : {"nodeId", "farmId", "zoneId"}) if (!obj[key].is<int>()) return false;
@@ -115,6 +122,17 @@ const char* DeviceSettings::save(const DeviceSettingsData& next) {
     if (state_ != DeviceSettingsState::Missing && state_ != DeviceSettingsState::Ready) return "SETTINGS_LOCKED";
     if (const auto error = validate(next)) return error;
     if (state_ == DeviceSettingsState::Ready && (next.deviceCode != data_.deviceCode || next.nodeId != data_.nodeId || next.farmId != data_.farmId || next.zoneId != data_.zoneId)) return "IDENTITY_LOCKED";
+    DeviceSettingsData copy = next;
+    copy.storageNode = data_.storageNode; copy.sequenceFloor = data_.sequenceFloor;
+    return persist(copy);
+}
+const char* DeviceSettings::reassign(const DeviceSettingsData& next) {
+    if (state_ != DeviceSettingsState::Ready || next.nodeId <= data_.nodeId || next.deviceCode == data_.deviceCode ||
+        next.storageNode != next.nodeId || next.sequenceFloor < data_.sequenceFloor || validate(next))
+        return "INVALID_REDEPLOYMENT";
+    return persist(next);
+}
+const char* DeviceSettings::persist(const DeviceSettingsData& next) {
     auto bytes = std::unique_ptr<char[]>(new (std::nothrow) char[MaxBytes]);
     if (!bytes) return "STORAGE_FAILURE";
     size_t size = 0; DeviceSettingsData checked;
@@ -125,7 +143,9 @@ const char* DeviceSettings::save(const DeviceSettingsData& next) {
         const auto read = store_.read(Active,bytes.get(),MaxBytes,size);
         if (read == ReadResult::Error) { state_ = DeviceSettingsState::StorageError; return "STORAGE_FAILURE"; }
         if (read != ReadResult::Ok || !decode(bytes.get(),size,checked) || checked.deviceCode != data_.deviceCode ||
-            checked.nodeId != data_.nodeId || checked.farmId != data_.farmId || checked.zoneId != data_.zoneId) {
+            checked.nodeId != data_.nodeId || checked.farmId != data_.farmId || checked.zoneId != data_.zoneId ||
+            checked.storageNode != data_.storageNode || checked.sequenceFloor != data_.sequenceFloor ||
+            checked.provisioningSecret != data_.provisioningSecret || checked.deviceSecret != data_.deviceSecret) {
             state_ = DeviceSettingsState::Corrupt; return "SETTINGS_LOCKED";
         }
     }

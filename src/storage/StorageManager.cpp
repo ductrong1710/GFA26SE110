@@ -21,9 +21,17 @@ ReadResult StorageManager::read(const char* path, char* bytes, size_t capacity, 
     if (length != expected) { healthy_ = false; return ReadResult::Error; }
     return ReadResult::Ok;
 }
+static bool ensureDirectories(const char* path) {
+    for (const char* p = path + 1; *p; ++p) {
+        if (*p != '/') continue;
+        const String dir = String(path).substring(0,p - path);
+        if (!LittleFS.exists(dir) && !LittleFS.mkdir(dir)) return false;
+    }
+    return true;
+}
 bool StorageManager::writeAtomic(const char* path, const char* bytes, size_t length) {
     if (!healthy_) return false;
-    if (strncmp(path, "/pending/", 9) == 0 && !LittleFS.exists("/pending") && !LittleFS.mkdir("/pending")) {
+    if (!ensureDirectories(path)) {
         healthy_ = false; return false;
     }
     const String temp = String(path) + ".tmp";
@@ -46,7 +54,7 @@ bool StorageManager::writeAtomic(const char* path, const char* bytes, size_t len
     return true;
 }
 bool StorageManager::rename(const char* from, const char* to) {
-    if (healthy_ && strncmp(to, "/acked/", 7) == 0 && !LittleFS.exists("/acked") && !LittleFS.mkdir("/acked")) {
+    if (healthy_ && !ensureDirectories(to)) {
         healthy_ = false; return false;
     }
     if (!healthy_ || LittleFS.exists(to) || !LittleFS.rename(from,to)) { healthy_ = false; return false; }

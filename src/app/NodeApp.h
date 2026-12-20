@@ -1,5 +1,6 @@
 #pragma once
 #include "storage/StorageManager.h"
+#include "storage/DeploymentStore.h"
 #include "sensors/SensorManager.h"
 #include "storage/MeasurementQueue.h"
 #include "network/ApiServer.h"
@@ -15,13 +16,14 @@ private:
     StorageManager storage_;
     DeviceSettings settings_{storage_};
     SetupPortal portal_{settings_};
-    MeasurementQueue queue_{storage_};
+    DeploymentStore deployment_{storage_};
+    MeasurementQueue queue_{deployment_};
     SensorManager sensors_;
-    ConfigurationManager configuration_{storage_, sensors_.drivers()};
+    ConfigurationManager configuration_{deployment_, sensors_.drivers()};
     TimeManager time_;
     WiFiManager wifi_;
     GatewayClient gateway_{wifi_};
-    ApiServer api_{queue_,time_,sensors_.drivers(), &configuration_};
+    ApiServer api_{queue_,time_,sensors_.drivers(), &configuration_, &settings_};
     uint32_t lastSample_ = 0;
     uint32_t lastDhtLog_ = 0;
     RetryTimer maintenance_;

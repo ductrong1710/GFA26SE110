@@ -9,6 +9,9 @@
 #include "Logger.h"
 #include <ESP8266WiFi.h>
 #include "provisioning/Crypto.h"
+extern "C" {
+#include <user_interface.h>
+}
 
 void ApiServer::begin() {
     if (routesReady_) { server_.begin(); return; }
@@ -22,9 +25,71 @@ void ApiServer::begin() {
     server_.on("/api/node/drivers",HTTP_GET,[this]() { if (authenticate()) drivers(); });
     server_.on("/api/node/config",HTTP_GET,[this]() { configuration(false); });
     server_.on("/api/node/config",HTTP_PUT,[this]() { configuration(true); });
+    if (settings_) {
+        server_.on("/api/node/rebind",HTTP_GET,[this]() { rebind(false); });
+        server_.on("/api/node/rebind",HTTP_PUT,[this]() { rebind(true); });
+    }
     server_.onNotFound([this]() { error(404,"NOT_FOUND","Endpoint not found"); });
     server_.begin(); Logger::log("API","HTTP server started on port 80");
 }
+namespace {
+std::string deploymentIdentity(const DeviceSettingsData& d) {
+    return d.deviceCode + "\n" + std::to_string(d.nodeId) + "\n" +
+        std::to_string(d.farmId) + "\n" + std::to_string(d.zoneId);
+}
+}
+void ApiServer::rebind(bool write) {
+    const auto& current = RuntimeSettings::get();
+    const auto& key = current.provisioningSecret;
+    const std::string nonce = server_.header("X-Provisioning-Nonce").c_str();
+    const std::string signature = server_.header("X-Provisioning-Signature").c_str();
+    if (!settings_ || restart_ || !queue_.healthy() || settings_->state() != DeviceSettingsState::Ready ||
+        key.size() < 32 || key == current.deviceSecret || key == Secrets::GATEWAY_TOKEN ||
+        nonce.size() != 32 || nonce.find_first_not_of("0123456789abcdef") != std::string::npos ||
+        server_.header("X-Device-Code") != current.deviceCode.c_str() ||
+        server_.header("X-Device-Token") != current.deviceSecret.c_str() || !authenticate()) {
+        error(401,ErrorCodes::UNAUTHORIZED,"Rebind credentials required"); return;
+    }
+    const std::string source = deploymentIdentity(current);
+    if (!write) {
+        if (!ProvisionCrypto::equal(signature,ProvisionCrypto::sign(key,"REQUEST\n" + nonce + "\n" + source))) {
+            error(401,ErrorCodes::UNAUTHORIZED,"Invalid rebind signature"); return;
+        }
+        unsigned char bytes[32];
+        if (os_get_random(bytes,sizeof(bytes)) != 0) { error(503,ErrorCodes::INTERNAL_ERROR,"Entropy unavailable"); return; }
+        transferChallenge_ = ProvisionCrypto::hex(bytes);
+        challengeAt_ = millis();
+        const auto proof = ProvisionCrypto::sign(key,"CHALLENGE\n" + signature + "\n" + transferChallenge_);
+        doc_.clear(); doc_["challenge"] = transferChallenge_.c_str(); doc_["signature"] = proof.c_str(); send(); return;
+    }
+    if (transferChallenge_.empty() || uint32_t(millis()-challengeAt_) >= 30000 || ESP.getFreeHeap() < 22000) {
+        error(409,ErrorCodes::INVALID_REQUEST,"Rebind challenge unavailable"); return;
+    }
+    if (!body()) return;
+    if (doc_.size() != 4 || !doc_["deviceCode"].is<const char*>() ||
+        doc_["deviceCode"].as<JsonString>().size() != strlen(doc_["deviceCode"].as<const char*>()) ||
+        !doc_["nodeId"].is<int>() || !doc_["farmId"].is<int>() || !doc_["zoneId"].is<int>()) {
+        error(400,ErrorCodes::INVALID_REQUEST,"Invalid rebind scope"); return;
+    }
+    DeviceSettingsData next = current;
+    next.deviceCode = doc_["deviceCode"].as<const char*>();
+    next.storageNode = next.nodeId = doc_["nodeId"].as<int>();
+    next.farmId = doc_["farmId"]; next.zoneId = doc_["zoneId"];
+    next.sequenceFloor = queue_.reservedThrough();
+    const auto scope = source + "\n" + deploymentIdentity(next);
+    const auto expected = ProvisionCrypto::sign(key,"REBIND\n" + nonce + "\n" + transferChallenge_ + "\n" + scope);
+    if (!ProvisionCrypto::equal(signature,expected)) { error(401,ErrorCodes::UNAUTHORIZED,"Invalid rebind signature"); return; }
+    transferChallenge_.clear();
+    next.deviceSecret = ProvisionCrypto::sign(key,"TOKEN\n" + scope);
+    next.provisioningSecret = ProvisionCrypto::sign(key,"PROVISIONING\n" + scope);
+    if (const char* reason = settings_->reassign(next)) {
+        error(409,ErrorCodes::INVALID_REQUEST,reason); return;
+    }
+    restart_ = true;
+    const auto receipt = ProvisionCrypto::sign(next.provisioningSecret,"COMMITTED\n" + signature);
+    doc_.clear(); doc_["success"] = true; doc_["signature"] = receipt.c_str(); send();
+}
+
 void ApiServer::configuration(bool write) {
     const std::string& key = RuntimeSettings::get().provisioningSecret;
     if (!configuration_ || key.size() < 32 || key.size() > 128 || key == RuntimeSettings::get().deviceSecret.c_str() || key == Secrets::GATEWAY_TOKEN ||

@@ -84,14 +84,16 @@ bool MeasurementQueue::begin() {
         // Commit sequence metadata BEFORE the marker: interrupted first provisioning
         // remains recoverable, but losing both metadata slots later never resets IDs.
         if (found < 2) {
-            if (reserved_ != 0) return false;
-            identity["deviceCode"] = RuntimeSettings::get().deviceCode.c_str(); identity["high"] = uint32_t(0);
+            if (reserved_ != RuntimeSettings::get().sequenceFloor && found) return false;
+            reserved_ = RuntimeSettings::get().sequenceFloor;
+            identity["deviceCode"] = RuntimeSettings::get().deviceCode.c_str(); identity["high"] = reserved_;
             if (!writeFrame(store_,"/sequence0",identity,frame_) || !writeFrame(store_,"/sequence1",identity,frame_)) return false;
             slot_ = 1;
         }
         identity.clear(); identity["deviceCode"] = RuntimeSettings::get().deviceCode.c_str();
         if (!writeFrame(store_,"/identity",identity,frame_)) return false;
     }
+    if (reserved_ < RuntimeSettings::get().sequenceFloor) return false;
     if (!store_.visit("/pending",scan,this)) return false;
     std::sort(pending_,pending_ + count_);
     for (size_t i = 1; i < count_; ++i) if (pending_[i] == pending_[i - 1]) return false;

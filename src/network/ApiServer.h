@@ -2,13 +2,16 @@
 #include <ESP8266WebServer.h>
 #include <ArduinoJson.h>
 #include "storage/MeasurementQueue.h"
+#include "settings/DeviceSettings.h"
 #include "time/TimeManager.h"
 #include "drivers/DriverRegistry.h"
 #include "provisioning/ConfigurationManager.h"
 class ApiServer {
 public:
-    ApiServer(MeasurementQueue& queue, TimeManager& time, const DriverRegistry& drivers, ConfigurationManager* configuration = nullptr)
-        : queue_(queue), time_(time), drivers_(drivers), configuration_(configuration) {}
+    ApiServer(MeasurementQueue& queue, TimeManager& time, const DriverRegistry& drivers, ConfigurationManager* configuration = nullptr,
+              DeviceSettings* settings = nullptr)
+        : queue_(queue), time_(time), drivers_(drivers), configuration_(configuration), settings_(settings) {}
+    bool restartRequired() const { return restart_; }
     void begin();
     void stop() { server_.stop(); }
     void handleClient() { server_.handleClient(); }
@@ -20,7 +23,11 @@ private:
     ConfigurationManager* configuration_;
     DynamicJsonDocument doc_{Config::RECORD_JSON_CAPACITY};
     char output_[Config::MAX_RECORD_BYTES + 32]{};
-    bool routesReady_ = false;
+    bool routesReady_ = false, restart_ = false;
+    DeviceSettings* settings_;
+    std::string transferChallenge_;
+    uint32_t challengeAt_ = 0;
+    void rebind(bool write);
     bool authenticate();
     bool body();
     void info();

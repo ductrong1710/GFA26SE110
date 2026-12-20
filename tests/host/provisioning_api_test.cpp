@@ -1,4 +1,6 @@
 #include "network/ApiServer.h"
+#include "storage/DeploymentStore.h"
+#include "settings/RuntimeSettings.h"
 #include "provisioning/Crypto.h"
 #include "MemoryStore.h"
 #include "Credentials.h"
@@ -322,5 +324,52 @@ int main(int argc, char**) {
     assert(corrupt.apply(next).error == "STORAGE_FAILURE");
     assert(store.files.at("/node-config.json") == "corrupt");
     for (const auto& file : queueFiles) assert(store.files.at(file.first) == file.second);
+    // A signed transfer commits only settings. Previous records remain readable
+    // only in their original namespace, even if the HTTP response was lost.
+    MemoryStore disk;
+    DeviceSettings settings(disk);
+    assert(settings.begin() == DeviceSettingsState::Missing);
+    auto source = RuntimeSettings::get();
+    source.deviceCode = "MF01-SG-2"; source.nodeId = 3; source.farmId = 4; source.zoneId = 5;
+    source.gatewaySsid = "fixture"; source.gatewayPassword = "fixture-password";
+    source.gatewayBaseUrl = "http://192.168.4.1"; source.deviceSecret = "fixture-token";
+    source.provisioningSecret = std::string(64,'a');
+    assert(!settings.save(source)); RuntimeSettings::activate(source);
+    MeasurementQueue original(disk); assert(original.begin());
+    Measurement sample; sample.reading.temperature = 26;
+    assert(original.append(sample) == SaveResult::Saved);
+    disk.files["/node-config.json"] = "original";
+    auto files = disk.files;
+    auto otherFarm = source; otherFarm.farmId = 7;
+    assert(std::string(settings.save(otherFarm)) == "IDENTITY_LOCKED");
+    ApiServer transfer(original,time,drivers,&manager,&settings); transfer.begin();
+    auto& wire = *ESP8266WebServer::instance;
+    const std::string old = "MF01-SG-2\n3\n4\n5";
+    const auto request = ProvisionCrypto::sign(source.provisioningSecret,"REQUEST\n" + nonce + "\n" + old);
+    wire.headers["X-Device-Code"] = source.deviceCode.c_str();
+    wire.headers["X-Device-Token"] = source.deviceSecret.c_str();
+    wire.headers["X-Provisioning-Nonce"] = nonce;
+    wire.headers["X-Provisioning-Signature"] = request;
+    wire.request("/api/node/rebind"); assert(wire.status == 200);
+    DynamicJsonDocument reply(512); assert(!deserializeJson(reply,wire.response.c_str()));
+    std::string challenge = reply["challenge"].as<const char*>();
+    const std::string scope = old + "\nMF01-SG-2-R22\n6\n7\n8";
+    const auto auth = ProvisionCrypto::sign(source.provisioningSecret,"REBIND\n" + nonce + "\n" + challenge + "\n" + scope);
+    wire.headers["Content-Type"] = "application/json";
+    wire.args["plain"] = R"({"deviceCode":"MF01-SG-2-R22","nodeId":6,"farmId":7,"zoneId":8})";
+    wire.request("/api/node/rebind",HTTP_PUT); assert(wire.status == 401 && !transfer.restartRequired());
+    wire.headers["X-Provisioning-Signature"] = auth;
+    wire.request("/api/node/rebind",HTTP_PUT); assert(wire.status == 200 && transfer.restartRequired());
+    wire.request("/api/node/rebind",HTTP_PUT); assert(wire.status == 401);
+    DeviceSettings reboot(disk);
+    assert(reboot.begin() == DeviceSettingsState::Ready && reboot.get().storageNode == 6);
+    assert(reboot.get().deviceSecret == ProvisionCrypto::sign(source.provisioningSecret,"TOKEN\n" + scope));
+    assert(reboot.get().gatewayPassword == source.gatewayPassword && reboot.get().farmId == 7);
+    RuntimeSettings::activate(reboot.get());
+    DeploymentStore nextDisk(disk); nextDisk.selectNode(6);
+    MeasurementQueue nextQueue(nextDisk); assert(nextQueue.begin() && nextQueue.pendingCount() == 0);
+    assert(nextQueue.append(sample) == SaveResult::Saved && sample.sequence > original.reservedThrough());
+    assert(nextQueue.acknowledge("MF01-SG-2-1") == AckResult::NotPending);
+    for (const auto& file : files) if (file.first.find("/device-settings") != 0) assert(disk.files.at(file.first) == file.second);
     puts("provisioning_api_test: crypto, auth, signed ACK, retry/replay, validation, faults, crash recovery and queue preservation passed");
 }

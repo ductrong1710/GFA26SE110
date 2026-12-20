@@ -220,3 +220,9 @@ The paragraph above describes the Phase4 baseline. Phase10 added signed runtime 
 
 
 Quick Setup now accepts schemaVersion 1 JSON copied from SmartFarm: paste, preview and Save. Manual Setup, current-secret authentication, identity locking and atomic DeviceSettings persistence remain unchanged. See [phone setup](docs/deployment/LOCAL_DEVICE_SETUP.md#quick-setup-from-smartfarm-schemaversion-1); no firmware recompile is needed per node and no GPIO configuration is placed in bootstrap.
+
+## Tái cấp phát qua Raspberry Pi
+
+Nạp firmware hỗ trợ rebind mà không xóa LittleFS. Portal vẫn khóa định danh. Với cặp thiết bị đã được quản lý, Pi xác thực thiết bị và gửi yêu cầu ký theo định danh cũ và mới qua GET rồi PUT /api/node/rebind. Thử thách có hiệu lực 30 giây. Giữ Wi-Fi hiện tại và dùng hai khóa ESP dẫn xuất riêng cho lần lắp mới. Không cần mở AP setup để chuyển.
+
+Sau khi lưu và khởi động lại, mỗi node mới dùng thư mục /deployment-{nodeId} riêng. Giữ hàng đợi và cấu hình cũ tại chỗ, tiếp tục từ mốc sequence đã đặt trước. Không tự gửi bản ghi cũ sang Farm mới. Chỉ thu mẫu mới khi đã có cấu hình động. Cần kiểm tra còn dung lượng trống trước mỗi lần chuyển. Việc lưu giữ tại chỗ không thay thế sao lưu hoặc đối soát riêng cho Farm cũ.

@@ -15,6 +15,7 @@ void NodeApp::begin() {
         return;
     }
     RuntimeSettings::activate(settings_.get());
+    deployment_.selectNode(settings_.get().storageNode);
     if (!queue_.begin()) Logger::log("ERROR", "Queue recovery failed; stored files preserved");
     if (queue_.healthy()) Serial.printf("[STORAGE] Recovered %u pending records\n", static_cast<unsigned int>(queue_.pendingCount()));
     if (!configuration_.begin()) Logger::log("ERROR", "Configuration recovery failed; queue preserved, sampling stopped");
@@ -54,7 +55,11 @@ void NodeApp::update() {
     if (!initialized_) { yield(); return; }
     time_.update(millis());
     api_.handleClient();
+    if (api_.restartRequired()) { restarting_ = true; restartStarted_ = millis(); return; }
     wifi_.update();
+    if (RuntimeSettings::get().storageNode && !configuration_.dynamic()) {
+        gateway_.update(); yield(); return;
+    }
     const uint32_t now = millis();
     // The DHT library caches a read for 2 s. A debug read must not supply
     // the next schema-v2 record with values acquired before its timestamp.

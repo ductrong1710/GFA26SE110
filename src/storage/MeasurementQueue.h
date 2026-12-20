@@ -15,6 +15,7 @@ public:
     void update();
     size_t pendingCount() const { return count_; }
     // May jump over reserved IDs on restart. Never use it as an ACK.
+    uint32_t reservedThrough() const { return reserved_; }
     uint32_t sequenceCursor() const { return next_; }
     size_t firstAfter(uint32_t sequence) const;
     bool healthy() const { return healthy_; }

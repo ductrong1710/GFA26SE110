@@ -33,7 +33,7 @@ for source in sorted((ROOT / 'tests/host').glob('*_test.cpp')):
         extra += [str(ROOT / 'src/protocol/DriverManifest.cpp'), str(ROOT / 'src/sensors/SensorManager.cpp'), str(ROOT / 'tests/host/stubs/Hardware.cpp')]
         flags = ['-I' + str(ROOT / 'tests/host/stubs')]
     if source.stem in ('driver_api_test', 'provisioning_api_test', 'runtime_settings_test'):
-        extra += [str(ROOT / path) for path in ['src/network/ApiServer.cpp',
+        extra += [str(ROOT / path) for path in ['src/network/ApiServer.cpp', 'src/settings/DeviceSettings.cpp',
                   'src/storage/MeasurementQueue.cpp', 'src/time/TimeManager.cpp']]
     if source.stem.startswith('provisioning_') or source.stem in ('driver_api_test', 'runtime_settings_test'):
         extra += [str(ROOT / 'src/provisioning/ConfigurationManager.cpp'), *crypto_objects]
