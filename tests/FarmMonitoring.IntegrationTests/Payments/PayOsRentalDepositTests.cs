@@ -1045,12 +1045,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
     private sealed class RentalEmailClock(DateTimeOffset now) : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = now;
-        public Action? OnRead { get; set; }
-        public override DateTimeOffset GetUtcNow()
-        {
-            OnRead?.Invoke();
-            return Now;
-        }
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     private sealed class RentalEmailSender : IEmailSender
@@ -1446,7 +1441,14 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             AddWorkerService<ConsultationRepository>();
             AddWorkerService<FarmMonitoring.Application.Features.Rentals.RentalExpirationService>();
             AddWorkerService<RentalRenewalRepository>();
-            AddWorkerService<ElectronicRentalRepository>();
+            // Recovery and deposit deadlines both read the clock. The balance step starts
+            // only after the worker has awaited the deposit step and disposed its scope.
+            TaskCompletionSource? depositStepFinished = null;
+            services.AddScoped(scope =>
+            {
+                depositStepFinished?.TrySetResult();
+                return scope.GetRequiredService<IServiceScope>().ServiceProvider.GetRequiredService<ElectronicRentalRepository>();
+            });
             AddWorkerService<ZoneExpansionRepository>();
             AddWorkerService<CropConversionRepository>();
             AddWorkerService<RentalSupplementRepository>();
@@ -1460,20 +1462,15 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
 
             async Task RunNewWorkerAsync()
             {
-                var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                var ticks = 0;
-                clock.OnRead = () =>
-                {
-                    if (Interlocked.Increment(ref ticks) == 2) completed.TrySetResult();
-                };
+                depositStepFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 using var worker = new RentalExpirationWorker(workerServices.GetRequiredService<IServiceScopeFactory>(), settings,
                     Microsoft.Extensions.Logging.Abstractions.NullLogger<RentalExpirationWorker>.Instance);
                 await worker.StartAsync(default);
-                try { await completed.Task.WaitAsync(TimeSpan.FromSeconds(10)); }
+                try { await depositStepFinished.Task.WaitAsync(TimeSpan.FromSeconds(10)); }
                 finally
                 {
                     await worker.StopAsync(default);
-                    clock.OnRead = null;
+                    depositStepFinished = null;
                 }
             }
 

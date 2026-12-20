@@ -60,7 +60,7 @@ public sealed class SyncRepository(AppDbContext db) : ISyncRepository
         var pairs = keys.ToArray();
         var ids = pairs.Select(x => x.ChannelId).ToArray();
         var sources = pairs.Select(x => x.Key).ToArray();
-        // Only the immutable evidence used by ProcessRecord is needed for replay checks.
+        // Replay compares the original collection time and returns the current review decision.
         // The outer projection excludes the full review proof and audit data from the result.
         var readings = await db.SensorReadings.FromSqlInterpolated($"""
             SELECT r.* FROM sensor_readings r
@@ -76,7 +76,11 @@ public sealed class SyncRepository(AppDbContext db) : ISyncRepository
                 HistoricalSetupId = x.HistoricalSetupId, HistoricalSerialId = x.HistoricalSerialId,
                 OfflineGrantId = x.OfflineGrantId, CollectionElapsedMilliseconds = x.CollectionElapsedMilliseconds,
                 TimeProofHash = x.TimeProofHash,
-                TimeReview = x.TimeReview == null ? null : new SerialTimeReview { OriginalCollectedAt = x.TimeReview.OriginalCollectedAt }
+                TimeReview = x.TimeReview == null ? null : new SerialTimeReview
+                {
+                    OriginalCollectedAt = x.TimeReview.OriginalCollectedAt,
+                    Approved = x.TimeReview.Approved
+                }
             }).ToDictionaryAsync(x => (x.SensorChannelId, x.SourceRecordKey), ct);
         foreach (var local in db.SensorReadings.Local)
         {
