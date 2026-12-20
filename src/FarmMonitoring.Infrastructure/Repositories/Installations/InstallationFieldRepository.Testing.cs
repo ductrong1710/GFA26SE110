@@ -1,6 +1,5 @@
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Installations;
-using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;

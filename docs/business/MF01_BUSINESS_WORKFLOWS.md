@@ -3613,3 +3613,61 @@ Ngoại lệ
 - Không tạo được link thì giữ quyết định đã lưu và xử lý theo quy trình đối soát, cấp lại của Admin. Tắt cờ chặn tạo link mới cho báo cáo mẫu. Link đã phát hành không tự hủy và giao dịch đã thu không tự hoàn tiền.
 
 TESTED trên PostgreSQL tạm và PayOS giả lập trong OnlineConsultationReportTests, bao gồm từ chối sai vai trò, kiểm tra phiên bản, xác nhận mẫu, chống trùng, webhook lặp và chặn kích hoạt. Edge kiểm tra giao diện chủ trại với API giả lập ở 390, 768 và 1440 px. UNVERIFIED với PayOS thật và hồ sơ trên Supabase.
+
+## Tái cấp phát cặp Raspberry Pi và ESP8266 sau thu hồi
+
+1. Hoàn tất tháo thiết bị, trả kho, kiểm định đạt và đóng hồ sơ thu hồi. Tháo liên kết UAV, kết thúc các nhiệm vụ và quyền thu thập cũ theo quy trình hiện hành.
+2. Admin mở chi tiết thu hồi, kiểm tra số sê-ri và chọn **Xác nhận sẵn sàng tái cấp phát** riêng cho từng bộ thu. Duyệt lại sau khi tải hồ sơ mới nếu phiên bản thay đổi. Bước này chỉ đưa thiết bị vào diện được cấp phát.
+3. Cấp kho, bàn giao và xác nhận nhận thiết bị như lắp mới. Kiểm tra đúng cặp sê-ri đã dùng cùng nhau. KTV được phân công xác nhận Pi, vị trí ESP và đấu nối cho Zone mới. Lưu cấu hình cảm biến có chữ ký.
+4. Bật hai thiết bị trong vùng phủ sóng cũ của Pi. Kiểm tra trạng thái **Tái cấp phát qua Raspberry Pi**. Sau khi ESP khởi động lại, đợi ACK cấu hình mới rồi mở kiểm thử mặt đất. Vẫn phải thực hiện các bước kiểm thử bay và nghiệm thu theo hợp đồng.
+
+## Ghép nối Raspberry Pi lần đầu qua web
+
+**IMPLEMENTED**. Admin cần quyền quản lý thiết bị. Kỹ thuật viên vẫn chỉ xác nhận Pi trong công việc được phân công. Bước ghép nối có thể thực hiện sau khi đăng ký thiết bị từ kho, trước khi xác nhận Pi trong công việc.
+
+1. Mở Quản lý thiết bị → Bộ thu dữ liệu → Ghép nối Raspberry Pi. Chọn mã bộ thu và đối chiếu số sê-ri kho. Bộ thu phải là UAV_GATEWAY đang hoạt động, có sản phẩm đang hoạt động, còn trong kho hoặc đã cấp và chưa từng phát hành khóa.
+2. Với image chung, bật nguồn Pi đã có kết nối HTTPS. Trong Pi mới phát hiện, chọn Nhận diện bằng đèn ACT. Admin quan sát bốn nhóm nháy trên chính bo cần ghép, nhập số lần nháy mỗi nhóm (1–4), chờ xác nhận đã nháy và bấm Xác nhận ghép nối trong 2 phút. Nếu sai mã, nhận diện lại. Nếu Pi mất mạng quá 60 giây, chờ bo báo lại. Khi được duyệt, chuyển thẳng sang bước 5.
+3. Nếu không dùng được đèn ACT, tải tệp nhận diện dùng một lần cho đúng thẻ nhớ đã chuẩn bị. Admin giữ kín tệp. Đặt smartfarm-pairing.json ở gốc phân vùng boot trước khi bật nguồn. Không sao chép cùng tệp lên nhiều thẻ.
+4. Với tệp dự phòng, Pi dùng Internet hiện có để kết nối Backend qua HTTPS. Trong danh sách chọn, bộ thu chuyển từ Chờ Pi kết nối sang Chờ xác nhận. Kiểm tra số sê-ri bo mạch Pi báo và đối chiếu thẻ đã giao cho đúng thiết bị. Số sê-ri kho dùng cho quản lý vật tư, không bắt buộc trùng số sê-ri bo mạch. Admin bấm Xác nhận ghép nối sau khi đối chiếu thẻ.
+5. Khi Pi xác nhận lưu khóa, Backend kích hoạt khóa. Hộp thoại hiện “Ghép nối Raspberry Pi thành công!” kèm mã bộ thu và thời điểm xác nhận. Xác minh lần dùng khóa gần nhất và trạng thái trực tuyến qua heartbeat. Tiếp tục xác nhận Pi trong nhiệm vụ theo quy trình MF01.
+
+Nếu Pi mất kết nối quá 60 giây, kiểm tra nguồn điện, giờ hệ thống và HTTPS rồi đợi Pi báo lại. Nếu nhầm bo, mất tệp hoặc cần đổi thẻ, Admin hủy phiên trước khi khóa có hiệu lực và tải tệp mới. Vé trên thẻ hết hạn sau 1 giờ. Cả hai phương thức có 5 phút sau khi duyệt để hoàn tất giao khóa. Nếu cài lại hệ điều hành hoặc thay thẻ nhớ trên chính Pi đã cấp khóa, dùng quy trình ghép nối lại bên dưới. Không tự động luân chuyển khóa hay sửa liên kết Farm, hợp đồng, UAV và ESP.
+
+**TESTED** GatewayCredentialTests trên PostgreSQL tạm kiểm tra giao thức. gateway-types.spec.js kiểm tra đường tệp với API thật trên PostgreSQL tạm và giao diện nhận diện ở 390, 768 và 1440 px với danh sách Pi giả lập. **UNVERIFIED** thao tác quan sát và xác nhận đèn ACT trên bo thật.
+
+## Ghép nối lại Raspberry Pi sau khi cài lại hoặc thay thẻ nhớ
+
+**IMPLEMENTED**. Chỉ Admin có quyền ManageDevices. Áp dụng cho bộ thu UAV_GATEWAY đang hoạt động đã có lịch sử cấp khóa, kể cả khi khóa gần nhất đã bị thu hồi. Giữ nguyên điều kiện kho ở bước ghép lần đầu. Pi đang chạy image sạch với Auto Discovery, HTTPS và đèn ACT khả dụng. Chuyển Farm khi Pi vẫn giữ khóa dùng quy trình tái cấp phát thông thường.
+
+1. Admin mở Quản lý thiết bị → Bộ thu dữ liệu → Ghép nối Raspberry Pi. Chọn mã bộ thu và sê-ri kho đã đăng ký. Kiểm tra bo vật lý, model và sê-ri bo trong Pi mới phát hiện. Bộ thu từng cấp khóa thủ công có thể chưa có lịch sử sê-ri bo.
+2. Chọn **Ghép nối lại Raspberry Pi** trên đúng bo. Backend kiểm tra phạm vi kho, lịch sử bo, trạng thái khóa, thời gian liên lạc dưới 60 giây và phiên đang mở. Chỉ Admin vừa yêu cầu nhận diện được xác nhận lượt đó.
+3. Quan sát đèn ACT trên bo thật. Trong 120 giây, nhập bốn chữ số 1–4 theo số lần nháy của từng nhóm. Sau khi Pi báo đã nháy, đọc cảnh báo và bấm **Xác nhận ghép nối lại**. Không cần SSH, chép tệp, xem hoặc nhập khóa.
+4. Pi có 5 phút để lấy và lưu bền vững khóa mới. Khi Pi xác nhận đúng khóa, Backend thu hồi khóa đang hoạt động và quyền thu thập ngoại tuyến liên quan, kích hoạt đúng một khóa mới và đóng phiên trong cùng giao dịch. Sau khi nhận trạng thái đã xác nhận, hộp thoại hiện “Ghép nối Raspberry Pi thành công!” kèm mã và thời điểm, kể cả khi mở lại. Kiểm tra lần dùng khóa mới và heartbeat. Giữ nguyên Gateway, sê-ri, liên kết Farm, UAV, hợp đồng và dữ liệu lịch sử.
+
+| Tình huống | Xử lý |
+|---|---|
+| Không có đèn ACT, Pi ngoại tuyến hoặc bo không khớp lịch sử | Admin kiểm tra cấu hình đèn, kết nối và số sê-ri. Chỉ thử lại với đúng thiết bị. Phiên dùng tệp chỉ dành cho ghép lần đầu. |
+| Đèn chưa nháy đủ hoặc sai định dạng | Nút xác nhận bị khóa. Đếm đủ bốn nhóm của đúng Pi. |
+| Sai số lần nháy hoặc hết hạn nhận diện | Mã mất hiệu lực. Admin tải lại và nhận diện lại. Khóa cũ giữ nguyên. |
+| Admin hủy hoặc hết 5 phút trước xác nhận của Pi | Không kích hoạt khóa mới. Đợi Pi xuất hiện lại rồi mở phiên mới. |
+| Khóa thay đổi trong lúc ghép | Backend từ chối. Admin kiểm tra trạng thái, hủy phiên còn mở rồi nhận diện lại. Không ghi đè quyết định đổi hoặc thu hồi khóa. |
+| Mất phản hồi khi giao khóa hoặc xác nhận | Pi gửi lại bằng chứng trong cùng phiên. Nếu đã kích hoạt thì chỉ xác nhận lại với đúng khóa đang hoạt động. |
+
+**TESTED** GatewayCredentialTests dùng PostgreSQL tạm. Kiểm thử UI trong gateway-credentials.test.jsx và gateway-types.spec.js dùng dữ liệu bo mô phỏng. **UNVERIFIED** ghép lại với bo thật, liên lạc sau ghép và trạng thái ESP sau khi mất dữ liệu cục bộ.
+
+### Theo dõi nhận diện và kết quả ghép Pi trên web
+
+**IMPLEMENTED** cho Admin có quyền ManageDevices khi ghép lần đầu hoặc ghép lại bộ thu đủ điều kiện.
+
+1. Chọn đúng mã bộ thu và sê-ri kho. Khi nhận diện, theo dõi hướng dẫn màu xanh dương và thời gian còn lại theo verifyUntil của Backend, tối đa 120 giây.
+2. Đếm bốn nhóm nháy trên đúng bo. Nếu nhập thiếu hoặc có ký tự ngoài 1–4, sửa theo thông báo bên dưới ô nhập. Chỉ xác nhận được khi Pi đã báo nháy đủ và mã đúng định dạng.
+3. Sau khi duyệt, chờ Pi xác nhận lưu khóa. Chỉ thông báo xanh lá khi trạng thái khóa của bộ thu xác nhận đã ghép. Trong lúc theo dõi ghép lại, thời điểm xác nhận cũ không chứng minh lượt mới thành công.
+
+| Tình huống | Cách xử lý và ảnh hưởng dữ liệu |
+| --- | --- |
+| Mã ACT sai | Cảnh báo đỏ. Mã cũ đã bị hủy. Bấm **Nhận diện lại** trên đúng bo và đếm bốn nhóm mới. |
+| Hết thời gian nhập hoặc phiên ghép hết hạn | Cảnh báo cam. Dừng xác nhận lượt cũ. Nhận diện lại hoặc bắt đầu phiên mới sau khi kiểm tra trạng thái. |
+| Pi mất kết nối hoặc biến mất khi đang nhận diện | Kiểm tra nguồn và mạng. Bấm **Thử lại** để đọc trạng thái, tiếp tục nếu lượt đó còn hiệu lực. |
+| Mất phản hồi hoặc lỗi máy chủ | Cảnh báo cam khi gián đoạn kết nối, đỏ khi lỗi máy chủ. **Thử lại** chỉ đọc trạng thái. Kiểm tra kết quả trước khi chủ động yêu cầu thao tác mới. |
+
+**TESTED** gateway-credentials.test.jsx kiểm tra đếm ngược, mã sai, gián đoạn, hết hạn và xác nhận cũ. gateway-types.spec.js dùng PostgreSQL tạm cho luồng tệp dự phòng và mô phỏng giao tiếp với bo cho ACT, gồm kiểm tra nhập sai và nhận diện lại. Đã kiểm tra giao diện 390, 768 và 1440 px. **UNVERIFIED** tín hiệu đèn và mất kết nối trên Pi vật lý.

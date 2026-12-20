@@ -1357,3 +1357,19 @@ Apply with the reviewed deployment process before rolling out API then UI. For r
 ## Master Phase 2 — allocation history
 
 No schema change. A new initial QuantityApproved report based on a confirmed hold records HoldId, TechnicianId, SubmittedAt, ReviewedAt and no human ReviewedById. EntriesJson stores the ordered proposalLineId, typeId, zoneId, scope and quantity snapshot, source CONFIRMED_HOLD and empty serial arrays. Only the later physical report claims devices. Existing versions and separate MF03 tables remain intact. A status edit cannot release an issued or claimed device.
+
+## Lịch sử tái cấp phát
+
+Migration 20261218112700_ApproveGatewayRedeployment thêm cột RedeploymentApprovedAt kiểu timestamp with time zone cho rental_retrieval_items. Giá trị NULL kể cả trên hồ sơ cũ có nghĩa chưa duyệt. Ghi thời điểm cùng phiên bản và lịch sử thao tác approve-redeployment trong một transaction. Lần lắp mới giữ Gateway theo serial, tạo SensorNode và đăng ký mới cho ESP. Không sửa các bản ghi đo, khóa Pi hoặc quan hệ lịch sử của lần lắp cũ.
+
+## Phiên ghép nối Raspberry Pi
+
+Migration 20261218115652_AddPiPairing tạo gateway_pairings, tham chiếu gateways và gateway_credentials. Chỉ mục duy nhất có điều kiện cho phép một phiên chưa đóng trên mỗi Gateway. Phiên quá hạn không sử dụng được và được đóng khi tạo phiên thay thế. Lưu số sê-ri, người tạo, người duyệt, thời gian, hash của vé hoặc bằng chứng và salt giao khóa. Không lưu vé, proof hoặc khóa API dạng rõ. Khi hủy hoặc hoàn tất, xóa vật liệu xác thực tạm của phiên. Ghi khóa vào gateway_credentials và đóng phiên trong cùng giao dịch với khóa dòng Gateway. Tạo khóa thủ công trước đó làm phiên không còn đủ điều kiện kích hoạt. Không thay đổi credential hiện có.
+
+### Auto Discovery của Pi
+
+Migration \`20261220003110_AddPiDiscovery\` bổ sung bảng \`pi_discoveries\` sau AddPiPairing. Khóa chính là fingerprint SHA-256 của khóa công khai, chỉ mục SeenAt hỗ trợ tìm bo trực tuyến. Lưu challenge dùng một lần, hash của proof, thông tin bo, thời điểm, mã nhận diện ngắn hạn và phạm vi Admin/Gateway. Không lưu khóa riêng, proof thô hoặc API key dạng rõ. FK PairingId trỏ đến gateway_pairings khi duyệt. Giao dịch dùng khóa theo fingerprint, theo Gateway và sê-ri bo khi duyệt để đồng bộ với ghép bằng tệp. Tối đa 512 dòng chưa cấp khóa. Khi nhận fingerprint mới, loại các dòng chờ có challenge quá hạn hơn 5 phút và không còn phiên hiệu lực. Dòng đã giao khóa giữ liên kết để chặn dùng lại fingerprint đã cấp khóa. Không đổi dữ liệu Gateway đang dùng.
+
+### Lưu trạng thái khóa khi ghép lại Pi
+
+Migration `20261220011442_AddPiRePairing` thêm hai cột nullable `PreviousCredentialId` và `PreviousCredentialActive` vào `pi_discoveries` và `gateway_pairings`. FK trỏ về `gateway_credentials.id` dùng RESTRICT. Không cập nhật dữ liệu đã lưu. Lượt nhận diện ghi lại khóa hiện hành hoặc bản ghi thu hồi gần nhất. Phiên được duyệt giữ hai giá trị này để đối chiếu khi giao và xác nhận khóa. Phiên mới lưu ID khóa thay thế vào CredentialId sau khi kích hoạt. Khóa dòng Gateway đồng bộ với cấp, đổi và thu hồi thủ công. Giữ chỉ mục duy nhất cho khóa hoạt động và lịch sử ghép cũ.

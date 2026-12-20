@@ -23,7 +23,10 @@ public sealed class ReportService(FarmAccessService access, IReportRepository re
     {
         if (query.SensorTypeId.HasValue) throw new ValidationException("Báo cáo cảnh báo không hỗ trợ lọc theo loại cảm biến.");
         var period = await Period(query, ct);
-        return await repository.AlertsAsync(query, await Period(query, ct, checkCurrentScope: false), await access.GetScopeAsync(ct), ct);
+        await EnsureHistoricalAccessAsync(query, ct);
+        // The default end time is taken after historical authorization, as before.
+        if (query.To is null) period = DateRange(query);
+        return await repository.AlertsAsync(query, period, await access.GetScopeAsync(ct), ct);
     }
     public async Task<PagedResult<DeviceReportRow>> DevicesAsync(DeviceReportQuery query, CancellationToken ct)
     {
@@ -42,13 +45,21 @@ public sealed class ReportService(FarmAccessService access, IReportRepository re
             await access.CheckFilterAsync(FarmResource.Zone, query.ZoneId, ct);
         }
         else
-        {
-            if (query.FarmId is int farmId) await access.EnsureHistoricalSensorReadAsync(FarmResource.Farm, farmId, ct);
-            if (query.ZoneId is int zoneId) await access.EnsureHistoricalSensorReadAsync(FarmResource.Zone, zoneId, ct);
-        }
+            await EnsureHistoricalAccessAsync(query, ct);
+        return DateRange(query);
+    }
+
+    private ReportPeriod DateRange(ReportQuery query)
+    {
         var to = (query.To ?? clock.GetUtcNow()).ToUniversalTime();
         var from = (query.From ?? (to >= DateTimeOffset.MinValue.AddDays(30) ? to.AddDays(-30) : DateTimeOffset.MinValue)).ToUniversalTime();
         if (from > to || to - from > TimeSpan.FromDays(366)) throw new ValidationException("Khoảng thời gian báo cáo phải theo thứ tự và tối đa 366 ngày.");
         return new(from, to);
+    }
+
+    private async Task EnsureHistoricalAccessAsync(ReportQuery query, CancellationToken ct)
+    {
+        if (query.FarmId is int farmId) await access.EnsureHistoricalSensorReadAsync(FarmResource.Farm, farmId, ct);
+        if (query.ZoneId is int zoneId) await access.EnsureHistoricalSensorReadAsync(FarmResource.Zone, zoneId, ct);
     }
 }

@@ -25,15 +25,26 @@ public sealed partial class InstallationFieldRepository
     private static string? BoardCode(InventoryDeviceType sku) =>
         sku.SensorBoardCode ?? (sku.DeploymentRole == GatewayTypes.Sensor ? InstallationHardwareCatalog.NodeMcu : null);
 
-    private async Task<GatewayDriverReport?> InstalledReportAsync(int? gatewayId, CancellationToken ct) =>
-        gatewayId is null ? null : await db.GatewayDriverReports.AsNoTracking()
-            .Where(r => r.SourceGatewayId == gatewayId && db.GatewaySensorRegistrations.Any(link =>
-                link.SensorGatewayId == gatewayId && link.UavGatewayId == r.GatewayId && link.RevokedAt == null))
-            .OrderByDescending(r => r.LastReportedAt).FirstOrDefaultAsync(ct);
+    private sealed record FirmwareReport(string BoardType, string FirmwareVersion, string ManifestHash,
+        bool DemoMode, DateTimeOffset LastReportedAt);
 
-    private async Task<SensorDriverDefinition[]> PublishedDriversAsync(GatewayDriverReport? report, CancellationToken ct)
+    private sealed record PublishedDriver(int Id, string DriverCode, string DriverVersion, string InterfaceType,
+        string DefinitionJson, string BoardType, string FirmwareVersion, string ManifestHash);
+
+    // Only the fingerprint is compared here. Never duplicate the release manifest per driver.
+    private static Task<FirmwareReport?> LatestReportAsync(IQueryable<GatewayDriverReport> reports, CancellationToken ct) =>
+        reports.AsNoTracking().OrderByDescending(r => r.LastReportedAt)
+            .Select(r => new FirmwareReport(r.BoardType, r.FirmwareVersion, r.ManifestHash, r.DemoMode, r.LastReportedAt))
+            .FirstOrDefaultAsync(ct);
+
+    private async Task<FirmwareReport?> InstalledReportAsync(int? gatewayId, CancellationToken ct) =>
+        gatewayId is null ? null : await LatestReportAsync(db.GatewayDriverReports
+            .Where(r => r.SourceGatewayId == gatewayId && db.GatewaySensorRegistrations.Any(link =>
+                link.SensorGatewayId == gatewayId && link.UavGatewayId == r.GatewayId && link.RevokedAt == null)), ct);
+
+    private async Task<PublishedDriver[]> PublishedDriversAsync(FirmwareReport? report, CancellationToken ct)
     {
-        var query = db.SensorDriverDefinitions.AsNoTracking().Include(d => d.Release)
+        var query = db.SensorDriverDefinitions.AsNoTracking()
             .Where(d => d.Status == "ACTIVE" && d.Release.BoardType == "ESP8266");
         if (report is not null)
         {
@@ -41,10 +52,11 @@ public sealed partial class InstallationFieldRepository
             query = query.Where(d => d.Release.ManifestHash == report.ManifestHash &&
                 d.Release.FirmwareVersion == report.FirmwareVersion);
         }
-        return await query.ToArrayAsync(ct);
+        return await query.Select(d => new PublishedDriver(d.Id, d.DriverCode, d.DriverVersion, d.InterfaceType,
+            d.DefinitionJson, d.Release.BoardType, d.Release.FirmwareVersion, d.Release.ManifestHash)).ToArrayAsync(ct);
     }
 
-    private static SensorDriverDefinition? ResolveDriver(InventoryDeviceType sku, SensorDriverDefinition[] published)
+    private static PublishedDriver? ResolveDriver(InventoryDeviceType sku, PublishedDriver[] published)
     {
         if (!sku.Active) return null;
         // An explicit legacy binding is only a fallback for products without a hardware code.
@@ -164,8 +176,12 @@ public sealed partial class InstallationFieldRepository
             .OrderByDescending(x => x.Version).FirstOrDefaultAsync(ct);
         var reg = setup?.GatewayId is int gatewayId ? await db.GatewaySensorRegistrations.AsNoTracking().Include(x => x.UavGateway)
             .SingleOrDefaultAsync(x => x.SensorGatewayId == gatewayId && x.RevokedAt == null, ct) : null;
+        var version = config is null ? null : ConfigurationView(config);
+        var transferring = reg is not null && version is not null &&
+            version.Configuration.NodeCode == $"MF01-SG-{reg.SensorGatewayId}-R{serialId}";
         var report = reg is null ? null : await db.Set<GatewayDriverReport>().AsNoTracking()
-            .Where(x => x.SourceGatewayId == reg.SensorGatewayId && x.GatewayId == reg.UavGatewayId && !x.DemoMode)
+            .Where(x => x.SourceGatewayId == reg.SensorGatewayId && x.GatewayId == reg.UavGatewayId && !x.DemoMode &&
+                (!transferring || x.LastReportedAt >= reg.RegisteredAt))
             .OrderByDescending(x => x.LastReportedAt).FirstOrDefaultAsync(ct);
         var dynamic = setup is null ? null : await db.Set<SensorConfigurationRevision>().AsNoTracking()
             .Where(x => x.JobId == jobId && x.SensorGatewaySetupId == setup.Id).OrderByDescending(x => x.Version).FirstOrDefaultAsync(ct);
@@ -173,13 +189,13 @@ public sealed partial class InstallationFieldRepository
             .Where(x => x.ConfigurationId == dynamic.Id).OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
         var needsPiKey = pi.Length == 1 && !await db.Set<GatewayCredential>().AnyAsync(c => c.IsActive && c.RevokedAt == null &&
             Setups.Any(s => s.StockSerialId == pi[0].SerialId && s.ReleasedAt == null && s.GatewayId == c.GatewayId), ct);
-        var currentDynamic = dynamic is not null && config is not null && dynamic.SavedAt >= config.SavedAt &&
+        var currentDynamic = dynamic is not null && version is not null && dynamic.SavedAt >= version.SavedAt &&
             reg is not null && await ProvisioningCurrentAsync(dynamic, reg.UavGatewayId, now, ct) &&
-            (ConfigurationView(config).Configuration.SetupSensors is not { } desired ||
+            (version.Configuration.SetupSensors is not { } desired ||
                 AutomaticWiring.SameIntent(desired, DynamicView(dynamic).Configuration));
         if (!currentDynamic) receipt = null;
         var currentApplied = receipt?.Status == "APPLIED";
-        var ground = config is not null && ConfigurationView(config).Configuration.CommissioningScope == "GROUND_COMMISSIONING";
+        var ground = version?.Configuration.CommissioningScope == "GROUND_COMMISSIONING";
         var checks = new List<DeviceSetupCheck>
         {
             new("revision", "Cấu hình động", currentDynamic ? "SUCCESS" : "WAITING",
@@ -192,6 +208,10 @@ public sealed partial class InstallationFieldRepository
                 ? "Chưa có đối soát mẫu đo mặt đất. ACK cấu hình không xác nhận số liệu hoặc kiểm thử bay."
                 : "Chuyển sang Kiểm thử lắp đặt để chạy kiểm thử và xem kết quả đo có xác thực; lưu cấu hình không phải kết quả đo.")
         };
+        if (transferring)
+            checks.Add(new("redeployment", "Tái cấp phát qua Raspberry Pi", currentApplied ? "SUCCESS" : "WAITING",
+                currentApplied ? "ESP8266 đã xác nhận cấu hình mới. Dữ liệu cũ được giữ riêng." :
+                "Bật đúng Pi và ESP8266 đã ghép trước đây, giữ nguyên Wi-Fi. Chờ Pi xác thực và ESP khởi động lại. Nếu vẫn chờ, kiểm tra firmware hỗ trợ tái cấp phát và khóa đã lưu trên Pi."));
         if (needsPiKey)
             checks.Add(new("piCredential", "Xác thực Raspberry Pi", "ACTION_REQUIRED",
                 "Đã liên kết Raspberry Pi. Bộ phận kỹ thuật cần cấp khóa truy cập trước khi bay."));
@@ -216,7 +236,7 @@ public sealed partial class InstallationFieldRepository
             }
         }
         var view = new DeviceSetupView(jobId, serialId, scope.Job.Revision, scope.Request.Farm.Name, zoneName, serial, product.Title,
-            BoardCode(product), blocked is null, blocked, pi, sensors, config is null ? null : ConfigurationView(config), checks.ToArray());
+            BoardCode(product), blocked is null, blocked, pi, sensors, version, checks.ToArray());
         InstallationBootstrapTarget? target = null;
         if (view.CanEdit && reg is not null && config is not null)
         {
@@ -244,12 +264,20 @@ public sealed partial class InstallationFieldRepository
             var serials = targets.Select(x => x.SerialId).ToArray();
             var rows = await Configurations.AsNoTracking()
                 .Where(x => x.JobId == job && serials.Contains(x.SensorGatewaySetup.StockSerialId) && x.SupersededAt == null)
-                .Select(x => new { x.SensorGatewaySetup.StockSerialId, x.PayloadJson, x.SavedByUserId, x.Job!.TechnicianId })
+                .Select(x => new { x.SensorGatewaySetup.StockSerialId, x.SensorGatewaySetupId, x.PayloadJson, x.SavedByUserId, x.Job!.TechnicianId })
                 .ToDictionaryAsync(x => x.StockSerialId, ct);
             foreach (var target in targets)
                 if (rows.TryGetValue(target.SerialId, out var row) && row.SavedByUserId == row.TechnicianId &&
                     Read<FieldClusterConfiguration>(row.PayloadJson).SetupSensors is not null)
-                    result.Add(target);
+                {
+                    if (target.SensorNodeCode == $"MF01-SG-{target.SensorGatewayId}-R{target.SerialId}")
+                    {
+                        var old = await GatewayRedeployment.PreviousEnrollmentAsync(db, row.SensorGatewaySetupId, target.SensorGatewayId, gatewayId, ct);
+                        if (old is null) continue;
+                        result.Add(target with { PreviousEnrollment = old });
+                    }
+                    else result.Add(target);
+                }
         }
         return result.ToArray();
     }

@@ -128,7 +128,7 @@ internal sealed partial class InstallationStockRepository
         return report;
     }
 
-    // Reject previously commissioned gateways until the provisioning flow can attest a safe rebind.
+    // An inspected return must match the latest released setup of this exact device.
     private IQueryable<InventoryDevice> Eligible(int typeId, string? role, int? ownReport = null)
     {
         var claimed = RentalStock.ClaimedDeviceIds(db, installationReportId: ownReport);
@@ -140,14 +140,15 @@ internal sealed partial class InstallationStockRepository
         {
             var expected = role == "SENSOR_GATEWAY" ? GatewayTypes.Sensor : GatewayTypes.Uav;
             var gateways = db.Gateways;
-            devices = devices.Where(d =>
+            var returns = GatewayRedeployment.Candidates(db, clock.GetUtcNow(), approved: true);
+            devices = devices.Where(d => returns.Any(item => item.Setup.StockSerial.InventoryDeviceId == d.Id) || (
                 !db.Set<InstallationDeviceSetup>().Any(s => s.StockSerial.InventoryDeviceId == d.Id && s.GatewayId != null) &&
                 gateways.Count(g => g.SerialNumber != null && g.SerialNumber.Trim().ToUpper() == d.DeviceCode.Trim().ToUpper()) <= 1 &&
                 !gateways.Any(g => g.SerialNumber != null && g.SerialNumber.Trim().ToUpper() == d.DeviceCode.Trim().ToUpper() &&
                     (!g.IsActive || g.GatewayType != expected || g.CommissionedAt != null ||
                     db.Set<InstallationDeviceSetup>().Any(s => s.GatewayId == g.Id) ||
                     db.InstallationDeviceAllocations.Any(a => a.GatewayId == g.Id && a.ReleasedAt == null) ||
-                    db.Set<GatewayCredential>().Any(c => c.GatewayId == g.Id && (!c.IsActive || c.RevokedAt != null)))));
+                    db.Set<GatewayCredential>().Any(c => c.GatewayId == g.Id && (!c.IsActive || c.RevokedAt != null))))));
         }
         if (role == "UAV")
             devices = devices.Where(d => !db.Uavs.Any(u => u.SerialNumber != null &&

@@ -7,10 +7,21 @@ public sealed class GatewayQuery : PageQuery
     public string? GatewayType { get; init; }
 }
 
-public sealed record UavRequest(string Code, string Name, string? Model, string Status, decimal? BatteryPercent, DateTimeOffset? LastSeenAt, string? SerialNumber = null, string? Manufacturer = null, DateTimeOffset? CommissionedAt = null, DateTimeOffset? WarrantyUntil = null, string? WarrantyNotes = null, int? InventoryDeviceId = null);
+internal interface IEquipmentRegistration
+{
+    string? SerialNumber { get; }
+    string? Manufacturer { get; }
+    string? WarrantyNotes { get; }
+    DateTimeOffset? WarrantyUntil { get; }
+    DateTimeOffset? CommissionedAt { get; }
+    string Code { get; }
+    string Name { get; }
+}
+
+public sealed record UavRequest(string Code, string Name, string? Model, string Status, decimal? BatteryPercent, DateTimeOffset? LastSeenAt, string? SerialNumber = null, string? Manufacturer = null, DateTimeOffset? CommissionedAt = null, DateTimeOffset? WarrantyUntil = null, string? WarrantyNotes = null, int? InventoryDeviceId = null) : IEquipmentRegistration;
 public sealed record GatewayRequest(string Code, string Name, string GatewayType, string Status, int? UavId,
     decimal? BatteryPercent, DateTimeOffset? LastSeenAt, string? FirmwareVersion, string? SerialNumber = null, string? Manufacturer = null, DateTimeOffset? CommissionedAt = null, DateTimeOffset? WarrantyUntil = null, string? WarrantyNotes = null,
-    string? HardwareType = null, string? HardwareModel = null, int? InventoryDeviceId = null);
+    string? HardwareType = null, string? HardwareModel = null, int? InventoryDeviceId = null) : IEquipmentRegistration;
 
 public sealed record RegistrationCandidate(int InventoryDeviceId, string DeviceCode, string Sku, string Title,
     string DeploymentRole, string? BatchCode, DateOnly ImportDate, string? TechnicalSpecifications,

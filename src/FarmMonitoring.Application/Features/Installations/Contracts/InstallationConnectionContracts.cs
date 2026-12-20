@@ -17,7 +17,8 @@ public sealed record FieldConnectionAsset(int SerialId, string Serial, string? S
     string? DriverCode = null, string? SensorBoardCode = null, bool CanConnectSensors = false, bool ExistingRental = false);
 public sealed record FieldBootstrapAvailability(int SerialId, string BoardType, bool CanCopy, string? BlockedReason);
 public sealed record InstallationBootstrapTarget(int JobId, int SerialId, int GatewayId, int SensorGatewayId,
-    int SensorNodeId, string SensorNodeCode, int FarmId, int ZoneId);
+    int SensorNodeId, string SensorNodeCode, int FarmId, int ZoneId, PreviousEnrollment? PreviousEnrollment = null);
+public sealed record PreviousEnrollment(int SensorNodeId, string SensorNodeCode, int FarmId, int ZoneId);
 public sealed record FieldConnectionView(FieldConnectionAsset[] Assets, FieldConfigurationVersion[] Configurations, bool CanEdit, int Revision,
     FieldBootstrapAvailability[]? Bootstrap = null);
 public sealed record FieldClusterSensor(int SetupId, int SerialId, string Serial, string? Sku, string? DriverCode,

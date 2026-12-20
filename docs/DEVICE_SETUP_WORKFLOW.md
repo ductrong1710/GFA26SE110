@@ -41,7 +41,7 @@ IMPLEMENTED trong source local: Wizard ba bước, chuẩn bị identity trong t
 - Chưa vị trí/thiếu Pi/driver: Wizard giải thích, Admin/KTV hoàn tất dữ liệu rồi mở lại; không tạo giá trị mặc định giả.
 - Pi offline/thiếu AP profile/chưa bật worker: chưa bật Copy; operator kiểm tra cấu hình service và logs chỉ có loại lỗi, không payload. **PENDING:** chuyển mã lỗi chi tiết từ worker về UI; hiện UI chỉ phân biệt chờ bootstrap và tiền điều kiện Backend, không biết chính xác lỗi mạng/đĩa/AP của Pi.
 - Đổi assignment: intent cũ ngừng enrollment/reconcile; KTV mới phải xác nhận lại. Không đổi identity đang hoạt động của job khác.
-- Đổi Farm/Zone/Node hoặc mất kho credential: chặn tái enrollment tự động; operator khôi phục kho/credential hoặc làm quy trình tái cấp phát riêng. Không ghi đè manual key, không giả định ESP nhận key mới.
+- Chặn tự đổi Farm/Zone/Node ngoài quy trình tái cấp phát được duyệt ở cuối tài liệu. Nếu mất kho credential, cần khôi phục kho trước khi tiếp tục. Không ghi đè manual key, không giả định ESP nhận key mới.
 - Firmware/capability sai hoặc GPIO không hợp lệ: server từ chối, không bỏ validation; chỉnh catalog/firmware hoặc intent rồi retry. ACK ERROR được hiển thị.
 - Refresh/đóng dialog: resume từ snapshot Backend; bản nháp chưa lưu có cảnh báo đóng. Không lưu secret vào localStorage/sessionStorage/query cache.
 
@@ -57,3 +57,17 @@ IMPLEMENTED trong source local: Wizard ba bước, chuẩn bị identity trong t
 Riêng wizard dùng file credential managed, opt-in false mặc định. Kiểm thử mặt đất dùng các migration phiên và outbox của những giai đoạn trước. Giai đoạn 6 không thêm migration. Cập nhật Backend/Frontend/Pi đồng bộ; không cần đổi schema Quick Setup hoặc nạp firmware mới nếu ESP đã hỗ trợ schema1, measurements v2 và signed runtime config. Không tự deploy/push.
 
 Bằng chứng: xem logs local setup-wizard ở Backend/Frontend và setup-isolated ở Pi. Browser dùng API fixtures, không Backend thật. Graphify AST report tại D:/Learning/SEP/graphify-out là chỉ mục source; có cảnh báo parser/edges, không thay thế bằng chứng runtime.
+
+## Dùng lại cặp Pi và ESP8266 tại Farm khác
+
+Áp dụng migration ApproveGatewayRedeployment và cập nhật Backend, web, dịch vụ Pi và firmware ESP8266 hỗ trợ rebind. Giữ nguyên LittleFS, thư mục trạng thái Pi, khóa API và mạng cảm biến. Dùng đúng Pi có managed_setup_enabled, driver_catalog_enabled và provisioning_enabled, có kết nối HTTPS đến Backend. Đảm bảo đường Internet của Pi vẫn hoạt động tại địa điểm mới.
+
+Sau khi đóng thu hồi, Admin duyệt riêng hai bộ thu trong hồ sơ. Khi công việc mới đã nhận đúng thiết bị, KTV xác nhận Pi, vị trí và đấu nối như bình thường. Với thiết bị được cấp lại, theo dõi trạng thái tái cấp phát thay cho dán Quick Setup. Nếu chờ lâu, kiểm tra đúng cặp serial, còn khóa managed, dung lượng flash, phiên bản firmware và kết nối. Không xóa dữ liệu hay đổi khóa để ép chạy. Nếu mất khóa hoặc đổi Pi, cần xử lý bảo trì riêng trước khi tiếp tục.
+
+## Ghép nối từ thẻ nhớ Pi mới
+
+Dùng image có dịch vụ pi-gateway đã cập nhật, kết nối Internet, chứng chỉ máy chủ tin cậy và cấu hình tương ứng config/gateway.pairing.example.json trong nhánh pi. Chỉ cần thiết lập image một lần. Không dùng chung image chứa trạng thái đã ghép hoặc khóa của Pi khác. Để trống GATEWAY_API_KEY cho Pi mới. Cài nhóm phụ thuộc Python discovery và quy tắc udev cho ACT theo README nhánh pi. Bật auto_discovery_enabled trên image sạch, không kèm tệp vé. Pi chủ động liên lạc qua HTTPS nên không yêu cầu đổi Wi-Fi hoặc quét mạng LAN. Admin đăng ký thiết bị từ kho, mở Bộ thu dữ liệu → Ghép nối Raspberry Pi, chọn sê-ri kho rồi nhận diện bo bằng bốn nhóm nháy ACT. Chỉ dùng smartfarm-pairing.json dự phòng khi cần theo mục Ghép nối Raspberry Pi lần đầu trong MF01. Không tải tệp cho Pi đã có khóa. Giao thức này không cấp Wi-Fi, cài chứng chỉ hay thay đổi mạng tại Farm.
+
+## Cài lại cùng Raspberry Pi đã có lịch sử khóa
+
+Dùng image sạch có Auto Discovery và đèn ACT. Admin giữ nguyên bộ thu đã đăng ký trong kho và chọn **Ghép nối lại Raspberry Pi** trên bo được phát hiện. Xác nhận bốn nhóm nháy theo mục Ghép nối lại Raspberry Pi trong MF01. Không tải tệp mới hoặc cấp khóa thủ công trước khi ghép. Thao tác chỉ khôi phục kết nối Gateway với Backend. Kiểm tra riêng trạng thái ESP và hàng đợi nếu thẻ đã bị xóa.

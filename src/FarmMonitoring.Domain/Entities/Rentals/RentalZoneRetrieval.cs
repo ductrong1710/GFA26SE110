@@ -42,6 +42,7 @@ public sealed class RentalRetrievalItem
     public DateTimeOffset? ReceivedAt { get; set; }
     public RentalRetrievalInspection? Inspection { get; set; }
     public DateTimeOffset? InspectedAt { get; set; }
+    public DateTimeOffset? RedeploymentApprovedAt { get; set; }
     public int? StockMovementId { get; set; }
     public StockMovement? StockMovement { get; set; }
 

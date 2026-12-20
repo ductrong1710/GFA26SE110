@@ -2,7 +2,6 @@ using System.Text.Json;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Application.Features.Installations;
-using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -47,7 +46,8 @@ public sealed partial class RentalRetrievalRepository
             row.Revision, row.FollowUp, Read<InstallationTripPlan>(trip.PlanJson), trip.DepartedAt, trip.ArrivedAt, trip.InstallationStartedAt,
             trip.InstallationCompletedAt, trip.ReturnStartedAt, trip.ReturnedAt,
             row.Items.OrderBy(x => devices[x.SetupId].Serial).Select(x => new ItemView(x.Id, devices[x.SetupId], x.Outcome.ToString(), x.Note,
-                x.ImagesJson is null ? [] : Read<EvidenceImageData[]>(x.ImagesJson), x.RemovedAt, x.ReceivedAt, x.Inspection?.ToString(), x.InspectedAt)).ToArray(),
+                x.ImagesJson is null ? [] : Read<EvidenceImageData[]>(x.ImagesJson), x.RemovedAt, x.ReceivedAt, x.Inspection?.ToString(), x.InspectedAt,
+                admin && CanApprove(row, x), x.RedeploymentApprovedAt)).ToArray(),
             current.Protected.Where(x => x.ZoneId == null).ToArray(), current.Zones, required, flights,
             history.Select(x => new EventView(x.Revision, x.ActorId, x.At, x.Action, x.PayloadJson is null ? null : Read<JsonElement>(x.PayloadJson))).ToArray(),
             actions, scopeChanged ? "Phạm vi serial hoặc quyền thuê đã đổi, hoặc còn giao dịch gia hạn cần đối soát." : null,
@@ -295,6 +295,36 @@ public sealed partial class RentalRetrievalRepository
         serial.ReleasedAt = now;
         serial.Device.Status = target;
         Record(row, actor, now, "stock-inspection", new { ItemId = item.Id, Condition = input.Condition, Note = note });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    private static bool CanApprove(RentalZoneRetrieval row, RentalRetrievalItem item) =>
+        row.Status == RentalRetrievalStatus.Completed && !item.Open && item.RedeploymentApprovedAt == null &&
+        item.Outcome == RentalRetrievalOutcome.Removed && item.RemovedAt != null && item.ReceivedAt != null &&
+        item.Inspection == RentalRetrievalInspection.Available && item.InspectedAt != null && item.StockMovementId != null &&
+        item.Setup.GatewayId != null && item.Setup.ReleasedAt != null && item.Setup.StockSerial.ReleasedAt != null &&
+        item.Setup.StockSerial.Device.Status == InventoryDeviceStatus.Available;
+
+    public async Task ApproveRedeploymentAsync(int id, int itemId, int actor, ActionInput input, CancellationToken ct)
+    {
+        await AuthorizeAsync(actor, true, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var row = await LockWorkAsync(id, ct);
+        var item = Item(row, itemId);
+        if (item.RedeploymentApprovedAt != null) return;
+        RequireRevision(row, input.Revision);
+        var serial = item.Setup.StockSerial;
+        var now = clock.GetUtcNow();
+        await RentalStock.LockTypesAsync(db, [serial.Device.ProductId], ct);
+        var free = GatewayRedeployment.Candidates(db, now, approved: false);
+        if (!CanApprove(row, item) ||
+            !await free.AnyAsync(x => x.Id == itemId, ct) ||
+            await RentalStock.ClaimedDeviceIds(db).ContainsAsync(serial.InventoryDeviceId, ct))
+            throw new ConflictException("Thiết bị chưa hoàn tất thu hồi, còn ràng buộc hoặc danh tính không hợp lệ.");
+        await GuardFlightAvailabilityAsync(db, item.Setup.GatewayId, null, null, now, ct);
+        item.RedeploymentApprovedAt = now;
+        Record(row, actor, now, "approve-redeployment", new { ItemId = item.Id, item.SetupId, item.Setup.GatewayId, Note = Note(input.Note) });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
     }

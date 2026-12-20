@@ -4,17 +4,25 @@ using FluentValidation;
 
 namespace FarmMonitoring.Application.Features.Equipment;
 
+internal static class EquipmentRegistrationRules
+{
+    internal static void ValidateRegistration<T>(this AbstractValidator<T> validator) where T : IEquipmentRegistration
+    {
+        validator.RuleFor(x => x.SerialNumber).MaximumLength(150).OverridePropertyName("serialNumber");
+        validator.RuleFor(x => x.Manufacturer).MaximumLength(150).OverridePropertyName("manufacturer");
+        validator.RuleFor(x => x.WarrantyNotes).MaximumLength(2000).OverridePropertyName("warrantyNotes");
+        validator.RuleFor(x => x.WarrantyUntil).Must((x, end) => end == null || x.CommissionedAt == null || end >= x.CommissionedAt)
+            .WithMessage("Ngày hết bảo hành không được trước ngày đưa vào sử dụng.").OverridePropertyName("warrantyUntil");
+        validator.RuleFor(x => x.Code).NotEmpty().MaximumLength(100).OverridePropertyName("code");
+        validator.RuleFor(x => x.Name).NotEmpty().MaximumLength(150).OverridePropertyName("name");
+    }
+}
+
 public sealed class UavValidator : AbstractValidator<UavRequest>
 {
     public UavValidator()
     {
-        RuleFor(x => x.SerialNumber).MaximumLength(150).OverridePropertyName("serialNumber");
-        RuleFor(x => x.Manufacturer).MaximumLength(150).OverridePropertyName("manufacturer");
-        RuleFor(x => x.WarrantyNotes).MaximumLength(2000).OverridePropertyName("warrantyNotes");
-        RuleFor(x => x.WarrantyUntil).Must((x, end) => end == null || x.CommissionedAt == null || end >= x.CommissionedAt)
-            .WithMessage("Ngày hết bảo hành không được trước ngày đưa vào sử dụng.").OverridePropertyName("warrantyUntil");
-        RuleFor(x => x.Code).NotEmpty().MaximumLength(100).OverridePropertyName("code");
-        RuleFor(x => x.Name).NotEmpty().MaximumLength(150).OverridePropertyName("name");
+        this.ValidateRegistration();
         RuleFor(x => x.Model).MaximumLength(150).OverridePropertyName("model");
         RuleFor(x => x.Status).NotEmpty().MaximumLength(50).OverridePropertyName("status");
         RuleFor(x => x.BatteryPercent).InclusiveBetween(0m, 100m).OverridePropertyName("batteryPercent");
@@ -24,13 +32,7 @@ public sealed class GatewayValidator : AbstractValidator<GatewayRequest>
 {
     public GatewayValidator()
     {
-        RuleFor(x => x.SerialNumber).MaximumLength(150).OverridePropertyName("serialNumber");
-        RuleFor(x => x.Manufacturer).MaximumLength(150).OverridePropertyName("manufacturer");
-        RuleFor(x => x.WarrantyNotes).MaximumLength(2000).OverridePropertyName("warrantyNotes");
-        RuleFor(x => x.WarrantyUntil).Must((x, end) => end == null || x.CommissionedAt == null || end >= x.CommissionedAt)
-            .WithMessage("Ngày hết bảo hành không được trước ngày đưa vào sử dụng.").OverridePropertyName("warrantyUntil");
-        RuleFor(x => x.Code).NotEmpty().MaximumLength(100).OverridePropertyName("code");
-        RuleFor(x => x.Name).NotEmpty().MaximumLength(150).OverridePropertyName("name");
+        this.ValidateRegistration();
         RuleFor(x => x.GatewayType).Must(GatewayTypes.IsSupported)
             .WithMessage("Chọn UAV_GATEWAY hoặc SENSOR_GATEWAY.").OverridePropertyName("gatewayType");
         RuleFor(x => x.HardwareType).Must(x => x is null || GatewayHardwareTypes.IsSupported(x))

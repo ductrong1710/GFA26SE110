@@ -2487,6 +2487,83 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.ToTable("gateway_driver_reports", (string)null);
                 });
 
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.GatewayPairing", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("ApprovedBy")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("BoardSerial")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("ClosedBy")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CreatedBy")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("CredentialId")
+                        .HasColumnType("integer");
+
+                    b.Property<byte[]>("DeliverySalt")
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("GatewayCode")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("GatewayId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("InvitationHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<bool?>("PreviousCredentialActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("PreviousCredentialId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ProofHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("SeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SerialNumber")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CredentialId");
+
+                    b.HasIndex("GatewayId")
+                        .IsUnique()
+                        .HasFilter("\"ClosedAt\" IS NULL");
+
+                    b.HasIndex("PreviousCredentialId");
+
+                    b.ToTable("gateway_pairings", (string)null);
+                });
+
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.GatewaySensorRegistration", b =>
                 {
                     b.Property<int>("Id")
@@ -4931,6 +5008,76 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.PiDiscovery", b =>
+                {
+                    b.Property<string>("Fingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("BoardSerial")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<bool>("CanBlink")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Challenge")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("ChallengeUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)");
+
+                    b.Property<Guid?>("PairingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Pattern")
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)");
+
+                    b.Property<bool?>("PreviousCredentialActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("PreviousCredentialId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ProofHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("SeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Shown")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("TargetId")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("VerificationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("VerifiedBy")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("VerifyUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Fingerprint");
+
+                    b.HasIndex("PairingId");
+
+                    b.HasIndex("PreviousCredentialId");
+
+                    b.HasIndex("SeenAt");
+
+                    b.ToTable("pi_discoveries", (string)null);
+                });
+
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.ProposalLine", b =>
                 {
                     b.Property<int>("Id")
@@ -5924,6 +6071,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(16)");
 
                     b.Property<DateTimeOffset?>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("RedeploymentApprovedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset?>("RemovedAt")
@@ -10457,6 +10607,25 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.GatewayPairing", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.GatewayCredential", null)
+                        .WithMany()
+                        .HasForeignKey("CredentialId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.Gateway", null)
+                        .WithMany()
+                        .HasForeignKey("GatewayId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.GatewayCredential", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousCredentialId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.GatewaySensorRegistration", b =>
                 {
                     b.HasOne("FarmMonitoring.Domain.Entities.User", null)
@@ -11369,6 +11538,21 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Navigation("Proposal");
 
                     b.Navigation("RentalProposal");
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.PiDiscovery", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.GatewayPairing", "Pairing")
+                        .WithMany()
+                        .HasForeignKey("PairingId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.GatewayCredential", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousCredentialId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Pairing");
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.ProposalLine", b =>

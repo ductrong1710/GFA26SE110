@@ -56,7 +56,6 @@ public sealed partial class EquipmentRepository(AppDbContext db) : IEquipmentRep
     {
         var admin = await IsAdminAsync(actorId, ct);
         var rentals = Rentals(actorId, admin);
-        var electronic = FarmAccessQuery.ElectronicEquipment(db, new(actorId, admin), now);
         var scope = new FarmAccessScope(actorId, admin);
         var farmElectronic = FarmAccessQuery.ElectronicFarmSerials(db, scope, now);
         var legacyFarmElectronic = FarmAccessQuery.ElectronicFarmLegacySerials(db, scope, now);
@@ -86,8 +85,8 @@ public sealed partial class EquipmentRepository(AppDbContext db) : IEquipmentRep
     {
         var admin = await IsAdminAsync(actorId, ct);
         var rentals = Rentals(actorId, admin);
-        var electronic = FarmAccessQuery.ElectronicEquipment(db, new(actorId, admin), now);
         var scope = new FarmAccessScope(actorId, admin);
+        var electronic = FarmAccessQuery.ElectronicEquipment(db, scope, now);
         var farmElectronic = FarmAccessQuery.ElectronicFarmSerials(db, scope, now);
         var legacyFarmElectronic = FarmAccessQuery.ElectronicFarmLegacySerials(db, scope, now);
         var zones = db.Set<ElectronicRentalZone>();

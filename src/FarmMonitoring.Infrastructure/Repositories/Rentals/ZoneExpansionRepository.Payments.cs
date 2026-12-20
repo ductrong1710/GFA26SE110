@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Features.Rentals;

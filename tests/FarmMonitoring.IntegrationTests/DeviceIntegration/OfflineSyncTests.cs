@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FarmMonitoring.Application.Features.Sync;
 using FarmMonitoring.Application.Features.Equipment;
-using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;

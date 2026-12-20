@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -7,7 +6,6 @@ using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Application.Features.Missions;
 using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Application.Interfaces;
-using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
 

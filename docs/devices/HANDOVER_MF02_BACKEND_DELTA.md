@@ -1005,3 +1005,23 @@ Tệp JSON chỉ chứa dữ liệu fixture được chọn, không chứa thôn
 **TESTED trên máy phát triển.** Build Release, 62 ca unit có liên quan và một kịch bản HTTP trên PostgreSQL 18 dùng một lần. Trên cùng một hồ sơ ở trạng thái chờ nghiệm thu, host Development nhận được setup target, cấu hình cảm biến, bootstrap mã hóa và phiên kiểm thử. Host Production chặn quyền trước nghiệm thu và hai nhóm API kiểm thử. Cả hai từ chối collection-targets khi chưa có quyền thuê. Kịch bản tạo, thu, đồng bộ và đánh giá phiên chạy trên host Testing với dữ liệu kiểm thử. Hai host bổ sung sử dụng kho tạm riêng, không truy cập kho của tài khoản vận hành.
 
 **UNVERIFIED.** Vận hành thực tế qua HTTPS với Pi, ESP8266, cảm biến và việc đọc lại bootstrap sau khi khởi động lại trên máy triển khai. Người vận hành xác minh trên mạng được phép với đúng serial và kiểm tra từng receipt. Giữ nguyên trạng thái Farm và hợp đồng cho đến bước nghiệm thu hợp lệ.
+
+## Cấp lại ESP8266 qua Pi đã quản lý
+
+Cập nhật firmware và dịch vụ Pi trước khi duyệt cấp lại. Pi kiểm tra previousEnrollment từ installation-setup-targets qua HTTPS và so với trạng thái managed đã lưu. Trong lúc chuyển, đăng ký tạm trả 409 REDEPLOYMENT_PENDING chỉ để xác định địa chỉ nội mạng. GET và PUT /api/node/rebind yêu cầu xác thực thiết bị, chữ ký HMAC và thử thách một lần. ESP khởi động lại với định danh mới. Pi xác thực lại qua /api/node/config trước khi thay thế cấu hình cục bộ. Quá trình lấy configuration, driver report, ACK và kiểm thử vẫn áp dụng cho lần lắp mới. Không chuyển dữ liệu vận hành hoặc cấp quyền MF02 từ kết quả tái cấp phát.
+
+## Ghép nối Pi trên website
+
+**IMPLEMENTED** giao thức phiên ghép nối trong API.md, không thay đổi xác thực của MF02. Sau khi tải tệp, Pi tạo proof riêng, liên lạc lại mỗi 10 giây qua HTTPS. Backend gắn vé với proof đầu tiên, và sau khi duyệt dùng salt ngẫu nhiên của phiên cùng proof để giao lại cùng khóa khi mất phản hồi. Pi lưu khóa trước ACK. Pi cũ có GATEWAY_API_KEY giữ nguyên cơ chế hiện tại.
+
+**TESTED** kiểm thử API với database tạm và kiểm thử Python mô phỏng mất điện, mất ACK, sai phạm vi và hết hạn. **UNVERIFIED** trên Pi thật. Khi nghiệm thu, Admin kiểm tra đúng sê-ri kho, thẻ và bo mạch, thử hủy một lượt, ghép lại, xác nhận heartbeat, tắt bật Pi và kiểm tra không phát sinh khóa thứ hai. Giữ nguyên phạm vi thu thập, kiểm thử mặt đất và bay.
+
+**IMPLEMENTED** Auto Discovery trước khi cấp khóa đầu tiên. Triển khai migration AddPiDiscovery, Backend và web cùng phiên bản trước khi dùng image mới. Bật auto_discovery_enabled trong mẫu ghép nối của nhánh pi. Chuẩn bị WAN, CA, nhóm phụ thuộc discovery và quyền đèn ACT theo README Pi. Không chứa vé hoặc khóa của bo khác trong image. Ghép bằng tệp vẫn hoạt động.
+
+**TESTED** Kiểm thử PostgreSQL tạm và Pi mô phỏng độc lập. **UNVERIFIED** kiểm tra phần cứng bằng hai thẻ sạch, xác minh hai fingerprint riêng, nháy đúng bo, thử mã sai, ngắt WAN khi giao khóa, khởi động lại, kiểm tra heartbeat, kiểm tra chỉ cấp một khóa. Với bo không dùng được ACT, kiểm tra đường dự phòng. Không thử trên Pi đang phục vụ Farm.
+
+**IMPLEMENTED** Ghép lại qua ACT cho cùng bo sau khi cài lại. Áp dụng migration AddPiRePairing trước khi dùng Backend và web mới. Pi Auto Discovery hiện hành dùng nguyên challenge, announce và poll. Không thay đổi tác vụ MF02. **TESTED** API với PostgreSQL tạm, kiểm thử phần mềm Pi và giao diện mô phỏng. **UNVERIFIED** trên bo thật. Admin đối chiếu sê-ri, xác nhận ACT và kiểm tra heartbeat. Đối soát lại trạng thái ESP nếu thẻ mất dữ liệu. Không cấp quyền vận hành hoặc tự hoàn thành kiểm thử.
+
+Web dùng pairedAt trong trạng thái khóa để hiển thị kết quả ghép đã được Backend xác nhận. Pi giữ nguyên giao thức xác nhận lưu khóa. Khi kiểm tra thực tế, đối chiếu thông báo với mã bộ thu, sau đó kiểm tra heartbeat riêng.
+
+Kiểm tra trên bo thật khi triển khai thông báo ghép Pi (**UNVERIFIED**). Đối chiếu bốn nhóm ACT với đồng hồ web, kiểm tra nhận diện lại sau mã sai hoặc hết hạn, sau đó ngắt và khôi phục mạng trong môi trường thử riêng. Xác minh Thử lại chỉ đọc trạng thái và chỉ thấy kết quả thành công cho lượt mới sau khi Pi xác nhận lưu khóa. Không cần cập nhật phần mềm Pi cho thay đổi hiển thị này.

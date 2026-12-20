@@ -99,6 +99,17 @@ public sealed partial class InstallationFieldRepository
 
         var current = await Setups.Where(s => s.ReleasedAt == null && s.StockSerial.Report.JobId == jobId &&
             s.EquipmentScope == "FARM").ToArrayAsync(ct);
+        if (pi.Id != 0 && !current.Any(s => s.GatewayId == pi.Id) &&
+            await Setups.AnyAsync(s => s.GatewayId == pi.Id && s.ReleasedAt != null &&
+                s.StockSerial.InventoryDeviceId == receiver.InventoryDeviceId && s.StockSerial.Report.JobId != jobId, ct))
+        {
+            var last = await Setups.Where(s => s.GatewayId == pi.Id && s.ReleasedAt != null)
+                .OrderByDescending(s => s.Id).Select(s => s.Id).FirstAsync(ct);
+            if (!await db.Set<RentalRetrievalItem>().AnyAsync(item => item.SetupId == last &&
+                    item.RedeploymentApprovedAt != null && item.Setup.StockSerial.InventoryDeviceId == receiver.InventoryDeviceId, ct) ||
+                !await db.GatewayCredentials.AnyAsync(k => k.GatewayId == pi.Id && k.IsActive && k.RevokedAt == null, ct))
+                throw new ConflictException("Raspberry Pi chưa được kho duyệt tái cấp phát hoặc khóa đã bị thu hồi.");
+        }
         if (current.Any(s => s.StockSerialId != input.UavSerialId && s.StockSerialId != receiver.Id))
             throw new ConflictException("Đã xác nhận cặp khác. Hãy xử lý thay thế thiết bị trước.");
         var aircraftKey = uav?.Id;

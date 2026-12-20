@@ -9,11 +9,12 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class InstallationFieldRepository
 {
-    private async Task<InstallationBootstrapTarget> BootstrapTargetAsync(Scope scope, int serialId, DateTimeOffset now, CancellationToken ct)
+    private async Task<InstallationBootstrapTarget> BootstrapTargetAsync(Scope scope, int serialId, DateTimeOffset now, CancellationToken ct,
+        GroundPreview? preview = null)
     {
         if (scope.Job.Status != InstallationJobStatus.IN_PROGRESS)
             throw new ConflictException("Công việc không còn ở trạng thái cho phép thiết lập ESP8266.");
-        await RequireInstallationAsync(scope.Job.Id, ct);
+        if (preview is null) await RequireInstallationAsync(scope.Job.Id, ct);
         if (scope.Crop is not null) CropConversionInstallation.RequireReady(scope.Crop, now);
         var board = await ConnectionSetups(scope.Request.FarmId).AsNoTracking()
             .Include(x => x.StockSerial).ThenInclude(x => x.Device)
@@ -32,9 +33,15 @@ public sealed partial class InstallationFieldRepository
             throw new ConflictException("Cần xác nhận vị trí Sensor Gateway trong Zone trước khi thiết lập ESP8266.");
         if (!board.ZoneMatches)
             throw AccessDeniedException.OutsideScope();
-        var registration = await db.GatewaySensorRegistrations.AsNoTracking().Include(x => x.SensorNode)
-            .Include(x => x.SensorGateway).Include(x => x.UavGateway)
-            .SingleOrDefaultAsync(x => x.SensorGatewayId == setup.GatewayId && x.RevokedAt == null, ct)
+        var registration = await db.GatewaySensorRegistrations.AsNoTracking()
+            .Where(x => x.SensorGatewayId == setup.GatewayId && x.RevokedAt == null)
+            .Select(x => new
+            {
+                x.Id, x.UavGatewayId, x.SensorGatewayId, x.SensorNodeId,
+                SensorGateway = new { x.SensorGateway.GatewayType, x.SensorGateway.IsActive },
+                UavGateway = new { x.UavGateway.GatewayType, x.UavGateway.IsActive },
+                SensorNode = new { x.SensorNode.IsActive, x.SensorNode.ZoneId, x.SensorNode.DeviceCode }
+            }).SingleOrDefaultAsync(ct)
             ?? throw new ConflictException("Chưa liên kết Sensor Node. Hãy lưu Cấu hình cảm biến cho đúng cặp Gateway trước.");
         if (registration.SensorGateway.GatewayType != GatewayTypes.Sensor || !registration.SensorGateway.IsActive ||
             registration.UavGateway.GatewayType != GatewayTypes.Uav || !registration.UavGateway.IsActive ||
@@ -48,12 +55,14 @@ public sealed partial class InstallationFieldRepository
             throw new ConflictException("Pi chưa được cấp hoặc liên kết hợp lệ cho công việc.");
         if (piSetup.JobId != scope.Job.Id && !await CanReuseGatewayAsync(scope.Request, registration.UavGatewayId, now, ct))
             throw AccessDeniedException.OutsideScope();
-        var configuration = await Configurations.AsNoTracking().Include(x => x.Job).ThenInclude(x => x.InstallationRequest)
+        var configuration = preview?.Cluster ?? await Configurations.AsNoTracking().Include(x => x.Job).ThenInclude(x => x.InstallationRequest)
             .Include(x => x.Registration).ThenInclude(x => x.UavGateway)
             .Include(x => x.UavGatewaySetup).ThenInclude(x => x.StockSerial).ThenInclude(x => x.Report)
             .SingleOrDefaultAsync(x => x.JobId == scope.Job.Id && x.SensorGatewaySetupId == setup.Id &&
                 x.UavGatewaySetupId == piSetup.Id && x.RegistrationId == registration.Id && x.SupersededAt == null, ct);
-        if (configuration is null || !await ConfigurationCurrentAsync(configuration, now, ct))
+        if (configuration is null || configuration.JobId != scope.Job.Id || configuration.SensorGatewaySetupId != setup.Id ||
+            configuration.UavGatewaySetupId != piSetup.Id || configuration.RegistrationId != registration.Id ||
+            configuration.SupersededAt != null || preview is null && !await ConfigurationCurrentAsync(configuration, now, ct))
             throw new ConflictException("Cần lưu Cấu hình cảm biến hiện hành cho đúng serial, Node và cặp Gateway trước khi publish bootstrap.");
         if (!scope.Request.Farm.IsActive &&
             !await PendingFarmTargetAsync(scope, configuration, setup, zoneId, registration.UavGatewayId, ct))
@@ -81,7 +90,7 @@ public sealed partial class InstallationFieldRepository
         var job = await db.InstallationJobs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == jobId, ct)
             ?? throw AccessDeniedException.OutsideScope();
         // Validate the assigned technician and the same installation rules, without impersonating a web principal.
-        var scope = await ScopeAsync(jobId, job.TechnicianId, false, ct, includeFarmPair: false);
+        var scope = await ScopeAsync(jobId, job.TechnicianId, false, ct, includeLayout: false);
         if (!scope.Technician) throw AccessDeniedException.OutsideScope();
         var serials = await ConnectionSetups(scope.Request.FarmId).AsNoTracking()
             .Where(x => x.StockSerial.Report.JobId == jobId && db.GatewaySensorRegistrations.Any(reg =>

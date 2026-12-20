@@ -3,14 +3,12 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FarmMonitoring.Application.Common;
-using FarmMonitoring.Application.Features.Auth;
 using FarmMonitoring.Application.Features.Missions;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
 using FarmMonitoring.Infrastructure.Persistence.Repositories;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -23,7 +21,9 @@ public sealed class RentalRetrievalTests
     [Fact]
     public async Task Upgrade_from_B97_keeps_existing_installation_trip_rental_and_readings()
     {
-        await using var fixture = await Scenario.CreateAsync();
+        // A second application startup after migration publishes system-owned
+        // firmware that correctly prevents downgrade to the B97 checkpoint.
+        await using var fixture = await Scenario.CreateAsync(migrationOnly: true);
         await fixture.WithDb(async db =>
         {
             var f = fixture.Farm;
@@ -124,6 +124,115 @@ public sealed class RentalRetrievalTests
         });
         scope = await fixture.WithRepo(repo => repo.PreviewAsync(rental, f.AdminId, default));
         Assert.Equal(inspection is null, scope.Eligible.Any(x => x.SetupId == f.ZoneASetupId));
+    }
+
+    [Fact]
+    public async Task Redeployment_requires_completed_inspection_admin_and_keeps_the_existing_Pi_key()
+    {
+        await using var fixture = await Scenario.CreateAsync();
+        var f = fixture.Farm;
+        await fixture.ExpireSecondZone();
+        using var device = await fixture.DeviceAsync();
+        using var admin = await fixture.LoginAsync("admin@example.com");
+        using var tech = await fixture.LoginAsync(fixture.TechnicianEmail);
+        string? key = null;
+        string? serial = null;
+        const string espSerial = "B98-ESP";
+        await fixture.WithDb(async db =>
+        {
+            var pi = await db.Gateways.SingleAsync(x => x.Id == f.GatewayId);
+            var stock = await db.Set<InstallationDeviceSetup>().Where(x => x.GatewayId == pi.Id)
+                .Select(x => x.StockSerial.Device).SingleAsync();
+            serial = pi.SerialNumber = stock.DeviceCode;
+            var product = await db.Set<InventoryDeviceType>().SingleAsync(x => x.Id == stock.ProductId);
+            product.DeploymentRole = GatewayTypes.Uav;
+            var board = new Gateway { Code = espSerial, SerialNumber = espSerial, Name = "Zone A", GatewayType = GatewayTypes.Sensor,
+                Status = "READY", IsActive = true, CreatedAt = fixture.Clock.Now };
+            var model = new InventoryDeviceType { Title = "ESP8266", Active = true, DeploymentRole = GatewayTypes.Sensor };
+            db.AddRange(board, model);
+            await db.SaveChangesAsync();
+            var template = await db.Set<InstallationDeviceSetup>().Include(x => x.StockSerial).SingleAsync(x => x.Id == f.ZoneASetupId);
+            var esp = new InstallationDeviceSetup
+            {
+                StockSerial = new InstallationStockSerial
+                {
+                    ReportId = template.StockSerial.ReportId, ProposalLineId = template.StockSerial.ProposalLineId,
+                    Device = new InventoryDevice { DeviceCode = espSerial, ProductId = model.Id, StockImportId = stock.StockImportId,
+                        ImportDate = stock.ImportDate, Status = InventoryDeviceStatus.Issued }
+                },
+                TripId = template.TripId, ZoneId = f.ZoneAId, GatewayId = board.Id,
+                Latitude = 10.89m, Longitude = 106.7m, FunctionalCheck = true, ConfiguredAt = fixture.Clock.Now
+            };
+            db.Add(esp);
+            await db.SaveChangesAsync();
+            db.Add(new RentalInstalledSerial { SetupId = esp.Id, RentalZoneId = await db.Set<ElectronicRentalZone>()
+                .Where(x => x.ZoneId == f.ZoneAId).Select(x => x.Id).SingleAsync() });
+            db.Add(new InstallationGatewayConfiguration
+            {
+                Registration = new GatewaySensorRegistration { UavGatewayId = pi.Id, SensorGatewayId = board.Id,
+                    SensorNodeId = f.ZoneANodeId, RegisteredByUserId = f.AdminId, RegisteredAt = fixture.Clock.Now },
+                SensorGatewaySetupId = esp.Id, JobId = f.JobId, Version = 1, SavedByUserId = f.AdminId,
+                UavGatewaySetupId = await db.Set<InstallationDeviceSetup>().Where(x => x.GatewayId == pi.Id).Select(x => x.Id).SingleAsync(),
+                PayloadJson = "{}", PayloadHash = new string('a', 64), SavedAt = fixture.Clock.Now
+            });
+            key = await db.GatewayCredentials.Where(x => x.GatewayId == pi.Id).Select(x => x.KeyHash).SingleAsync();
+            await db.SaveChangesAsync();
+        });
+        var id = await fixture.ScheduleAsync(f.ZoneAId, shared: true);
+        await fixture.ArriveAndStartAsync(id);
+        var path = $"/api/rental-retrievals/{id}/items/";
+        var items = (await fixture.View(id)).Items;
+        var piPath = path + items.Single(x => x.Device.Serial == serial).Id + "/approve-redeployment";
+        foreach (var item in items)
+            await EnsureAsync(await tech.PutAsJsonAsync(path + item.Id + "/outcome",
+                new { Revision = (await fixture.View(id)).Revision, Outcome = "Removed" }));
+        await fixture.Act(id, "submit");
+        await fixture.Act(id, "approve", admin: true);
+        await fixture.Act(id, "start-return");
+        await fixture.Act(id, "finish-return");
+        foreach (var item in items)
+        {
+            await EnsureAsync(await admin.PostAsJsonAsync(path + item.Id + "/receive", new { Revision = (await fixture.View(id)).Revision }));
+            await EnsureAsync(await admin.PostAsJsonAsync(path + item.Id + "/inspect",
+                new { Revision = (await fixture.View(id)).Revision, Condition = "Available" }));
+        }
+        var stale = new { Revision = (await fixture.View(id)).Revision };
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(piPath, stale)).StatusCode);
+        await fixture.Act(id, "complete", true);
+        var approve = new { Revision = (await fixture.View(id)).Revision };
+        Assert.Equal(HttpStatusCode.Forbidden, (await tech.PostAsJsonAsync(piPath, approve)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(piPath, stale)).StatusCode);
+        await EnsureAsync(await admin.PostAsJsonAsync(piPath, approve));
+        await EnsureAsync(await admin.PostAsJsonAsync(piPath, approve));
+        var done = await fixture.View(id);
+        Assert.Single(done.History, x => x.Action == "approve-redeployment");
+        Assert.NotNull(done.Items.Single(x => x.Device.Serial == serial).RedeploymentApprovedAt);
+        var espItem = done.Items.Single(x => x.Device.Serial == espSerial);
+        Assert.True(espItem.CanApproveRedeployment);
+        await EnsureAsync(await admin.PostAsJsonAsync(path + espItem.Id + "/approve-redeployment", new { done.Revision }));
+        await fixture.WithDb(async db =>
+        {
+            var approved = GatewayRedeployment.Candidates(db, fixture.Clock.Now, approved: true);
+            Assert.Single(await approved.Where(x => x.Setup.GatewayId == f.GatewayId).ToArrayAsync());
+            var old = await approved.Where(x => x.Id == espItem.Id)
+                .Select(x => new { x.Setup.GatewayId, x.Setup.TripId, x.Setup.StockSerial }).SingleAsync();
+            var board = old.GatewayId!.Value;
+            var next = new InstallationDeviceSetup
+            {
+                StockSerial = new InstallationStockSerial { ReportId = old.StockSerial.ReportId,
+                    ProposalLineId = old.StockSerial.ProposalLineId, InventoryDeviceId = old.StockSerial.InventoryDeviceId },
+                TripId = old.TripId, ZoneId = f.ZoneBId, GatewayId = board, Latitude = 10m, Longitude = 106m, ConfiguredAt = fixture.Clock.Now
+            };
+            db.Add(next);
+            await db.SaveChangesAsync();
+            Assert.False(await approved.AnyAsync(x => x.Id == espItem.Id));
+            await Assert.ThrowsAsync<ConflictException>(() => GatewayRedeployment.PreviousEnrollmentAsync(db, next.Id, board, board, default));
+            var previous = await GatewayRedeployment.PreviousEnrollmentAsync(db, next.Id, board, f.GatewayId, default);
+            Assert.NotNull(previous);
+            Assert.Equal((f.FarmId, f.ZoneAId, f.ZoneANodeId), (previous.FarmId, previous.ZoneId, previous.SensorNodeId));
+            Assert.Equal(key, (await db.GatewayCredentials.SingleAsync(x => x.GatewayId == f.GatewayId && x.IsActive)).KeyHash);
+            Assert.Single(await db.SensorReadings.Where(x => x.SourceRecordKey == "b98-history").ToArrayAsync());
+        });
     }
 
     [Fact]
@@ -363,14 +472,14 @@ public sealed class RentalRetrievalTests
             return code!;
         }
 
-        public static async Task<Scenario> CreateAsync()
+        public static async Task<Scenario> CreateAsync(bool migrationOnly = false)
         {
             var root = new ApiFactory();
             await root.InitializeAsync();
             var farm = await new RentalEntitlementTests(root).SeedMf01FarmGraphAsync();
             var local = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7));
             var clock = new TestClock(new DateTimeOffset(local.Date.AddDays(1).AddHours(5), local.Offset).ToUniversalTime());
-            var app = root.WithWebHostBuilder(builder => builder.ConfigureServices(s =>
+            var app = migrationOnly ? root : root.WithWebHostBuilder(builder => builder.ConfigureServices(s =>
             {
                 s.AddSingleton<TimeProvider>(clock);
                 s.AddSingleton<ISiteVisitRoutingClient, PaidInstallationWorkflowTests.AsymmetricRouting>();
@@ -483,7 +592,7 @@ public sealed class RentalRetrievalTests
 
         public async ValueTask DisposeAsync()
         {
-            await app.DisposeAsync();
+            if (!ReferenceEquals(app, root)) await app.DisposeAsync();
             await root.DisposeAsync();
         }
     }

@@ -4,6 +4,7 @@ using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
+using FarmMonitoring.Infrastructure.BackgroundJobs;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -16,8 +17,9 @@ public sealed partial class ElectronicRentalRepository
 
     public async Task<IReadOnlyList<PayOsTransactionView>> PaymentsAsync(int user, int id, CancellationToken ct)
     {
-        var rental = await AccessAsync(await ActorAsync(user, ct), id, false, ct);
-        var rows = await BalanceAttempts(db, rental.Id).AsNoTracking().OrderByDescending(x => x.Id).ToArrayAsync(ct);
+        var actor = await ActorAsync(user, ct);
+        if (!await Scope(actor).AnyAsync(x => x.Id == id, ct)) throw new NotFoundException("Không tìm thấy hợp đồng.");
+        var rows = await BalanceAttempts(db, id).AsNoTracking().OrderByDescending(x => x.Id).ToArrayAsync(ct);
         return rows.Select(x => PaymentView(x, clock.GetUtcNow())).ToArray();
     }
 
@@ -40,18 +42,27 @@ public sealed partial class ElectronicRentalRepository
         if (actor.Admin == automatic) throw AccessDeniedException.OutsideScope();
         if (!automatic)
         {
-            await AccessAsync(actor, id, false, ct);
-            var previous = await BalanceAttempts(db, id).AsNoTracking().OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
+            var attempts = BalanceAttempts(db, id);
+            var access = await Scope(actor).Where(x => x.Id == id).Select(x => new
+            {
+                Previous = attempts.OrderByDescending(t => t.Id)
+                    .Select(t => new { t.Status, t.OrderCode }).FirstOrDefault()
+            }).SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Không tìm thấy hợp đồng.");
+            var previous = access.Previous;
             if (previous is not null && previous.Status != "SUCCEEDED" && provider.IsConfigured)
                 await ReconcileAsync(user, id, previous.OrderCode, provider, ct);
         }
         PayOsTransaction attempt;
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
-            var rental = await AccessAsync(actor, id, true, ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM electronic_rentals WHERE id = {id} FOR UPDATE", ct);
+            var signoff = await WithSignature(Scope(actor).Where(x => x.Id == id)
+                .Include(x => x.Request).Include(x => x.Proposal)).SingleOrDefaultAsync(ct)
+                ?? throw new NotFoundException("Không tìm thấy hợp đồng.");
+            var rental = signoff.Rental;
             await db.Entry(rental).ReloadAsync(ct);
             await ValidateDepositAsync(rental, ct);
-            var accepted = await RequireAcceptedAsync(db, rental, ct);
+            var accepted = await RequireAcceptedAsync(db, signoff, ct);
             if (InstallationFieldRepository.HasSampleBasis(accepted.Report.FieldSnapshotJson) &&
                 !environment.AllowsSampleJob(settings, accepted.JobId, payment: true))
                 throw new ConflictException("Chưa bật thanh toán cho báo cáo mẫu của công việc này.");
@@ -139,9 +150,14 @@ public sealed partial class ElectronicRentalRepository
     public async Task<PayOsTransactionView> ReconcileAsync(int user, int id, long orderCode, IPayOsClient provider, CancellationToken ct)
     {
         var actor = await ActorAsync(user, ct);
-        var rental = await AccessAsync(actor, id, false, ct);
-        var attempt = await BalanceAttempts(db, rental.Id).AsNoTracking().SingleOrDefaultAsync(x => x.OrderCode == orderCode, ct)
-            ?? throw new NotFoundException("Không tìm thấy giao dịch của hợp đồng.");
+        var access = await (from rental in Scope(actor).AsNoTracking()
+            where rental.Id == id
+            join attemptRow in BalanceAttempts(db, id).Where(t => t.OrderCode == orderCode)
+                on rental.Id equals attemptRow.ElectronicRentalId into matches
+            from match in matches.DefaultIfEmpty()
+            select new { Attempt = match }).SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException("Không tìm thấy hợp đồng.");
+        var attempt = access.Attempt ?? throw new NotFoundException("Không tìm thấy giao dịch của hợp đồng.");
         if (attempt.Status != "SUCCEEDED" && !(attempt.Status == "FAILED" && attempt.PaymentLinkId is null && attempt.VerifiedAt is null))
         {
             PayOsProviderStatus status;
@@ -165,7 +181,12 @@ public sealed partial class ElectronicRentalRepository
         new(status.Status == "Paid", status.Status == "Paid" ? "00" : status.Status, orderCode,
             status.AmountPaid, status.PaymentLinkId, status.Reference, status.TransactionDateTime);
 
-    public async Task ProcessDeadlinesAsync(IPayOsClient provider, CancellationToken ct)
+    private InterruptedCheckoutScan? balanceScan;
+
+    public Task ProcessDeadlinesAsync(IPayOsClient provider, CancellationToken ct) =>
+        ProcessDeadlinesAsync(provider, balanceScan ??= new(), ct);
+
+    internal async Task ProcessDeadlinesAsync(IPayOsClient provider, InterruptedCheckoutScan scan, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
         var missingFirstAttempt = await (from rental in db.Set<ElectronicRental>().AsNoTracking()
@@ -179,12 +200,8 @@ public sealed partial class ElectronicRentalRepository
             await TryCheckoutAfterAcceptanceAsync(rental.OwnerId, rental.Id, provider, ct);
         if (provider.IsConfigured)
         {
-            var cutoff = now.AddMinutes(-2);
-            var interrupted = await db.Set<PayOsTransaction>().AsNoTracking()
-                .Where(x => x.PaymentType == "RENTAL_BALANCE" && x.ElectronicRentalId != null &&
-                    x.PaymentLinkId == null && x.CreatedAt <= cutoff &&
-                    (x.Status == "CREATING" || x.Status == "RECONCILIATION_REQUIRED"))
-                .OrderBy(x => x.VerifiedAt ?? x.CreatedAt).Take(20).ToArrayAsync(ct);
+            var interrupted = await scan.NextAsync(db.Set<PayOsTransaction>()
+                .Where(x => x.PaymentType == "RENTAL_BALANCE" && x.ElectronicRentalId != null), now, ct);
             foreach (var attempt in interrupted)
             {
                 var proof = await PayOsService.TryReadInterruptedCheckoutAsync(provider, attempt.OrderCode, attempt.AmountVnd, ct);
@@ -360,10 +377,12 @@ public sealed partial class ElectronicRentalRepository
         return true;
     }
 
+    private static string PaymentStatus(PayOsTransaction row, DateTimeOffset now) =>
+        row.Status != "SUCCEEDED" && row.ProviderCode == "00" || row.Status == "PENDING" && row.ExpiresAt <= now
+            ? "RECONCILIATION_REQUIRED" : row.Status;
+
     private static PayOsTransactionView PaymentView(PayOsTransaction row, DateTimeOffset now) =>
-        new(row.OrderCode, row.PaymentLinkId, row.AmountVnd,
-            row.Status != "SUCCEEDED" && row.ProviderCode == "00" || row.Status == "PENDING" && row.ExpiresAt <= now
-                ? "RECONCILIATION_REQUIRED" : row.Status,
+        new(row.OrderCode, row.PaymentLinkId, row.AmountVnd, PaymentStatus(row, now),
             row.CheckoutUrl, row.QrCode, row.ExpiresAt, row.PaidAt, row.ProviderAmountVnd, row.ProviderCode, row.ProviderReference,
             row.PaymentLinkId != null && row.CheckoutUrl != "" ? row.ExpiresAt : null);
 }

@@ -15,9 +15,18 @@ public sealed partial class ElectronicRentalRepository
     private sealed record ActivationTestEvidence(InstallationTestSensorResult[]? Results, InstallationTestRemediation[]? Remediations);
     private sealed record AcceptedEquipment(FieldDevice[] Devices, InstallationGeometry? ActualGeometry = null, int GeometryVersion = 0, int? BasisTestId = null);
 
-    private static async Task<InstallationAcceptance> RequireAcceptedAsync(AppDbContext db, ElectronicRental rental, CancellationToken ct)
+    // Keep the rental tracked for writes, but only read the latest non-revoked signature.
+    // Filtering to signed versions before ordering would incorrectly accept an older signature.
+    private sealed record RentalSignoff(ElectronicRental Rental, DateTimeOffset? AcceptedAt);
+
+    private static IQueryable<RentalSignoff> WithSignature(IQueryable<ElectronicRental> rows) =>
+        rows.Select(r => new RentalSignoff(r, r.Documents.Where(d => d.RevokedAt == null)
+            .OrderByDescending(d => d.Version).Select(d => d.AcceptedAt).FirstOrDefault()));
+
+    private static async Task<InstallationAcceptance> RequireAcceptedAsync(AppDbContext db, RentalSignoff signoff, CancellationToken ct)
     {
-        if (!ElectronicRentalFlow.IsSigned(rental) || rental.RequestId is null || rental.AcceptanceId is not int acceptanceId)
+        var rental = signoff.Rental;
+        if (signoff.AcceptedAt is null || rental.RequestId is null || rental.AcceptanceId is not int acceptanceId)
             throw new ConflictException("Cần xác nhận hợp đồng và nghiệm thu lắp đặt trước khi thanh toán.");
         var acceptance = await db.Set<InstallationAcceptance>().Include(x => x.Report).Include(x => x.Job)
             .SingleOrDefaultAsync(x => x.Id == acceptanceId && x.Job.InstallationRequestId == rental.RequestId
@@ -57,8 +66,9 @@ public sealed partial class ElectronicRentalRepository
                 .SingleOrDefaultAsync(ct);
             if (job is null || job.InstallationRequestId != lockTarget.RequestId) return false;
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM electronic_rentals WHERE id = {id} FOR UPDATE", ct);
-            var rental = await db.Set<ElectronicRental>().Include(x => x.Proposal).Include(x => x.Documents)
-                .Include(x => x.Request).ThenInclude(x => x!.Farm).SingleAsync(x => x.Id == id, ct);
+            var signoff = await WithSignature(db.Set<ElectronicRental>().Where(x => x.Id == id)
+                .Include(x => x.Proposal).Include(x => x.Request).ThenInclude(x => x!.Farm)).SingleAsync(ct);
+            var rental = signoff.Rental;
             await db.Entry(rental).ReloadAsync(ct);
             if (rental.ActivatedAt.HasValue) return true;
             if (rental.CancellationJson is not null || rental.Request is null || rental.BalanceVnd < 0 || rental.BalanceVnd > 0 && rental.BalanceVerifiedAt is null) return false;
@@ -68,7 +78,7 @@ public sealed partial class ElectronicRentalRepository
                 rental.BalanceVnd > 0 && !await BalanceAttempts(db, id).AnyAsync(x => x.Status == "SUCCEEDED" &&
                     x.AmountVnd == rental.BalanceVnd && x.ProviderAmountVnd == x.AmountVnd && x.PaidAt != null && x.VerifiedAt != null, ct))
                 return false;
-            var acceptance = await RequireAcceptedAsync(db, rental, ct);
+            var acceptance = await RequireAcceptedAsync(db, signoff, ct);
             var snapshot = ReadSnapshot(rental);
             var zoneLinks = JsonSerializer.Deserialize<Dictionary<int, int>>(rental.Request.SurveyZoneLinksJson!, ElectronicRentalFlow.Json)!;
             var report = JsonSerializer.Deserialize<AcceptedEquipment>(acceptance.Report.FieldSnapshotJson!, ElectronicRentalFlow.Json)!;

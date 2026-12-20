@@ -66,39 +66,73 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
             .SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Không tìm thấy hợp đồng.");
     }
 
+    private sealed record RentalMetadata(ElectronicRental Rental, RentalDocument? Document, List<ElectronicRentalZone> Zones)
+    {
+        public ElectronicRental Materialize()
+        {
+            Rental.Zones = Zones;
+            if (Document is not null) Rental.Documents.Add(Document);
+            return Rental;
+        }
+    }
+
+    // Both views need the same periods and signature metadata. Never load PDF bodies here.
+    private static IQueryable<RentalMetadata> Metadata(IQueryable<ElectronicRental> rows, bool detail) =>
+        rows.AsNoTracking().Select(x => new RentalMetadata(
+                new ElectronicRental
+                {
+                    Id = x.Id, ProposalId = x.ProposalId, RequestId = x.RequestId, AcceptanceId = x.AcceptanceId,
+                    SnapshotJson = x.SnapshotJson, CancellationJson = x.CancellationJson,
+                    // Only the pre-publication states need the tenant profile.
+                    TenantProfileJson = x.Documents.Any(d => d.RevokedAt == null) ? null : x.TenantProfileJson,
+                    RentalVnd = x.RentalVnd, DepositVnd = x.DepositVnd, CropFlexVnd = x.CropFlexVnd, BalanceVnd = x.BalanceVnd,
+                    ActivatedAt = x.ActivatedAt, WarrantyEndsAt = x.WarrantyEndsAt, BalanceVerifiedAt = x.BalanceVerifiedAt,
+                    BalanceConfigurationFailedAt = detail ? x.BalanceConfigurationFailedAt : null
+                },
+                x.Documents.Where(d => d.RevokedAt == null).OrderByDescending(d => d.Version)
+                    .Select(d => new RentalDocument
+                    {
+                        Version = d.Version, TermsVersionId = d.TermsVersionId, Sha256 = d.Sha256,
+                        PublishedAt = d.PublishedAt, AcceptedAt = d.AcceptedAt
+                    }).FirstOrDefault(),
+                x.Zones.OrderBy(z => z.Id).Select(z => new ElectronicRentalZone
+                {
+                    SurveyZoneId = z.SurveyZoneId, StartsAt = z.StartsAt, EndsAt = z.EndsAt, Months = z.Months, ZoneId = z.ZoneId
+                }).ToList()));
+
     public async Task<IReadOnlyList<View>> ListAsync(int user, CancellationToken ct)
     {
         var actor = await ActorAsync(user, ct);
-        var rentals = await Scope(actor).AsNoTracking()
-            .OrderByDescending(x => x.Id).ToArrayAsync(ct);
-        var ids = rentals.Select(x => x.Id).ToArray();
-        var documents = await db.Set<RentalDocument>().AsNoTracking().Where(x => ids.Contains(x.ElectronicRentalId) && x.RevokedAt == null)
-            .Select(x => new RentalDocument { ElectronicRentalId = x.ElectronicRentalId, Version = x.Version, TermsVersionId = x.TermsVersionId,
-                Sha256 = x.Sha256, PublishedAt = x.PublishedAt, AcceptedAt = x.AcceptedAt }).ToArrayAsync(ct);
-        var byRental = documents.ToLookup(x => x.ElectronicRentalId);
-        foreach (var rental in rentals) rental.Documents = byRental[rental.Id].ToList();
-        var requestIds = rentals.Where(x => x.RequestId.HasValue).Select(x => x.RequestId!.Value).ToArray();
+        var rows = await Metadata(Scope(actor).OrderByDescending(x => x.Id), detail: false).ToArrayAsync(ct);
+        var requestIds = rows.Where(x => x.Rental.RequestId.HasValue).Select(x => x.Rental.RequestId!.Value).ToArray();
         var jobs = await db.InstallationJobs.AsNoTracking().Where(x => requestIds.Contains(x.InstallationRequestId))
-            .ToArrayAsync(ct);
+            .Select(x => new InstallationJob { Id = x.Id, InstallationRequestId = x.InstallationRequestId, Status = x.Status })
+            .ToDictionaryAsync(x => x.InstallationRequestId, ct);
         var terms = actor.Admin ? await CurrentTermsAsync(ct) : null;
-        return rentals.Select(r => ToView(r, actor, jobs.FirstOrDefault(j => j.InstallationRequestId == r.RequestId), terms)).ToArray();
+        return rows.Select(row => ToView(row.Materialize(), actor,
+            row.Rental.RequestId is int key ? jobs.GetValueOrDefault(key) : null, terms)).ToArray();
     }
 
     public async Task<View> GetAsync(int user, int id, CancellationToken ct)
     {
         var actor = await ActorAsync(user, ct);
-        var rental = await AccessAsync(actor, id, false, ct);
-        await db.Entry(rental).Collection(x => x.Zones).LoadAsync(ct);
+        var detail = await Metadata(Scope(actor).Where(x => x.Id == id), detail: true).SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException("Không tìm thấy hợp đồng.");
+        var rental = detail.Materialize();
         var installation = await db.InstallationJobs.AsNoTracking().Where(x => x.InstallationRequestId == rental.RequestId)
             .Select(job => new
             {
-                Job = job,
+                Job = new InstallationJob { Id = job.Id, Status = job.Status },
                 Sample = db.Set<InstallationTestAttempt>().Where(t => t.InstallationJobId == job.Id)
                     .OrderByDescending(t => t.Number).Select(t => t.State == InstallationTestState.Simulated).FirstOrDefault()
             }).FirstOrDefaultAsync(ct);
         var job = installation?.Job;
         var sample = rental.AcceptanceId.HasValue && installation?.Sample == true;
-        var latest = await BalanceAttempts(db, id).AsNoTracking().OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
+        var latest = await BalanceAttempts(db, id).AsNoTracking().OrderByDescending(x => x.Id)
+            .Select(x => new PayOsTransaction
+            {
+                Status = x.Status, PaymentLinkId = x.PaymentLinkId, ProviderCode = x.ProviderCode, ExpiresAt = x.ExpiresAt
+            }).FirstOrDefaultAsync(ct);
         var now = clock.GetUtcNow();
         var view = ToView(rental, actor, job, actor.Admin ? await CurrentTermsAsync(ct) : null);
         return view with
@@ -106,7 +140,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
             SampleBasis = sample,
             CanCancel = actor.Admin && EligibleForCancellation(rental, latest, now) && latest?.ProviderCode != "00",
             PaymentStage = rental.BalanceConfigurationFailedAt != null || latest is { PaymentLinkId: null, Status: "FAILED" }
-                ? "LINK_CREATION_FAILED" : latest is not null ? PaymentView(latest, now).Status
+                ? "LINK_CREATION_FAILED" : latest is not null ? PaymentStatus(latest, now)
                 : view.Status == "WAITING_BALANCE" && rental.BalanceVnd > 0 ? "NOT_CREATED" : null,
             CanCheckout = view.CanCheckout && (!sample || environment.AllowsSampleJob(settings, job?.Id, payment: true)) &&
                 (rental.BalanceConfigurationFailedAt != null ||
@@ -338,9 +372,13 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
     public async Task<byte[]> DocumentAsync(int user, int id, int version, bool confirmation, CancellationToken ct)
     {
         var actor = await ActorAsync(user, ct);
-        var rental = await AccessAsync(actor, id, false, ct);
-        var doc = rental.Documents.SingleOrDefault(x => x.Version == version && (actor.Admin || x.RevokedAt == null));
-        return (confirmation ? doc?.ConfirmationPdf : doc?.Pdf) ?? throw new NotFoundException("Tài liệu chưa được phát hành.");
+        var document = await Scope(actor).AsNoTracking().Where(x => x.Id == id)
+            .Select(x => new
+            {
+                Bytes = x.Documents.Where(d => d.Version == version && (actor.Admin || d.RevokedAt == null))
+                    .Select(d => confirmation ? d.ConfirmationPdf : d.Pdf).SingleOrDefault()
+            }).SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Không tìm thấy hợp đồng.");
+        return document.Bytes ?? throw new NotFoundException("Tài liệu chưa được phát hành.");
     }
 
     private async Task ValidateDepositAsync(ElectronicRental rental, CancellationToken ct)
@@ -375,7 +413,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         var needsTermsReview = doc is null && terms is not null && RentalTermsContent.ReadForPublication(terms.Terms) is null;
         return new(rental.Id, rental.ProposalId, rental.RequestId, job?.Id, rental.AcceptanceId, ReadSnapshot(rental),
             rental.RentalVnd, rental.DepositVnd, rental.CropFlexVnd, rental.BalanceVnd, status, actor.Admin,
-            actor.Admin && doc is null && rental.RequestId.HasValue && terms is not null && !needsTermsReview && Profile(rental)?.Status == "APPROVED", !actor.Admin && doc is { AcceptedAt: null },
+            actor.Admin && doc is null && rental.RequestId.HasValue && terms is not null && !needsTermsReview && profileStatus == "APPROVED", !actor.Admin && doc is { AcceptedAt: null },
             actor.Admin && status == "WAITING_BALANCE" && rental.BalanceVnd > 0,
             doc is null ? null : new(doc.Version, doc.TermsVersionId, doc.Sha256, doc.PublishedAt, doc.AcceptedAt),
             rental.BalanceVerifiedAt, rental.ActivatedAt, rental.WarrantyEndsAt,

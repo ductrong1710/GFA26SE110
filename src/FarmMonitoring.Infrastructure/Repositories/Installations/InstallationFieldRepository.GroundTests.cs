@@ -1,6 +1,5 @@
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Installations;
-using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -48,7 +47,7 @@ public sealed partial class InstallationFieldRepository
 
     private async Task<Scope> GroundTechnician(int jobId, int actor, CancellationToken ct, bool write = true)
     {
-        var scope = await ScopeAsync(jobId, actor, write, ct, includeFarmPair: false);
+        var scope = await ScopeAsync(jobId, actor, write, ct, includeLayout: false);
         if (!write && scope.Crop is not null)
             CropConversionInstallation.RequireReady(scope.Crop, clock.GetUtcNow());
         if (!scope.Technician) throw AccessDeniedException.OutsideScope();
@@ -114,17 +113,36 @@ public sealed partial class InstallationFieldRepository
         return Active(active.State);
     }
 
-    public Task<GroundReadiness> ReadinessAsync(int jobId, int actor, int[] serials, CancellationToken ct) =>
-        GroundTransaction(async () =>
+    public async Task<GroundReadiness> ReadinessAsync(int jobId, int actor, int[] serials, CancellationToken ct)
+    {
+        // Preview only. A snapshot cannot grant collection rights. Preparing and starting
+        // a session always revalidate under the inventory and flight reservation locks.
+        await using (var preview = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct))
         {
-            var scope = await GroundTechnician(jobId, actor, ct);
-            if (serials.Length == 0)
-                serials = await Configurations.Where(x => x.JobId == jobId && x.SupersededAt == null)
-                    .Select(x => x.SensorGatewaySetup.StockSerialId).ToArrayAsync(ct);
-            if (serials.Length == 0) return Block("CLUSTER_REQUIRED");
-            var result = await GroundScopeAsync(scope, Selection(serials), ct);
+            await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
+            var result = await CheckAsync(previewOnly: true);
+            if (result.Scope is null || !await OpenGround.AnyAsync(s => s.GatewayId == result.Scope.GatewayId, ct))
+                return result;
+        }
+
+        // Reconciling an open session can expire or close it. Re-read everything, including
+        // assignment and default serial selection, inside the normal writer transaction.
+        return await GroundTransaction(async () =>
+        {
+            var result = await CheckAsync(previewOnly: false);
             return result.Scope != null && await BusyGround(result.Scope.GatewayId, ct) ? Block("SESSION_ACTIVE") : result;
         }, ct);
+
+        async Task<GroundReadiness> CheckAsync(bool previewOnly)
+        {
+            var scope = await GroundTechnician(jobId, actor, ct, write: !previewOnly);
+            var selected = serials.Length != 0 ? serials :
+                await Configurations.Where(x => x.JobId == jobId && x.SupersededAt == null)
+                    .Select(x => x.SensorGatewaySetup.StockSerialId).ToArrayAsync(ct);
+            if (selected.Length == 0) return Block("CLUSTER_REQUIRED");
+            return await GroundScopeAsync(scope, Selection(selected), ct, previewOnly);
+        }
+    }
 
     public Task<GroundSessionView> PrepareGroundAsync(int jobId, int actor, PrepareGroundTest input, Guid? retryOf, CancellationToken ct) =>
         GroundTransaction(async () =>

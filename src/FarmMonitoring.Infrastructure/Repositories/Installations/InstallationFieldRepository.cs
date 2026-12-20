@@ -34,7 +34,7 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
     private const string Returned = "RETURNED";
 
     private async Task<Scope> ScopeAsync(int jobId, int actor, bool write, CancellationToken ct, bool returning = false,
-        bool includeFarmPair = true)
+        bool includeLayout = true)
     {
         if (write)
         {
@@ -61,9 +61,13 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
         var technician = roles.Contains(RoleNames.Technician) && job.TechnicianId == actor;
         var admin = roles.Contains(RoleNames.FarmAdministrator);
         if (!technician && !admin) throw AccessDeniedException.OutsideScope();
-        var request = await db.InstallationRequests.AsNoTracking().Include(x => x.Farm)
-            .Include(x => x.Proposal).ThenInclude(x => x.Lines)
-            .SingleAsync(x => x.Id == job.InstallationRequestId, ct);
+        // Ground sessions and Pi provisioning use the approved proposal header only.
+        // Joining its lines would repeat the Farm and proposal snapshots for each item.
+        IQueryable<InstallationRequest> requests = db.InstallationRequests.AsNoTracking().Include(x => x.Farm);
+        requests = includeLayout
+            ? requests.Include(x => x.Proposal).ThenInclude(x => x.Lines)
+            : requests.Include(x => x.Proposal);
+        var request = await requests.SingleAsync(x => x.Id == job.InstallationRequestId, ct);
         if ((request.SurveyZoneLinksJson is null && request.RentalSupplementId is null && request.CropConversionEstimateId is null) || job.TripPlanJson is null)
             throw new ConflictException("Nhiệm vụ này thuộc luồng lắp đặt lịch sử.");
         var expansion = await ZoneExpansionRepository.ForProposalAsync(db, request.ProposalId, ct);
@@ -71,7 +75,7 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
         if (write && crop is not null && !returning)
             CropConversionInstallation.RequireReady(crop, clock.GetUtcNow());
         FarmPair? pair = null;
-        if (includeFarmPair && expansion is null && crop is null && request.RentalSupplementId is null &&
+        if (includeLayout && expansion is null && crop is null && request.RentalSupplementId is null &&
             request.Proposal?.ApprovedRentalFarmJson is not null)
         {
             var lines = request.Proposal.Lines.Where(l => l.EquipmentScope == "FARM").Select(l => l.Id).ToArray();

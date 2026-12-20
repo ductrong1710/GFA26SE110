@@ -2,13 +2,20 @@ using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
+using FarmMonitoring.Infrastructure.BackgroundJobs;
 using Microsoft.EntityFrameworkCore;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class ConsultationRepository
 {
-    public async Task RecoverRentalDepositsAsync(PayOsService checkout, IPayOsClient provider, DateTimeOffset now, CancellationToken ct)
+    private InterruptedCheckoutScan? depositScan;
+
+    public Task RecoverRentalDepositsAsync(PayOsService checkout, IPayOsClient provider, DateTimeOffset now, CancellationToken ct) =>
+        RecoverRentalDepositsAsync(checkout, provider, now, depositScan ??= new(), ct);
+
+    internal async Task RecoverRentalDepositsAsync(PayOsService checkout, IPayOsClient provider, DateTimeOffset now,
+        InterruptedCheckoutScan scan, CancellationToken ct)
     {
         var cutoff = now.AddMinutes(-2);
         var missing = await db.DeviceProposals.AsNoTracking()
@@ -23,10 +30,8 @@ public sealed partial class ConsultationRepository
             await checkout.RecoverFirstRentalDepositAsync(proposal.ConsultationId, proposal.Id, proposal.Actor, ct);
 
         if (!provider.IsConfigured) return;
-        var interrupted = await db.Set<PayOsTransaction>().AsNoTracking()
-            .Where(x => x.PaymentType == "RENTAL_DEPOSIT" && x.PaymentLinkId == null && x.CreatedAt <= cutoff &&
-                (x.Status == "CREATING" || x.Status == "RECONCILIATION_REQUIRED"))
-            .OrderBy(x => x.VerifiedAt ?? x.CreatedAt).Take(20).ToArrayAsync(ct);
+        var interrupted = await scan.NextAsync(db.Set<PayOsTransaction>()
+            .Where(x => x.PaymentType == "RENTAL_DEPOSIT"), now, ct);
         foreach (var attempt in interrupted)
         {
             var proof = await PayOsService.TryReadInterruptedCheckoutAsync(provider, attempt.OrderCode, attempt.AmountVnd, ct);

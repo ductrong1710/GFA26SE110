@@ -1,5 +1,4 @@
 using FarmMonitoring.Application.Features.Equipment;
-using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Application.Features.Sync;

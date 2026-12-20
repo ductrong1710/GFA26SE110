@@ -148,6 +148,7 @@ public static class ApiServiceExtensions
         services.AddScoped<SensorService>();
         services.AddScoped<EquipmentService>();
         services.AddScoped<GatewayCredentialService>();
+        services.AddScoped<GatewayPairingService>();
         services.AddScoped<GatewaySensorRegistrationService>();
         services.AddScoped<ThresholdService>();
         services.AddScoped<MissionService>();

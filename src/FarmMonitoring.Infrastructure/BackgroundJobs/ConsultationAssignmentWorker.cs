@@ -11,23 +11,21 @@ public sealed class ConsultationAssignmentWorker(IServiceScopeFactory scopes, Ti
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        var step = new WorkerStep(scopes, logger, stoppingToken);
         try
         {
             do
             {
-                try
-                {
-                    await using var scope = scopes.CreateAsyncScope();
-                    await scope.ServiceProvider.GetRequiredService<IConsultationRepository>().ExpireAssignmentsAsync(stoppingToken);
-                    await scope.ServiceProvider.GetRequiredService<ISiteVisitRepository>().MarkOverdueVisitsAsync(stoppingToken);
-                    await scope.ServiceProvider.GetRequiredService<IInstallationJobRepository>().ExpireAssignmentsAsync(clock.GetUtcNow(), stoppingToken);
-                    await scope.ServiceProvider.GetRequiredService<IServiceJobRepository>().ExpireInvitationsAsync(clock.GetUtcNow(), stoppingToken);
-                    await scope.ServiceProvider.GetRequiredService<IInstallationFieldRepository>().WarnOverrunsAsync(clock.GetUtcNow(), stoppingToken);
-                }
-                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
-                {
-                    logger.LogError(ex, "Consultation maintenance failed; retrying next interval.");
-                }
+                await step.RunAsync("Consultation assignments", services =>
+                    services.GetRequiredService<IConsultationRepository>().ExpireAssignmentsAsync(stoppingToken));
+                await step.RunAsync("Overdue visits", services =>
+                    services.GetRequiredService<ISiteVisitRepository>().MarkOverdueVisitsAsync(stoppingToken));
+                await step.RunAsync("Installation assignments", services =>
+                    services.GetRequiredService<IInstallationJobRepository>().ExpireAssignmentsAsync(clock.GetUtcNow(), stoppingToken));
+                await step.RunAsync("Service invitations", services =>
+                    services.GetRequiredService<IServiceJobRepository>().ExpireInvitationsAsync(clock.GetUtcNow(), stoppingToken));
+                await step.RunAsync("Installation overruns", services =>
+                    services.GetRequiredService<IInstallationFieldRepository>().WarnOverrunsAsync(clock.GetUtcNow(), stoppingToken));
             } while (await timer.WaitForNextTickAsync(stoppingToken));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }

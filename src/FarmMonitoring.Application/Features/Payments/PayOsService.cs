@@ -1,4 +1,3 @@
-using System.Globalization;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Interfaces;
 

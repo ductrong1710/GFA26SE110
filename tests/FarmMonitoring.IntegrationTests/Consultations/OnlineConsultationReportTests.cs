@@ -1855,6 +1855,10 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7040501)");
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             Assert.Equal(JsonValueKind.Null, (await Read(await pi.GetAsync(device + "/next", deadline.Token))).ValueKind);
+            // A readiness preview without a live session must also avoid the global writer locks.
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(74611001)");
+            var preview = await Read(await technician.GetAsync(root + "/readiness?sensorGatewaySerialIds=" + serial, deadline.Token));
+            Assert.True(preview.GetProperty("canPrepare").GetBoolean());
             await writer.RollbackAsync();
         }
         var ready = await Read(await technician.GetAsync(root + "/readiness?sensorGatewaySerialIds=" + serial));

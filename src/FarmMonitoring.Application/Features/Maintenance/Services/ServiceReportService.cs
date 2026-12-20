@@ -50,8 +50,7 @@ public sealed class ServiceReportService(IServiceReportRepository repository, Se
     }
     public async Task<ServiceJobDetail> DecideAsync(int jobId, string action, ServiceReportDecisionRequest request, CancellationToken ct)
     {
-        if (request.ExpectedRevision <= 0 || request.ExpectedRevision == int.MaxValue || request.ReportId <= 0 || string.IsNullOrWhiteSpace(request.Note) || request.Note.Length > 2000)
-            throw new ValidationException("Cần phiên bản hợp lệ, mã báo cáo và ghi chú tối đa 2.000 ký tự.");
+        JobValidation.RequireReportDecision(request.ExpectedRevision, request.ReportId, request.Note);
         await repository.DecideAsync(jobId, Actor, action, request, clock.GetUtcNow(), ct);
         return await jobs.GetAsync(jobId, ct);
     }

@@ -2,7 +2,6 @@ using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Installations;
 using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Features.Equipment;
-using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;

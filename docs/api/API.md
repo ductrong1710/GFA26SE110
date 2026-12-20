@@ -1149,7 +1149,7 @@ All four routes require JWT Bearer and the existing **ManageDevices** policy (Fa
 | DELETE | /api/gateways/{gatewayId}/credential | 204, idempotent soft revocation |
 | GET | /api/gateways/{gatewayId}/credential/status | 200, metadata only |
 
-No request body is required. Issuance returns `{ gatewayId, gatewayCode, apiKey, createdAt }`. The raw `apiKey` appears only in this create/rotate response and must be copied immediately. There is no key-retrieval endpoint. Status returns `{ gatewayId, gatewayCode, hasCredential, isActive, createdAt, lastUsedAt, revokedAt, keyPrefix }`; dates/prefix are null before first issuance. `hasCredential` includes revoked history; `isActive` also requires an active gateway. Status never contains `apiKey` or `keyHash`.
+No request body is required. Issuance returns `{ gatewayId, gatewayCode, apiKey, createdAt }`. The raw `apiKey` appears only in this create/rotate response and must be copied immediately. There is no key-retrieval endpoint. Status returns `{ gatewayId, gatewayCode, hasCredential, isActive, createdAt, lastUsedAt, revokedAt, keyPrefix, pairedAt }`. Dates and prefix are null before first issuance. The optional timestamp `pairedAt` reports when the Pi acknowledged saving the current active credential for the matching gateway ID, code and inventory serial. Manual credentials and revoked keys have no pairing timestamp. `hasCredential` includes revoked history; `isActive` also requires an active gateway. Status never contains `apiKey` or `keyHash`.
 
 Missing gateway: 404. Create/rotate on inactive gateway: 422. Create while a credential is active: 409. Rotate without an active credential: 409 (create instead). Revoke works on inactive gateways and is idempotent. Creating again after revocation is supported. Concurrent changes are serialized and cannot leave multiple active credentials.
 
@@ -2356,3 +2356,43 @@ Trả InstallationTestView có state Simulated. Lượt lưu trong installation_
 GET /api/installation-acceptances/{jobId} trả sampleBasis và canAcceptSample. Chỉ hiển thị xác nhận mẫu khi canDecide và canAcceptSample đúng. POST /api/installation-acceptances/{jobId}/decision giữ roundId, reportRevision, agree, note và các trường phản ánh. Riêng agree=true cho báo cáo mẫu yêu cầu thêm acknowledgeSamplePayment=true. Thiếu xác nhận trả 400. Chỉ đúng chủ trại mới được quyết định. Ngoài phạm vi trả 403. Sai phiên bản hoặc chưa bật cả hai cấu hình InstallationSimulation__JobId và InstallationSimulation__PaymentJobId cho đúng công việc Development trả 409. Không yêu cầu cờ này với báo cáo thật hoặc phản ánh.
 
 GET /api/electronic-rentals/{id} có sampleBasis để hiển thị cảnh báo. Checkout tiền thuê còn lại tự động và cấp lại theo quyền Admin đều kiểm tra phạm vi trước khi tạo link mẫu. Không có endpoint giả thanh toán. Không thay đổi webhook, đối soát hay điều kiện kích hoạt. Link PayOS đã tạo có thể thu tiền thật dù sau đó tắt cờ. TestServer dùng TestFixture:SimulationJobId và TestFixture:SimulationPaymentJobId riêng với provider giả lập.
+
+## Tái cấp phát bộ thu
+
+- POST /api/rental-retrievals/{id}/items/{item}/approve-redeployment dành cho Admin. Body mẫu {"revision":3,"note":"Đã kiểm tra cặp thiết bị"}. Dùng revision của hồ sơ đang xem. Thành công trả 204, gửi lại cùng mục đã duyệt không ghi thêm lịch sử. Khi gặp 409, tải lại và kiểm tra ràng buộc trước khi duyệt. Chi tiết từng mục có canApproveRedeployment và redeploymentApprovedAt.
+- GET /api/device/gateways/{gatewayId}/installation-setup-targets dùng khóa Pi hiện tại. Khi cấp lại, previousEnrollment chứa sensorNodeCode, sensorNodeId, farmId và zoneId của lần lắp đã thu hồi. Chỉ Pi quản lý cũ trong phạm vi lắp đặt hợp lệ nhận thông tin này. Trường vắng hoặc null với thiết bị mới. Không dùng dữ liệu này làm quyền đọc cảm biến.
+- Trạng thái thiết lập có thêm kiểm tra redeployment với WAITING hoặc SUCCESS. ACK cấu hình mới không phải kết quả đo.
+
+## Ghép nối Pi lần đầu
+
+Các API quản trị yêu cầu ManageDevices, phản hồi không lưu cache. Dùng giao diện HTTPS hoặc localhost.
+
+- GET /api/gateways/pairings trả danh sách phiên mở chưa hết hạn. Trạng thái PREPARED, PENDING, OFFLINE hoặc APPROVED, kèm số sê-ri, lần liên lạc và hạn.
+- POST /api/gateways/{gatewayId}/pairings nhận gatewayCode, serialNumber. Phản hồi duy nhất chứa pairingId, ticket, expiresAt. Chỉ giao vé cho người chuẩn bị Pi. Không ghi log hoặc lưu vào bộ nhớ trình duyệt.
+- POST /api/gateways/{gatewayId}/pairings/{id}/approve nhận gatewayCode, serialNumber, boardSerial. DELETE /api/gateways/{gatewayId}/pairings/{id} hủy phiên còn mở. Cả hai trả 204 khi thành công.
+- POST /api/device/pi-pairings/{id}/poll chỉ qua HTTPS. Pi gửi boardSerial (16 ký tự hex thường), proof (64 ký tự hex thường ngẫu nhiên do Pi giữ), ticket khi nhận diện lần đầu bằng tệp. Pi được duyệt qua Auto Discovery gửi proof của chính khóa đã thông báo, không gửi ticket. Không dùng JWT người dùng. Phản hồi trong data gồm status, gatewayId, gatewayCode. PENDING chưa cấp khóa. DELIVER kèm apiKey chỉ trả về Pi sau khi duyệt. Gửi lại cùng proof để nhận lại cùng khóa nếu mất phản hồi. Pi lưu bền vững rồi gửi thêm receivedKey trong body để kích hoạt. PAIRED không gửi lại khóa. Nếu mất xác nhận cuối, gửi lại receivedKey của chính khóa đang hoạt động để kiểm tra.
+- HTTP 403 khi quyền hoặc bằng chứng không hợp lệ, 409 khi có xung đột định danh hay khóa, 429 khi vượt giới hạn. Không ghi body hay thông tin xác thực vào proxy, telemetry hoặc log. Sau khi ghép nối tiếp tục dùng X-Gateway-Code và X-Api-Key cho các API thiết bị.
+
+**TESTED** GatewayCredentialTests dùng PostgreSQL tạm kiểm tra phân quyền, hết hạn, hủy, thay đổi thủ công, giao lại sau mất ACK và heartbeat. gateway-types.spec.js kiểm tra đăng ký, tải tệp và hủy với Backend thử nghiệm. **UNVERIFIED** ghép nối xuyên suốt trên bo Pi thật.
+
+### Auto Discovery trên image chung
+
+Các đường dẫn thiết bị chỉ nhận HTTPS, giới hạn theo IP. Phản hồi nằm trong data. Không đưa khóa riêng, proof, pattern hay nội dung ghép nối vào log. Các thao tác quản trị vẫn yêu cầu ManageDevices và không lưu cache.
+
+- POST \`/api/device/pi-discovery/challenge\` nhận publicKey dạng SPKI P-256 DER Base64. Trả challenge ngẫu nhiên 64 ký tự hex hoa, dùng một lần trong 45 giây. Fingerprint là SHA-256 của SPKI DER, hex hoa.
+- POST \`/api/device/pi-discovery/announce\` nhận publicKey, challenge, boardSerial, model, proofHash, canBlink, shown và signature. Pi giữ proof ngẫu nhiên 32 byte dạng 64 ký tự hex thường. proofHash là SHA-256 của chuỗi ASCII đó, hex hoa. Chữ ký ECDSA P-256 SHA-256 dạng DER Base64 trên chuỗi ASCII gồm các dòng \`SmartFarm-Pi-v1\`, challenge, boardSerial, model, proofHash, canBlink (1 hoặc 0), shown (UUID chữ thường có gạch nối hoặc chuỗi rỗng). Nối bằng LF. Không thêm LF sau trường cuối. Trả WAITING, IDENTIFY kèm verificationId và pattern cho Pi, hoặc APPROVED kèm pairingId, gatewayId, gatewayCode để tiếp tục đường poll đã có. Sau khi nháy đủ, Pi ký lại với shown bằng verificationId.
+- GET \`/api/gateways/discoveries\` trả các Pi đã ký trong 60 giây gần nhất, chưa gắn phiên ghép còn hiệu lực hoặc khóa đã cấp. Chỉ Admin yêu cầu nhận diện thấy verificationId, targetId, shown và verifyUntil của lượt đó. Không trả pattern hay proofHash.
+- POST \`/api/gateways/{gatewayId}/discoveries/{fingerprint}/identify\` nhận gatewayCode và serialNumber kho, yêu cầu Pi nháy bốn nhóm trong 120 giây. POST cùng đường dẫn kết thúc bằng \`/confirm\` thay cho \`/identify\` nhận thêm boardSerial, verificationId, pattern (chuỗi bốn chữ số 1–4). Cả hai trả 204. Sai số lần nháy trả 409 và hủy mã. Sau khi duyệt, chỉ Pi chứng minh được proof mới nhận khóa. Khi ghép lần đầu và LED không khả dụng, dùng vé dự phòng.
+
+Web dùng verifyUntil để đếm ngược ACT và expiresAt để nhận biết phiên ghép hết hạn. Sau 409 do sai mã, thao tác Nhận diện lại gọi identify cho đúng bo. Khi mất phản hồi, Thử lại chỉ tải lại danh sách discoveries, pairings và trạng thái credential của bộ thu đã chọn. HTTP 204 của confirm chưa phải xác nhận Pi đã lưu khóa. Không thay đổi DTO hoặc quyền truy cập.
+
+**TESTED** GatewayCredentialTests dùng PostgreSQL tạm kiểm tra chữ ký, phát lại, quyền, mã sai, xác nhận và giao khóa. **UNVERIFIED** đèn ACT, mạng và ghép xuyên suốt trên Pi thật.
+
+### Ghép lại Raspberry Pi
+
+Cùng quyền ManageDevices và các đường dẫn Auto Discovery. Không thay đổi giao thức Pi.
+
+1. GET `/api/gateways/discoveries` trả thêm `boundGatewayId` khi đã biết Gateway từng ghép với bo và `rePair` cho lượt nhận diện của Admin hiện tại. Sau khi cài lại, Pi dùng fingerprint mới. Fingerprint đã nhận khóa không được dùng lại.
+2. POST `/api/gateways/{gatewayId}/discoveries/{fingerprint}/identify` gửi `gatewayCode`, `serialNumber`, `rePair: true`. POST cùng đường dẫn kết thúc bằng `/confirm` gửi lại ba trường này cùng `boardSerial`, `verificationId` và `pattern` do Admin quan sát. Trả 204. Bỏ qua trường rePair hoặc gửi false chỉ phù hợp với ghép lần đầu. Vé tệp không dùng để thay khóa.
+3. GET `/api/gateways/pairings` trả thêm `rePair` cho phiên đang mở. Có thể DELETE phiên trước khi Pi xác nhận. Quyền sai trả 403. Trạng thái khóa, bo hoặc phiên không phù hợp trả 409. Nếu xác thực phiên thiết bị thất bại hoặc phiên đã hủy, Pi không nhận được khóa.
+4. POST `/api/device/pi-pairings/{id}/poll` tiếp tục dùng proof và receivedKey qua HTTPS. DELIVER chỉ trả khóa dự kiến cho Pi. PAIRED xác nhận giao dịch đã hoàn tất. Không chuyển khóa cho trình duyệt. Các yêu cầu lặp với khóa đã lưu không tạo khóa thứ hai.

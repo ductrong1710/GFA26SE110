@@ -5,7 +5,6 @@ using FarmMonitoring.Infrastructure;
 using FarmMonitoring.Infrastructure.BackgroundJobs;
 using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.AspNetCore.HttpOverrides;
-using Microsoft.AspNetCore.RateLimiting;
 using System.Net;
 using System.Threading.RateLimiting;
 
@@ -83,6 +82,8 @@ builder.Services.AddApiServices();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("pi-discovery", context => RecoveryIpLimit(context, 900));
+    options.AddPolicy("pi-pairing", context => RecoveryIpLimit(context, 300));
     options.AddPolicy("recovery-issue", context => RecoveryIpLimit(context, 30));
     options.AddPolicy("recovery-verify", context => RecoveryIpLimit(context, 100));
 });

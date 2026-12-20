@@ -3,7 +3,6 @@ using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Application.Interfaces;
-using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -65,8 +64,8 @@ public sealed partial class ElectronicRentalRepository
                 !verified.TryGetValue(x.OrderCode, out var proof) ||
                 !PayOsService.IsInactiveUnpaid(proof, x.OrderCode, x.PaymentLinkId, x.AmountVnd)))
             throw new ConflictException("Trạng thái thanh toán đã thay đổi trong khi đối soát.");
-        var acceptance = await RequireAcceptedAsync(db, rental, ct);
         var document = Latest(rental)!;
+        var acceptance = await RequireAcceptedAsync(db, new RentalSignoff(rental, document.AcceptedAt), ct);
         var terms = await db.Set<RentalTermsVersion>().AsNoTracking().SingleAsync(x => x.Id == document.TermsVersionId, ct);
         // Never upgrade a historical decision from the latest configuration or a new wording rule.
         var applies = terms.NonPaymentForfeiture && document.AcceptedAt.HasValue &&

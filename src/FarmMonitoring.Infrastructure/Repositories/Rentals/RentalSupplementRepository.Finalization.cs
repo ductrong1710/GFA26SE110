@@ -25,8 +25,9 @@ public sealed partial class RentalSupplementRepository
     private static FinalView ToFinalView(RentalSupplementFinalQuote row) =>
         new(row.Version, row.Sha256, row.ExpiresAt, row.AcceptedAt, row.ConfirmationPdf is not null, ReadFinal(row), row.PdfSha256);
 
-    internal static FinalSnapshot ReadFinal(RentalSupplementFinalQuote row) =>
-        JsonSerializer.Deserialize<FinalSnapshot>(row.SnapshotJson, Json)!;
+    internal static FinalSnapshot ReadFinal(RentalSupplementFinalQuote row) => ReadFinal(row.SnapshotJson);
+
+    private static FinalSnapshot ReadFinal(string json) => JsonSerializer.Deserialize<FinalSnapshot>(json, Json)!;
 
     private static async Task<InstallationAcceptance> AcceptedReportAsync(AppDbContext db, RentalSupplement request, CancellationToken ct)
     {
@@ -166,14 +167,8 @@ public sealed partial class RentalSupplementRepository
             }
             else if (callback.Success && callback.Code == "00")
             {
-                var identity = provider is not null && provider.Status == "Paid" && provider.OrderCode == row.OrderCode &&
-                    provider.AmountVnd == row.AmountVnd && provider.AmountPaid == row.AmountVnd &&
-                    (row.PaymentLinkId is null || provider.PaymentLinkId == row.PaymentLinkId);
-                row.ProviderCode = callback.Code;
-                row.ProviderReference = callback.Reference;
-                row.ProviderAmountVnd = callback.Amount;
-                row.ProviderPaymentLinkId = callback.PaymentLinkId;
-                row.ProviderTransactionDateTime = callback.TransactionDateTime;
+                var identity = MatchesPaidProvider(row, provider);
+                RecordProviderDetails(row, callback);
                 var other = await FinalAttempts(db, request.Id).AnyAsync(x => x.Id != row.Id && (x.Status == "CREATING" ||
                     x.Status == "PENDING" || x.Status == "RECONCILIATION_REQUIRED" || x.Status == "SUCCEEDED"), ct);
                 if (!other && quote.AcceptedAt != null && callback.Amount == quote.AmountVnd && callback.Amount == row.AmountVnd &&

@@ -2,7 +2,6 @@ using System.Text.Json;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.DeviceIntegration.DriverCatalog;
 using FarmMonitoring.Domain.Entities;
-using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;

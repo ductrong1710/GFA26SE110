@@ -1,6 +1,5 @@
 using System.Text.Json;
 using FarmMonitoring.Application.Common;
-using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;

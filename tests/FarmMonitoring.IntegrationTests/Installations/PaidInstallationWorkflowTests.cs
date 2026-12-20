@@ -1362,37 +1362,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         if (stopAfterDecisionRace) return;
         if (balanceRecovery is not null)
         {
-            var before = await ReadAsync(await signingOwner.GetAsync(contract));
-            var deadlines = finalScope.ServiceProvider.GetRequiredService<ElectronicRentalRepository>();
-            var attempts = finalDb.Set<PayOsTransaction>().Where(x => x.ElectronicRentalId == electronicRental.Id);
-            if (balanceRecovery == "LostResponse")
-            {
-                var first = await attempts.AsNoTracking().SingleAsync();
-                Assert.Equal("RECONCILIATION_REQUIRED", before.GetProperty("paymentStage").GetString());
-                await attempts.ExecuteUpdateAsync(s => s.SetProperty(x => x.CreatedAt, DateTimeOffset.UtcNow.AddMinutes(-5)));
-                await deadlines.ProcessDeadlinesAsync(provider, default);
-                await deadlines.ProcessDeadlinesAsync(provider, default);
-                var recovered = await attempts.AsNoTracking().SingleAsync();
-                Assert.Equal(first.OrderCode, recovered.OrderCode);
-                Assert.Equal("PENDING", recovered.Status);
-                Assert.Equal(1, provider.Creates);
-            }
-            else
-            {
-                Assert.Equal("LINK_CREATION_FAILED", before.GetProperty("paymentStage").GetString());
-                Assert.True((await ReadAsync(await admin.GetAsync(contract))).GetProperty("canCheckout").GetBoolean());
-                Assert.Empty(await attempts.AsNoTracking().ToArrayAsync());
-                Assert.Equal(0, provider.Creates);
-                var adminId = await finalDb.Users.Where(x => x.Email == "admin@example.com").Select(x => x.Id).SingleAsync();
-                var notices = finalDb.Notifications.Where(x => x.UserId == adminId && x.Message.Contains($"HĐ-{electronicRental.Id}"));
-                Assert.Equal(1, await notices.CountAsync(x => x.Subject == "Chưa tạo được link thanh toán tiền thuê"));
-                clock.FixedUtcNow = DateTimeOffset.UtcNow.AddHours(12);
-                var controlled = new ElectronicRentalRepository(finalDb, clock);
-                await controlled.ProcessDeadlinesAsync(provider, default);
-                await controlled.ProcessDeadlinesAsync(provider, default);
-                Assert.Equal(1, await notices.CountAsync(x => x.Subject == "Chưa tạo được link thanh toán tiền thuê"));
-                Assert.False(await notices.AnyAsync(x => x.Subject == "Nhắc thanh toán tiền thuê còn lại"));
-            }
+            await VerifyBalanceRecoveryAsync(balanceRecovery, signingOwner, admin, contract, finalDb, electronicRental,
+                finalScope.ServiceProvider.GetRequiredService<ElectronicRentalRepository>(), provider, clock);
             return;
         }
         Assert.Equal("AWAITING_RENTAL_BALANCE", (await Work()).GetProperty("status").GetString());
@@ -1504,6 +1475,20 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             Assert.NotEqual(staleOrder, order);
             Assert.Equal(order, repeated.GetProperty("orderCode").GetInt64());
             Assert.Equal(115500, checkout.GetProperty("amountVnd").GetInt64());
+            var createsBeforeReplay = provider.Creates;
+            Assert.Equal(HttpStatusCode.NotFound, (await otherOwner.GetAsync(contract)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await otherOwner.GetAsync(contract + "/payments")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await otherOwner.PostAsync(contract + $"/payments/{order}/reconcile", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await signingOwner.PostAsync(contract + $"/payments/{long.MaxValue}/reconcile", null)).StatusCode);
+            var replays = await Task.WhenAll(Enumerable.Range(0, 4).Select(async _ =>
+                await ReadAsync(await admin.PostAsync(contract + "/checkout", null))));
+            Assert.All(replays, replay =>
+            {
+                Assert.Equal(order, replay.GetProperty("orderCode").GetInt64());
+                Assert.Equal(115500, replay.GetProperty("amountVnd").GetInt64());
+                Assert.Equal(checkout.GetProperty("paymentLinkId").GetString(), replay.GetProperty("paymentLinkId").GetString());
+            });
+            Assert.Equal(createsBeforeReplay, provider.Creates);
             var token = await finalDb.Set<PayOsTransaction>().Where(x => x.OrderCode == order).Select(x => x.PublicStatusToken).SingleAsync();
             Assert.Equal("PENDING", (await ReadAsync(await signingOwner.GetAsync("/api/payments/payos/public/" + token))).GetProperty("status").GetString());
             var issuedSetup = finalDb.Set<InstallationDeviceSetup>().Where(x => x.StockSerial.Report.JobId == jobId && x.ReleasedAt == null);
@@ -1512,6 +1497,12 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
                 "b11-mock", clock.GetUtcNow().ToString("O"));
             for (var repeat = 0; repeat < 2; repeat++)
                 Assert.Equal(HttpStatusCode.OK, (await signingOwner.PostAsJsonAsync("/api/payments/payos/webhook", payment, new JsonSerializerOptions())).StatusCode);
+            await Task.WhenAll(Enumerable.Range(0, 4).Select(async _ =>
+            {
+                using var response = await signingOwner.PostAsJsonAsync("/api/payments/payos/webhook", payment, new JsonSerializerOptions());
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            }));
+            Assert.Equal(createsBeforeReplay, provider.Creates);
             Assert.Equal(1, await finalDb.Set<PayOsTransaction>().CountAsync(x => x.OrderCode == order && x.Status == "SUCCEEDED"));
             Assert.Equal("ACTIVATION_REQUIRED", (await ReadAsync(await signingOwner.GetAsync(contract))).GetProperty("status").GetString());
             Assert.Equal(BoundaryGeometry.Serialize(actualZone), await finalDb.Zones.Where(x => x.Id == assignedZone).Select(x => x.BoundaryGeoJson).SingleAsync());
@@ -1524,8 +1515,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             Assert.Equal(HttpStatusCode.OK, list.StatusCode);
             Assert.Contains("electronicRentalId", await list.Content.ReadAsStringAsync());
         }
-        var active = await ReadAsync(await signingOwner.GetAsync(contract));
-        Assert.Equal("ACTIVE", active.GetProperty("status").GetString());
+        var active = await VerifyActiveContractAsync(signingOwner, contract);
         Assert.Equal(BoundaryGeometry.Serialize(actualFarm), await finalDb.Farms.Where(x => x.Id == farmKey).Select(x => x.BoundaryGeoJson).SingleAsync());
         Assert.Equal(BoundaryGeometry.Serialize(actualZone), await finalDb.Zones.Where(x => x.Id == assignedZone).Select(x => x.BoundaryGeoJson).SingleAsync());
         Assert.Equal(originalPdf, await signingOwner.GetByteArrayAsync(contract + "/documents/1"));
@@ -1537,20 +1527,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(SensorReadingPurpose.InstallationTest, await finalDb.SensorReadings.Where(x => x.InstallationJobId == jobId && x.SourceRecordKey == "fresh")
             .Select(x => x.Purpose).SingleAsync());
         Assert.Equal(1, await finalDb.Set<RentalContract>().CountAsync(x => x.InstallationJobId == jobId));
-        var zoneTerm = await finalDb.Set<ElectronicRentalZone>().Include(x => x.Serials)
-            .SingleAsync(x => x.Rental.ProposalId == proposalId);
-        Assert.Single(zoneTerm.Serials);
-        Assert.Equal(activation.ToOffset(TimeSpan.FromHours(7)).AddMonths(prepaid ? 9 : 3), zoneTerm.EndsAt);
-        if (prepaid)
-        {
-            var schedule = await finalDb.MaintenanceSchedules.SingleAsync(x => x.ElectronicRentalZoneId == zoneTerm.Id);
-            var due = activation.ToOffset(TimeSpan.FromHours(7)).AddMonths(3).ToUniversalTime();
-            Assert.Equal(due.AddDays(-7), schedule.NextDueAt);
-            var maintenance = new FarmMonitoring.Infrastructure.Persistence.Repositories.MaintenanceScheduleRepository(finalDb);
-            Assert.Equal(1, await maintenance.ProcessDueAsync(schedule.Id, schedule.NextDueAt, default));
-            Assert.Equal(0, await maintenance.ProcessDueAsync(schedule.Id, due.AddDays(-7), default));
-            Assert.Single(await finalDb.MaintenanceOccurrences.Where(x => x.ScheduleId == schedule.Id && x.JobId == null).ToArrayAsync());
-        }
+        var zoneTerm = await VerifyZoneTermAsync(finalDb, proposalId, activation, prepaid);
         if (expansion)
         {
             using var expansionEngineer = await LoginAsync("engineer@example.com");
@@ -1559,48 +1536,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             int? existingUavGatewayId = null, existingSensorGatewayId = null, existingUavGatewaySerialId = null;
             if (registerGatewayDuringExpansion)
             {
-                var oldSensorSetup = await finalDb.Set<InstallationDeviceSetup>().Include(x => x.StockSerial).ThenInclude(x => x.Device)
-                    .SingleAsync(x => finalDb.Set<InstallationTrip>().Any(t => t.Id == x.TripId && t.JobId == jobId) &&
-                        x.ZoneId == assignedZone && x.SensorNodeId != null && x.ReleasedAt == null);
-                var existingUavGateway = new Gateway { Code = code + "-farm-uav-gw", Name = "Existing Farm UAV Gateway",
-                    GatewayType = "UAV_GATEWAY", Status = "READY", IsActive = true, CreatedAt = DateTimeOffset.UtcNow };
-                var existingSensorGateway = new Gateway { Code = code + "-zone-a-sg", Name = "Zone A Sensor Gateway",
-                    GatewayType = "SENSOR_GATEWAY", Status = "READY", IsActive = true, CreatedAt = DateTimeOffset.UtcNow };
-                finalDb.Gateways.AddRange(existingUavGateway, existingSensorGateway);
-                await finalDb.SaveChangesAsync();
-                var uavSerialDevice = new InventoryDevice { ProductId = oldSensorSetup.StockSerial.Device.ProductId,
-                    StockImportId = oldSensorSetup.StockSerial.Device.StockImportId, DeviceCode = code + "-farm-uav-serial", Status = InventoryDeviceStatus.Issued };
-                var sensorGatewaySerialDevice = new InventoryDevice { ProductId = oldSensorSetup.StockSerial.Device.ProductId,
-                    StockImportId = oldSensorSetup.StockSerial.Device.StockImportId, DeviceCode = code + "-zone-a-sg-serial", Status = InventoryDeviceStatus.Issued };
-                finalDb.Set<InventoryDevice>().AddRange(uavSerialDevice, sensorGatewaySerialDevice);
-                await finalDb.SaveChangesAsync();
-                var uavSerial = new InstallationStockSerial { ReportId = oldSensorSetup.StockSerial.ReportId,
-                    InventoryDeviceId = uavSerialDevice.Id, ProposalLineId = oldSensorSetup.StockSerial.ProposalLineId };
-                var sensorGatewaySerial = new InstallationStockSerial { ReportId = oldSensorSetup.StockSerial.ReportId,
-                    InventoryDeviceId = sensorGatewaySerialDevice.Id, ProposalLineId = oldSensorSetup.StockSerial.ProposalLineId };
-                finalDb.Set<InstallationStockSerial>().AddRange(uavSerial, sensorGatewaySerial);
-                await finalDb.SaveChangesAsync();
-                var uavSetup = new InstallationDeviceSetup { StockSerialId = uavSerial.Id, TripId = oldSensorSetup.TripId,
-                    ZoneId = assignedZone, GatewayId = existingUavGateway.Id, Latitude = 10, Longitude = 106,
-                    FunctionalCheck = true, ConfiguredAt = DateTimeOffset.UtcNow };
-                var sensorGatewaySetup = new InstallationDeviceSetup { StockSerialId = sensorGatewaySerial.Id,
-                    TripId = oldSensorSetup.TripId, ZoneId = assignedZone, GatewayId = existingSensorGateway.Id,
-                    Latitude = 10, Longitude = 106, FunctionalCheck = true, ConfiguredAt = DateTimeOffset.UtcNow };
-                finalDb.Set<InstallationDeviceSetup>().AddRange(uavSetup, sensorGatewaySetup);
-                await finalDb.SaveChangesAsync();
-                finalDb.Set<ElectronicRentalFarmSerial>().Add(new ElectronicRentalFarmSerial
-                    { ElectronicRentalId = zoneTerm.ElectronicRentalId, SetupId = uavSetup.Id });
-                finalDb.Set<RentalInstalledSerial>().Add(new RentalInstalledSerial
-                    { RentalZoneId = zoneTerm.Id, SetupId = sensorGatewaySetup.Id });
-                finalDb.GatewaySensorRegistrations.Add(new GatewaySensorRegistration
-                {
-                    UavGatewayId = existingUavGateway.Id, SensorGatewayId = existingSensorGateway.Id,
-                    SensorNodeId = oldSensorSetup.SensorNodeId!.Value, RegisteredAt = DateTimeOffset.UtcNow, RegisteredByUserId = techId
-                });
-                await finalDb.SaveChangesAsync();
-                existingUavGatewayId = existingUavGateway.Id;
-                existingSensorGatewayId = existingSensorGateway.Id;
-                existingUavGatewaySerialId = uavSerial.Id;
+                (existingUavGatewayId, existingSensorGatewayId, existingUavGatewaySerialId) =
+                    await SeedExpansionGatewaysAsync(finalDb, jobId, assignedZone, code, zoneTerm, techId);
             }
             await VerifyZoneExpansionAsync(finalDb, admin, signingOwner, otherOwner, expansionEngineer, tech, techId, trip,
                 farmKey, zoneTerm, code, image, contract, originalPdf, clock, CreateRoutedClient, edge == "zone-late",
@@ -1630,6 +1567,119 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(HttpStatusCode.NoContent, await Action("finish-return"));
         await VerifyRentalSupplementAsync(finalDb, admin, signingOwner, otherOwner, tech, techId, trip, zoneTerm, typeId, code, image,
             zeroService, edge, clock, CreateRoutedClient, rentalSupplementGatewayScenario, provider, forceSupplementOrderCollision);
+    }
+
+    private static async Task VerifyBalanceRecoveryAsync(string balanceRecovery, HttpClient signingOwner, HttpClient admin,
+        string contract, AppDbContext finalDb, ElectronicRental electronicRental, ElectronicRentalRepository deadlines,
+        PayOsRentalDepositTests.AdjustedCheckoutProvider provider, TestClock clock)
+    {
+        var before = await ReadAsync(await signingOwner.GetAsync(contract));
+        var attempts = finalDb.Set<PayOsTransaction>().Where(x => x.ElectronicRentalId == electronicRental.Id);
+        if (balanceRecovery == "LostResponse")
+        {
+            var first = await attempts.AsNoTracking().SingleAsync();
+            Assert.Equal("RECONCILIATION_REQUIRED", before.GetProperty("paymentStage").GetString());
+            await attempts.ExecuteUpdateAsync(s => s.SetProperty(x => x.CreatedAt, DateTimeOffset.UtcNow.AddMinutes(-5)));
+            await deadlines.ProcessDeadlinesAsync(provider, default);
+            await deadlines.ProcessDeadlinesAsync(provider, default);
+            var recovered = await attempts.AsNoTracking().SingleAsync();
+            Assert.Equal(first.OrderCode, recovered.OrderCode);
+            Assert.Equal("PENDING", recovered.Status);
+            Assert.Equal(1, provider.Creates);
+        }
+        else
+        {
+            Assert.Equal("LINK_CREATION_FAILED", before.GetProperty("paymentStage").GetString());
+            Assert.True((await ReadAsync(await admin.GetAsync(contract))).GetProperty("canCheckout").GetBoolean());
+            Assert.Empty(await attempts.AsNoTracking().ToArrayAsync());
+            Assert.Equal(0, provider.Creates);
+            var adminId = await finalDb.Users.Where(x => x.Email == "admin@example.com").Select(x => x.Id).SingleAsync();
+            var notices = finalDb.Notifications.Where(x => x.UserId == adminId && x.Message.Contains($"HĐ-{electronicRental.Id}"));
+            Assert.Equal(1, await notices.CountAsync(x => x.Subject == "Chưa tạo được link thanh toán tiền thuê"));
+            clock.FixedUtcNow = DateTimeOffset.UtcNow.AddHours(12);
+            var controlled = new ElectronicRentalRepository(finalDb, clock);
+            await controlled.ProcessDeadlinesAsync(provider, default);
+            await controlled.ProcessDeadlinesAsync(provider, default);
+            Assert.Equal(1, await notices.CountAsync(x => x.Subject == "Chưa tạo được link thanh toán tiền thuê"));
+            Assert.False(await notices.AnyAsync(x => x.Subject == "Nhắc thanh toán tiền thuê còn lại"));
+        }
+    }
+
+    private static async Task<JsonElement> VerifyActiveContractAsync(HttpClient signingOwner, string contract)
+    {
+        var active = await ReadAsync(await signingOwner.GetAsync(contract));
+        Assert.Equal("ACTIVE", active.GetProperty("status").GetString());
+        var listed = (await ReadAsync(await signingOwner.GetAsync("/api/electronic-rentals")))
+            .EnumerateArray().Single(x => x.GetProperty("id").GetInt32() == active.GetProperty("id").GetInt32());
+        Assert.Equal("ACTIVE", listed.GetProperty("status").GetString());
+        Assert.Equal(active.GetProperty("farmEndsAt").GetDateTimeOffset(), listed.GetProperty("farmEndsAt").GetDateTimeOffset());
+        Assert.Equal(active.GetProperty("zonePeriods").GetRawText(), listed.GetProperty("zonePeriods").GetRawText());
+        return active;
+    }
+
+    private static async Task<ElectronicRentalZone> VerifyZoneTermAsync(AppDbContext finalDb, int proposalId,
+        DateTimeOffset activation, bool prepaid)
+    {
+        var zoneTerm = await finalDb.Set<ElectronicRentalZone>().Include(x => x.Serials)
+            .SingleAsync(x => x.Rental.ProposalId == proposalId);
+        Assert.Single(zoneTerm.Serials);
+        Assert.Equal(activation.ToOffset(TimeSpan.FromHours(7)).AddMonths(prepaid ? 9 : 3), zoneTerm.EndsAt);
+        if (prepaid)
+        {
+            var schedule = await finalDb.MaintenanceSchedules.SingleAsync(x => x.ElectronicRentalZoneId == zoneTerm.Id);
+            var due = activation.ToOffset(TimeSpan.FromHours(7)).AddMonths(3).ToUniversalTime();
+            Assert.Equal(due.AddDays(-7), schedule.NextDueAt);
+            var maintenance = new FarmMonitoring.Infrastructure.Persistence.Repositories.MaintenanceScheduleRepository(finalDb);
+            Assert.Equal(1, await maintenance.ProcessDueAsync(schedule.Id, schedule.NextDueAt, default));
+            Assert.Equal(0, await maintenance.ProcessDueAsync(schedule.Id, due.AddDays(-7), default));
+            Assert.Single(await finalDb.MaintenanceOccurrences.Where(x => x.ScheduleId == schedule.Id && x.JobId == null).ToArrayAsync());
+        }
+        return zoneTerm;
+    }
+
+    private static async Task<(int UavGateway, int SensorGateway, int Serial)> SeedExpansionGatewaysAsync(
+        AppDbContext finalDb, int jobId, int assignedZone, string code, ElectronicRentalZone zoneTerm, int techId)
+    {
+        var oldSensorSetup = await finalDb.Set<InstallationDeviceSetup>().Include(x => x.StockSerial).ThenInclude(x => x.Device)
+            .SingleAsync(x => finalDb.Set<InstallationTrip>().Any(t => t.Id == x.TripId && t.JobId == jobId) &&
+                x.ZoneId == assignedZone && x.SensorNodeId != null && x.ReleasedAt == null);
+        var existingUavGateway = new Gateway { Code = code + "-farm-uav-gw", Name = "Existing Farm UAV Gateway",
+            GatewayType = "UAV_GATEWAY", Status = "READY", IsActive = true, CreatedAt = DateTimeOffset.UtcNow };
+        var existingSensorGateway = new Gateway { Code = code + "-zone-a-sg", Name = "Zone A Sensor Gateway",
+            GatewayType = "SENSOR_GATEWAY", Status = "READY", IsActive = true, CreatedAt = DateTimeOffset.UtcNow };
+        finalDb.Gateways.AddRange(existingUavGateway, existingSensorGateway);
+        await finalDb.SaveChangesAsync();
+        var uavSerialDevice = new InventoryDevice { ProductId = oldSensorSetup.StockSerial.Device.ProductId,
+            StockImportId = oldSensorSetup.StockSerial.Device.StockImportId, DeviceCode = code + "-farm-uav-serial", Status = InventoryDeviceStatus.Issued };
+        var sensorGatewaySerialDevice = new InventoryDevice { ProductId = oldSensorSetup.StockSerial.Device.ProductId,
+            StockImportId = oldSensorSetup.StockSerial.Device.StockImportId, DeviceCode = code + "-zone-a-sg-serial", Status = InventoryDeviceStatus.Issued };
+        finalDb.Set<InventoryDevice>().AddRange(uavSerialDevice, sensorGatewaySerialDevice);
+        await finalDb.SaveChangesAsync();
+        var uavSerial = new InstallationStockSerial { ReportId = oldSensorSetup.StockSerial.ReportId,
+            InventoryDeviceId = uavSerialDevice.Id, ProposalLineId = oldSensorSetup.StockSerial.ProposalLineId };
+        var sensorGatewaySerial = new InstallationStockSerial { ReportId = oldSensorSetup.StockSerial.ReportId,
+            InventoryDeviceId = sensorGatewaySerialDevice.Id, ProposalLineId = oldSensorSetup.StockSerial.ProposalLineId };
+        finalDb.Set<InstallationStockSerial>().AddRange(uavSerial, sensorGatewaySerial);
+        await finalDb.SaveChangesAsync();
+        var uavSetup = new InstallationDeviceSetup { StockSerialId = uavSerial.Id, TripId = oldSensorSetup.TripId,
+            ZoneId = assignedZone, GatewayId = existingUavGateway.Id, Latitude = 10, Longitude = 106,
+            FunctionalCheck = true, ConfiguredAt = DateTimeOffset.UtcNow };
+        var sensorGatewaySetup = new InstallationDeviceSetup { StockSerialId = sensorGatewaySerial.Id,
+            TripId = oldSensorSetup.TripId, ZoneId = assignedZone, GatewayId = existingSensorGateway.Id,
+            Latitude = 10, Longitude = 106, FunctionalCheck = true, ConfiguredAt = DateTimeOffset.UtcNow };
+        finalDb.Set<InstallationDeviceSetup>().AddRange(uavSetup, sensorGatewaySetup);
+        await finalDb.SaveChangesAsync();
+        finalDb.Set<ElectronicRentalFarmSerial>().Add(new ElectronicRentalFarmSerial
+            { ElectronicRentalId = zoneTerm.ElectronicRentalId, SetupId = uavSetup.Id });
+        finalDb.Set<RentalInstalledSerial>().Add(new RentalInstalledSerial
+            { RentalZoneId = zoneTerm.Id, SetupId = sensorGatewaySetup.Id });
+        finalDb.GatewaySensorRegistrations.Add(new GatewaySensorRegistration
+        {
+            UavGatewayId = existingUavGateway.Id, SensorGatewayId = existingSensorGateway.Id,
+            SensorNodeId = oldSensorSetup.SensorNodeId!.Value, RegisteredAt = DateTimeOffset.UtcNow, RegisteredByUserId = techId
+        });
+        await finalDb.SaveChangesAsync();
+        return (existingUavGateway.Id, existingSensorGateway.Id, uavSerial.Id);
     }
 
     private static async Task VerifyGatewayMetadataPreservesStockSetupAsync(AppDbContext db, HttpClient admin, int stockSerialId, string code)
@@ -2687,6 +2737,12 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(2, history[0].GetProperty("version").GetInt32());
         Assert.NotEqual(JsonValueKind.Null, history[0].GetProperty("acceptedAt").ValueKind);
         Assert.NotEqual(JsonValueKind.Null, history[1].GetProperty("revokedAt").ValueKind);
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync(endpoint + "/document-history")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync(endpoint + "/documents/1")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(endpoint + "/documents/1")).StatusCode);
+        var signed = await owner.GetByteArrayAsync(endpoint + "/documents/2?confirmation=true");
+        Assert.True(signed.AsSpan().StartsWith("%PDF"u8));
+        Assert.NotEqual(await owner.GetByteArrayAsync(endpoint + "/documents/2"), signed);
     }
 
     [Theory]

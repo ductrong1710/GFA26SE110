@@ -23,6 +23,11 @@ Test failures fail the job. TRX reports are uploaded even after a failing test
 step and kept for 14 days. If restore/build fails before tests run, there may be
 no test report; inspect that step's log in Actions.
 
+The aggregate job uses `scripts/ci/summarize.py` with the discovery plan,
+per-job metadata and TRX reports. The previous standalone PowerShell summary
+and its self-test have been retired. Run `python -B -m unittest discover -s scripts/ci`
+from the backend root to verify the current reporting and coverage checks.
+
 ## Installation regression fixtures
 
 The paid-installation workflow tests exercise the MF01 return-visit downgrade

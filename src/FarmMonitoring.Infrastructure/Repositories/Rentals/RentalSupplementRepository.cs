@@ -58,21 +58,11 @@ public sealed partial class RentalSupplementRepository(AppDbContext db, TimeProv
             x.Rental.Request!.Farm.IsActive && farms.Contains(x.Rental.RentalContract.FarmId));
     }
 
-    private async Task<ZoneView> ZoneViewAsync(ElectronicRentalZone zone, CancellationToken ct)
-    {
-        var pair = await db.Zones.Where(x => x.Id == zone.ZoneId).Select(x => new { x.Name, Farm = x.Farm.Name }).SingleAsync(ct);
-        var crop = await CropConversionRepository.CurrentCropAsync(db, zone, ct);
-        var current = await db.Set<RentalSupplement>().Where(x => x.RentalZoneId == zone.Id &&
-            x.Status != RentalSupplementStatus.Cancelled && x.Status != RentalSupplementStatus.Rejected &&
-            x.Status != RentalSupplementStatus.Activated).Select(x => (int?)x.Id).SingleOrDefaultAsync(ct);
-        return new(zone.ZoneId, zone.ElectronicRentalId, pair.Farm, pair.Name, crop, zone.EndsAt, current);
-    }
-
     public async Task<ZoneView?> EligibleAsync(int actor, int zone, CancellationToken ct)
     {
         if (await IsAdminAsync(actor, ct)) return null;
-        var row = await ActiveZones(actor, clock.GetUtcNow()).AsNoTracking().SingleOrDefaultAsync(x => x.ZoneId == zone, ct);
-        return row is null ? null : await ZoneViewAsync(row, ct);
+        var zones = await ZoneViewsAsync(ActiveZones(actor, clock.GetUtcNow()).Where(x => x.ZoneId == zone), ct);
+        return zones.Values.SingleOrDefault();
     }
 
     private IQueryable<RentalSupplement> Scope(int actor, bool admin) => db.Set<RentalSupplement>().Where(x =>
@@ -82,7 +72,9 @@ public sealed partial class RentalSupplementRepository(AppDbContext db, TimeProv
     {
         if (write)
             await db.Database.ExecuteSqlInterpolatedAsync($"""SELECT "Id" FROM rental_supplements WHERE "Id" = {id} FOR UPDATE""", ct);
-        return await Scope(actor, admin).Include(x => x.RentalZone).Include(x => x.Lines).Include(x => x.Quotes)
+        IQueryable<RentalSupplement> rows = Scope(actor, admin).Include(x => x.RentalZone).Include(x => x.Quotes);
+        if (write) rows = rows.Include(x => x.Lines);
+        return await rows
             .SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Không tìm thấy yêu cầu thuê bổ sung.");
     }
 
@@ -99,41 +91,23 @@ public sealed partial class RentalSupplementRepository(AppDbContext db, TimeProv
                 || db.Zones.Any(z => z.Id == x.RentalZone.ZoneId && (z.Name.ToLower().Contains(value) || z.Farm.Name.ToLower().Contains(value))));
         }
         var count = await rows.CountAsync(ct);
-        var page = await rows.Include(x => x.RentalZone).Include(x => x.Lines).Include(x => x.Quotes)
-            .OrderByDescending(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToArrayAsync(ct);
-        var views = new List<View>();
-        foreach (var row in page) views.Add(await ViewAsync(row, admin, ct));
-        return new(views, count, query.Page, query.PageSize);
+        var page = rows.OrderByDescending(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize);
+        return new(await ViewsAsync(page, admin, ct), count, query.Page, query.PageSize);
     }
 
     public async Task<IReadOnlyList<View>> ContractAsync(int actor, int contract, CancellationToken ct)
     {
         var admin = await IsAdminAsync(actor, ct);
-        var rows = await Scope(actor, admin).AsNoTracking().Where(x => x.RentalZone.ElectronicRentalId == contract &&
-            x.Status == RentalSupplementStatus.Activated).Include(x => x.RentalZone).Include(x => x.Quotes).Include(x => x.Lines)
-            .OrderByDescending(x => x.Id).ToArrayAsync(ct);
-        var views = new List<View>();
-        foreach (var row in rows) views.Add(await ViewAsync(row, admin, ct));
-        return views;
+        var rows = Scope(actor, admin).Where(x => x.RentalZone.ElectronicRentalId == contract &&
+            x.Status == RentalSupplementStatus.Activated);
+        return await ViewsAsync(rows, admin, ct);
     }
 
     public async Task<View> GetAsync(int actor, int id, CancellationToken ct)
     {
         var admin = await IsAdminAsync(actor, ct);
-        return await ViewAsync(await FindAsync(actor, admin, id, false, ct), admin, ct);
-    }
-
-    private async Task<View> ViewAsync(RentalSupplement row, bool admin, CancellationToken ct)
-    {
-        var owner = await db.Users.Where(x => x.Id == row.OwnerId).Select(x => x.FullName).SingleAsync(ct);
-        var installation = await db.InstallationRequests.Where(x => x.RentalSupplementId == row.Id).Select(x => (int?)x.Id).SingleOrDefaultAsync(ct);
-        var job = installation is int requestId ? await db.InstallationJobs.AsNoTracking().SingleOrDefaultAsync(x => x.InstallationRequestId == requestId, ct) : null;
-        var final = await db.Set<RentalSupplementFinalQuote>().AsNoTracking().Where(x => x.RequestId == row.Id).OrderByDescending(x => x.Version).FirstOrDefaultAsync(ct);
-        return new(row.Id, row.Revision, row.Status.ToString(), row.ReviewReason, await ZoneViewAsync(row.RentalZone, ct), owner,
-            await CatalogAsync(row.Lines.Select(x => new LineInput(x.ProductId, x.Quantity)).ToArray(), false, ct),
-            row.Quotes.OrderByDescending(x => x.Version).Select(x => new QuoteView(x.Version, x.Sha256, x.ExpiresAt,
-                x.AcceptedAt, false, ReadQuote(x), x.DeclinedAt, x.DeclineReason)).ToArray(), admin, installation, job?.Id, job?.Status.ToString(),
-            row.AcceptanceId, final is null ? null : ToFinalView(final));
+        var views = await ViewsAsync(Scope(actor, admin).Where(x => x.Id == id), admin, ct);
+        return views.SingleOrDefault() ?? throw new NotFoundException("Không tìm thấy yêu cầu thuê bổ sung.");
     }
 
     private Task<Line[]> CatalogAsync(LineInput[] lines, bool enforce, CancellationToken ct) =>
@@ -285,8 +259,9 @@ public sealed partial class RentalSupplementRepository(AppDbContext db, TimeProv
         await tx.CommitAsync(ct);
     }
 
-    internal static QuoteSnapshot ReadQuote(RentalSupplementQuote quote) =>
-        JsonSerializer.Deserialize<QuoteSnapshot>(quote.SnapshotJson, Json)!;
+    internal static QuoteSnapshot ReadQuote(RentalSupplementQuote quote) => ReadQuote(quote.SnapshotJson);
+
+    private static QuoteSnapshot ReadQuote(string json) => JsonSerializer.Deserialize<QuoteSnapshot>(json, Json)!;
 
     private static void AddWebNotice(AppDbContext db, int actor, string title, string message, DateTimeOffset now) =>
         db.Notifications.Add(new Notification { UserId = actor, Channel = NotificationChannel.WEB, Status = NotificationStatus.UNREAD,

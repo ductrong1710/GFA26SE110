@@ -4,6 +4,7 @@ using FarmMonitoring.Application.Features.Auth;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Domain.Constants;
+using FarmMonitoring.Infrastructure.BackgroundJobs;
 using FarmMonitoring.Infrastructure.Persistence;
 using FarmMonitoring.Infrastructure.Persistence.Repositories;
 using Microsoft.AspNetCore.Hosting;
@@ -14,6 +15,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Npgsql;
 
 namespace FarmMonitoring.IntegrationTests;
@@ -34,6 +36,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public string? InitialMigration { get; init; }
     public IPayOsClient? PaymentProvider { get; init; }
     private bool databaseCreated;
+    private readonly TaskCompletionSource migrated = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public string ConnectionString => new NpgsqlConnectionStringBuilder(adminConnection) { Database = databaseName }.ConnectionString;
 
     private static string GetTestConnection()
@@ -82,6 +85,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         }));
         builder.ConfigureServices(services =>
         {
+            // Resolving Services starts the host before InitializeAsync can migrate the database.
+            // Keep the actual workers, clocks and service scopes, including on child hosts.
+            DeferUntilMigrated<ConsultationAssignmentWorker>(services);
+            DeferUntilMigrated<InstallationTestDeadlineWorker>(services);
             services.AddControllers().AddApplicationPart(typeof(RoleProbeController).Assembly);
             services.RemoveAll<IEmailSender>();
             services.AddSingleton(provider => new TestMailbox(provider.GetRequiredService<EmailDeliverySettings>()) { OnSend = EmailObserver });
@@ -95,6 +102,37 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         });
     }
 
+    private void DeferUntilMigrated<T>(IServiceCollection services) where T : BackgroundService
+    {
+        var registration = services.Single(s => s.ServiceType == typeof(IHostedService) && s.ImplementationType == typeof(T));
+        services.Remove(registration);
+        services.AddSingleton<T>();
+        services.AddSingleton<IHostedService>(provider => new MigratedWorker(
+            provider.GetRequiredService<T>(), migrated.Task, InitialMigration is null ? null : provider.GetRequiredService<IServiceScopeFactory>()));
+    }
+
+    private sealed class MigratedWorker(BackgroundService worker, Task ready, IServiceScopeFactory? historical) : BackgroundService
+    {
+        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        {
+            await ready.WaitAsync(stoppingToken);
+            // Upgrade tests start at an older checkpoint. A later migration can make the schema current.
+            if (historical is not null)
+            {
+                using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+                do
+                {
+                    await using var scope = historical.CreateAsyncScope();
+                    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                    if (!(await db.Database.GetPendingMigrationsAsync(stoppingToken)).Any()) break;
+                } while (await timer.WaitForNextTickAsync(stoppingToken));
+            }
+            await worker.StartAsync(stoppingToken);
+            try { await worker.ExecuteTask!.WaitAsync(stoppingToken); }
+            finally { await worker.StopAsync(CancellationToken.None); }
+        }
+    }
+
     public async Task InitializeAsync()
     {
         await using var connection = new NpgsqlConnection(adminConnection);
@@ -106,6 +144,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await db.GetService<IMigrator>().MigrateAsync(InitialMigration);
+        migrated.SetResult();
         if (!SeedAccounts) return;
         var passwords = scope.ServiceProvider.GetRequiredService<IPasswordService>();
         foreach (var (email, active, roleId) in new[] { (SeedAdminEmail, true, 1), ($"disabled@{SeedAccountDomain}", false, 1), (SeedOwnerEmail, true, 3), (SeedEngineerEmail, true, 4) })

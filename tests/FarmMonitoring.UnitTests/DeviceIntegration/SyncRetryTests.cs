@@ -22,8 +22,8 @@ public class SyncRetryTests
         {
             "ActiveGatewayFarmsAsync" => Task.FromResult(new HashSet<int> { 1 }),
             "FindBatchAsync" => Task.FromResult(batch),
-            "LockChannelsAsync" => Task.FromResult<IReadOnlyList<SensorChannel>>(channels),
-            "FindReadingAsync" => Task.FromResult(readings.SingleOrDefault(x => x.SensorChannelId == (int)args[0]! && x.SourceRecordKey == (string)args[1]!)),
+            "LockSensorsAsync" => Task.FromResult(new LockedSyncSources([channels[0].SensorNode], channels)),
+            "FindReadingsAsync" => Task.FromResult(readings.ToDictionary(x => (x.SensorChannelId, x.SourceRecordKey))),
             "AddReading" => Add(readings, (SensorReading)args[0]!),
             "AddBatch" => batch is null ? batch = (SyncBatch)args[0]! : throw new InvalidOperationException("Duplicate batch"),
             "SaveAsync" => Task.CompletedTask,

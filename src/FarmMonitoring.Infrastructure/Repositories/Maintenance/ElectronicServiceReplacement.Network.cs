@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Json;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Equipment;
-using FarmMonitoring.Application.Features.Installations;
 using FarmMonitoring.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 

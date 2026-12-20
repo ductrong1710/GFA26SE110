@@ -1406,3 +1406,19 @@ Theo [MF01-UC-016](MF01_BUSINESS_WORKFLOWS.md), mỗi Pi chỉ có một phiên 
 ### MF01 – Giới hạn dữ liệu mô phỏng
 
 Chỉ lượt Simulated được bật riêng cho công việc Development mới được dùng thử lập và duyệt báo cáo mà chưa cần ghép UAV. Chỉ khi InstallationSimulation__PaymentJobId và InstallationSimulation__JobId cùng khớp công việc Development, chủ trại mới được xác nhận nghiệm thu mẫu và tiếp tục thanh toán qua PayOS thật. Cần xác nhận riêng rủi ro thu tiền. Giữ kiểm tra quyền, hợp đồng, đặt cọc, số tiền và đối soát. Lượt mẫu không chứng minh kiểm thử phần cứng và không kích hoạt quyền thuê, kể cả khi đã thu đủ. Các điều kiện bay thật và kiểm thử IoT giữ nguyên. Xem MF01_BUSINESS_WORKFLOWS.md.
+
+## Tái cấp phát bộ thu
+
+Chỉ Admin được xác nhận từng bộ thu đã tháo, kiểm định khả dụng và trả kho trong hồ sơ đã hoàn tất. Lần xác nhận chỉ áp dụng cho lần lắp gần nhất của cùng thiết bị. Không cấp nếu còn liên kết, phân bổ, quyền ngoại tuyến, phiên kiểm thử hoặc nhiệm vụ xung đột. Giữ danh tính và khóa API còn hiệu lực của Pi. ESP đã được Pi quản lý cần đúng Pi cũ và một SensorNode mới. Lịch sử và số đo cũ vẫn thuộc Farm cũ. Việc xác nhận tại kho không cấp quyền thu thập, bay hoặc nghiệm thu.
+
+## Điều kiện ghép nối Pi
+
+Quyền ManageDevices của FarmAdministrator áp dụng khi xem, tạo, hủy và duyệt phiên ghép nối. Một bộ thu chỉ có một phiên mở. Không tái sử dụng phiên cho sê-ri khác, cho SENSOR_GATEWAY hoặc để thay thế khóa đã cấp. Chỉ duyệt khi Pi báo trong vòng 60 giây và đúng bộ thu đã chọn. Pi chỉ được kích hoạt khóa sau khi Admin duyệt và Pi xác nhận đã lưu. Không cho ghép cùng sê-ri bo mạch đã được duyệt còn hiệu lực với bộ thu khác. Trường hợp khai báo sai phần cứng cần quản trị viên đối soát. Sê-ri do Pi báo không phải bằng chứng xác thực phần cứng. Bảo vệ thẻ nhớ và vé một lần trước khi sử dụng. Ghép nối không cho phép đọc dữ liệu trang trại hay thực hiện chuyến bay.
+
+**Nhận diện tự động trước ghép nối.** Image chung thay yêu cầu chuẩn bị vé riêng trên từng thẻ. Tệp smartfarm-pairing.json còn hiệu lực như phương thức dự phòng. Chữ ký chỉ chứng minh Pi đang giữ khóa riêng. Sê-ri bo mạch do Pi khai báo và khác với sê-ri vật tư. Chỉ Admin đã yêu cầu nhận diện mới có thể xác nhận đúng bo, đúng Gateway và đúng lượt sau khi Pi báo đã phát tín hiệu. Admin phải trực tiếp kiểm tra đèn. Nhập sai hủy mã hiện tại. Không duyệt tự động. Ghép lần đầu không cấp lại khóa. Không thay đổi phân quyền lắp đặt, quản lý kho, thuê, thu thập hoặc bay.
+
+**Ghép lại trên cùng bo.** Thay quy định chặn tuyệt đối đối với bộ thu đã từng có khóa bằng một thao tác riêng của Admin qua Auto Discovery và đèn ACT. Khi đã có lịch sử ghép thành công, chỉ cho phép cùng sê-ri bo, cùng Gateway và cùng sê-ri kho. Với khóa thủ công chưa gắn sê-ri bo, Admin phải kiểm tra vật lý, đối chiếu kho và xác nhận ACT. Không chuyển bo đã ghép sang bộ thu khác. Khóa bị thu hồi vẫn vô hiệu. Chỉ đổi khóa đang dùng sau khi Pi xác nhận đã lưu khóa mới. Thu hồi quyền ngoại tuyến theo cùng quy tắc đổi khóa thủ công. Các lần ghép bị hủy, hết hạn hoặc xung đột không làm mất khóa đang dùng.
+
+**Hiển thị kết quả ghép Pi.** Chỉ báo thành công khi khóa đang hoạt động gắn với phiên đã hoàn tất của đúng bộ thu và sê-ri kho. Khi còn chờ xác nhận hoặc đang nhận diện lại cùng bo, không báo thành công cho lượt mới. Thời điểm dùng khóa gần nhất và tình trạng trực tuyến là thông tin riêng.
+
+**Phản hồi khi ghép Pi.** Thời hạn do máy chủ quyết định. Đồng hồ và kiểm tra định dạng trên web chỉ hỗ trợ nhập liệu. Nhận diện lại yêu cầu một lượt ACT mới. Thử lại khi có lỗi đường truyền chỉ đọc trạng thái, không tự duyệt, gửi lại mã, hủy phiên hay đổi khóa. Khi theo dõi phiên mới, không dùng xác nhận cũ để kết luận đã ghép lại.

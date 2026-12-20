@@ -128,6 +128,7 @@ public sealed class GatewayCredentialTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.Unauthorized, (await Sync(human, gateway.Id)).StatusCode);
         var status = await Data(await human.GetAsync(Path(gateway.Id) + "/status"));
         Assert.NotEqual(JsonValueKind.Null, status.GetProperty("lastUsedAt").ValueKind);
+        Assert.False(status.TryGetProperty("pairedAt", out var pairedAt) && pairedAt.ValueKind != JsonValueKind.Null);
         Assert.Equal(HttpStatusCode.Unauthorized, (await device.GetAsync(Path(gateway.Id) + "/status")).StatusCode);
     }
 
@@ -357,6 +358,333 @@ public sealed class GatewayCredentialTests(ApiFactory factory)
     }
 
     private static string Path(int id) => $"/api/gateways/{id}/credential";
+    [Fact]
+    public async Task Pi_discovery_verifies_signature_physical_pattern_and_approval_before_first_key()
+    {
+        using var admin = await Login();
+        using var owner = await Login("owner@example.com");
+        using var client = factory.CreateApiClient();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var publicKey = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo());
+        var fingerprint = Convert.ToHexString(SHA256.HashData(key.ExportSubjectPublicKeyInfo()));
+        var proof = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        var proofHash = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(proof)));
+        var boardSerial = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
+        const string root = "https://localhost/api/device/pi-discovery/";
+        const string list = "/api/gateways/discoveries";
+        const string model = "Raspberry Pi 4 Model B Rev 1.5";
+        async Task<string> Challenge() => (await Data(await client.PostAsJsonAsync(root + "challenge", new { publicKey })))
+            .GetProperty("challenge").GetString()!;
+        Task<HttpResponseMessage> Send(string challenge, Guid? shown = null, bool tamper = false, bool canBlink = true)
+        {
+            var message = string.Join('\n', "SmartFarm-Pi-v1", challenge, boardSerial, model, proofHash,
+                canBlink ? "1" : "0", shown?.ToString("D") ?? "");
+            var signature = Convert.ToBase64String(key.SignData(Encoding.ASCII.GetBytes(message), HashAlgorithmName.SHA256,
+                DSASignatureFormat.Rfc3279DerSequence));
+            return client.PostAsJsonAsync(root + "announce", new { publicKey, challenge, boardSerial, model, proofHash,
+                canBlink = tamper ? !canBlink : canBlink, shown, signature });
+        }
+        var gateway = await InventoryPi();
+        var device = new { gatewayCode = gateway.Code, gateway.SerialNumber };
+        var path = $"/api/gateways/{gateway.Id}/discoveries/{fingerprint}";
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync(list)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(root.Replace("https:", "http:") + "challenge", new { publicKey })).StatusCode);
+        var challenge = await Challenge();
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(challenge, tamper: true)).StatusCode);
+        Assert.DoesNotContain(fingerprint, (await Data(await admin.GetAsync(list))).GetRawText());
+        var initial = await Data(await Send(challenge, canBlink: false));
+        Assert.Equal("WAITING", initial.GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(challenge)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/identify", device)).StatusCode);
+        await Data(await Send(await Challenge()));
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(path + "/identify", device)).StatusCode);
+        foreach (var wrong in new[] { true, false })
+        {
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(path + "/identify", device)).StatusCode);
+            var identify = await Data(await Send(await Challenge()));
+            var verificationId = identify.GetProperty("verificationId").GetGuid();
+            var pattern = identify.GetProperty("pattern").GetString()!;
+            Assert.Matches("^[1-4]{4}$", pattern);
+            var body = new { device.gatewayCode, device.SerialNumber, boardSerial, verificationId, pattern };
+            Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/confirm", body)).StatusCode);
+            await Data(await Send(await Challenge(), verificationId));
+            var pending = (await Data(await admin.GetAsync(list))).EnumerateArray()
+                .Single(x => x.GetProperty("fingerprint").GetString() == fingerprint);
+            Assert.True(pending.GetProperty("shown").GetBoolean());
+            Assert.False(pending.TryGetProperty("pattern", out _));
+            Assert.False(pending.TryGetProperty("proofHash", out _));
+            Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(path + "/confirm", body)).StatusCode);
+            if (wrong)
+            {
+                Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/confirm",
+                    new { device.gatewayCode, device.SerialNumber, boardSerial, verificationId, pattern = "0000" })).StatusCode);
+                Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/confirm", body)).StatusCode);
+            }
+            else Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(path + "/confirm", body)).StatusCode);
+        }
+        var binding = await Data(await Send(await Challenge()));
+        Assert.Equal("APPROVED", binding.GetProperty("status").GetString());
+        Assert.Equal(gateway.Id, binding.GetProperty("gatewayId").GetInt32());
+        Assert.DoesNotContain(fingerprint, (await Data(await admin.GetAsync(list))).GetRawText());
+        var poll = "https://localhost/api/device/pi-pairings/" + binding.GetProperty("pairingId").GetGuid() + "/poll";
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(poll, new { proof = new string('a', 64), boardSerial })).StatusCode);
+        var delivered = await Data(await client.PostAsJsonAsync(poll, new { proof, boardSerial }));
+        var receivedKey = delivered.GetProperty("apiKey").GetString()!;
+        using var authenticated = Device(gateway.Code, receivedKey);
+        var beat = $"/api/device/gateways/{gateway.Id}/heartbeat";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await authenticated.PostAsync(beat, null)).StatusCode);
+        var ack = await Data(await client.PostAsJsonAsync(poll, new { proof, boardSerial, receivedKey }));
+        Assert.Equal("PAIRED", ack.GetProperty("status").GetString());
+        var paired = await Data(await admin.GetAsync(Path(gateway.Id) + "/status"));
+        Assert.NotEqual(default, paired.GetProperty("pairedAt").GetDateTimeOffset());
+        Assert.Equal(HttpStatusCode.OK, (await authenticated.PostAsync(beat, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(root + "challenge", new { publicKey })).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("ack")]
+    [InlineData("cancel")]
+    [InlineData("expire")]
+    [InlineData("rotate")]
+    [InlineData("revoke")]
+    [InlineData("already-revoked")]
+    public async Task Pi_repair_pins_credentials_and_switches_only_on_durable_ack(string action)
+    {
+        var gateway = await InventoryPi();
+        using var admin = await Login();
+        using var owner = await Login("owner@example.com");
+        using var pi = factory.CreateApiClient();
+        var oldKey = (await Create(admin, gateway.Id)).GetProperty("apiKey").GetString()!;
+        var boardSerial = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
+        var path = $"/api/gateways/{gateway.Id}";
+        var target = new { gatewayCode = gateway.Code, gateway.SerialNumber, rePair = true };
+        if (action == "already-revoked")
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync(Path(gateway.Id))).StatusCode);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var keys = db.GatewayCredentials.AsNoTracking().Where(k => k.GatewayId == gateway.Id);
+        var original = await keys.SingleAsync();
+        var beat = $"/api/device/gateways/{gateway.Id}/heartbeat";
+        using var oldDevice = Device(gateway.Code, oldKey);
+
+        // A clean OS produces a different discovery fingerprint on the same physical Pi.
+        for (var pass = 0; pass < (action == "ack" ? 2 : 1); pass++)
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var publicKey = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo());
+            var fingerprint = Convert.ToHexString(SHA256.HashData(key.ExportSubjectPublicKeyInfo()));
+            var proof = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+            var proofHash = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(proof)));
+            const string root = "https://localhost/api/device/pi-discovery/";
+            async Task<JsonElement> Announce(Guid? shown = null)
+            {
+                var challenge = (await Data(await pi.PostAsJsonAsync(root + "challenge", new { publicKey })))
+                    .GetProperty("challenge").GetString();
+                const string model = "Raspberry Pi 4 Model B Rev 1.5";
+                var message = string.Join('\n', "SmartFarm-Pi-v1", challenge, boardSerial, model, proofHash,
+                    "1", shown?.ToString("D") ?? "");
+                var signature = Convert.ToBase64String(key.SignData(Encoding.ASCII.GetBytes(message),
+                    HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence));
+                return await Data(await pi.PostAsJsonAsync(root + "announce",
+                    new { publicKey, challenge, boardSerial, model, proofHash, canBlink = true, shown, signature }));
+            }
+
+            var route = $"{path}/discoveries/{fingerprint}";
+            await Announce();
+            var candidate = (await Data(await admin.GetAsync("/api/gateways/discoveries"))).EnumerateArray()
+                .Single(x => x.GetProperty("fingerprint").GetString() == fingerprint);
+            if (pass == 1)
+            {
+                Assert.Equal(gateway.Id, candidate.GetProperty("boundGatewayId").GetInt32());
+                var other = await InventoryPi();
+                await Create(admin, other.Id);
+                Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(
+                    $"/api/gateways/{other.Id}/discoveries/{fingerprint}/identify",
+                    new { gatewayCode = other.Code, other.SerialNumber, rePair = true })).StatusCode);
+            }
+            Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/pairings", target)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(route + "/identify",
+                new { target.gatewayCode, target.SerialNumber })).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(route + "/identify", target)).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(route + "/identify", target)).StatusCode);
+            var instruction = await Announce();
+            var verificationId = instruction.GetProperty("verificationId").GetGuid();
+            var pattern = instruction.GetProperty("pattern").GetString()!;
+            var body = new { target.gatewayCode, target.SerialNumber, boardSerial, verificationId, pattern, rePair = true };
+            Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(route + "/confirm", body)).StatusCode);
+            await Announce(verificationId);
+            Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(route + "/confirm", body)).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(route + "/confirm", body)).StatusCode);
+            var id = (await Announce(verificationId)).GetProperty("pairingId").GetGuid();
+            var open = (await Data(await admin.GetAsync("/api/gateways/pairings"))).EnumerateArray()
+                .Single(x => x.GetProperty("id").GetGuid() == id);
+            Assert.True(open.GetProperty("rePair").GetBoolean());
+            var poll = $"https://localhost/api/device/pi-pairings/{id}/poll";
+            var delivered = await Data(await pi.PostAsJsonAsync(poll, new { proof, boardSerial }));
+            var receivedKey = delivered.GetProperty("apiKey").GetString()!;
+            Assert.Equal(receivedKey, (await Data(await pi.PostAsJsonAsync(poll, new { proof, boardSerial })))
+                .GetProperty("apiKey").GetString());
+            Assert.Equal(pass + 1, await keys.CountAsync());
+            var beforeAck = await Data(await admin.GetAsync(Path(gateway.Id) + "/status"));
+            if (pass == 0)
+                Assert.False(beforeAck.TryGetProperty("pairedAt", out var pairedAt) && pairedAt.ValueKind != JsonValueKind.Null);
+            Assert.Equal(original.IsActive, (await keys.SingleAsync(k => k.Id == original.Id)).IsActive);
+            using var next = Device(gateway.Code, receivedKey);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await next.PostAsync(beat, null)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await pi.PostAsJsonAsync(poll, new { proof, boardSerial, receivedKey = oldKey })).StatusCode);
+            if (pass == 0 && original.IsActive)
+                Assert.Equal(HttpStatusCode.OK, (await oldDevice.PostAsync(beat, null)).StatusCode);
+
+            if (action == "cancel")
+                Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"{path}/pairings/{id}")).StatusCode);
+            if (action == "expire")
+                await db.Set<GatewayPairing>().Where(x => x.Id == id).ExecuteUpdateAsync(q =>
+                    q.SetProperty(x => x.ExpiresAt, DateTimeOffset.UtcNow.AddDays(-1)));
+            if (action == "rotate")
+                (await admin.PostAsync(Path(gateway.Id) + "/rotate", null)).EnsureSuccessStatusCode();
+            if (action == "revoke")
+                (await admin.DeleteAsync(Path(gateway.Id))).EnsureSuccessStatusCode();
+            Task<HttpResponseMessage> Ack() => pi.PostAsJsonAsync(poll, new { proof, boardSerial, receivedKey });
+            if (action is "cancel" or "expire" or "rotate" or "revoke")
+            {
+                Assert.Equal(action is "cancel" or "expire" ? HttpStatusCode.Forbidden : HttpStatusCode.Conflict,
+                    (await Ack()).StatusCode);
+                Assert.Equal(action == "rotate" ? 2 : 1, await keys.CountAsync());
+                Assert.Equal(action is "cancel" or "expire", (await keys.SingleAsync(k => k.Id == original.Id)).IsActive);
+                Assert.Equal(HttpStatusCode.Unauthorized, (await next.PostAsync(beat, null)).StatusCode);
+                return;
+            }
+            foreach (var result in await Task.WhenAll(Ack(), Ack()))
+                Assert.Equal("PAIRED", (await Data(result)).GetProperty("status").GetString());
+            Assert.Equal(HttpStatusCode.Unauthorized, (await oldDevice.PostAsync(beat, null)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await next.PostAsync(beat, null)).StatusCode);
+            Assert.Equal(pass + 2, await keys.CountAsync());
+            Assert.NotNull((await keys.SingleAsync(k => k.Id == original.Id)).RevokedAt);
+            var record = await db.Set<GatewayPairing>().AsNoTracking().SingleAsync(x => x.Id == id);
+            Assert.Equal(original.Id, record.PreviousCredentialId);
+            Assert.Equal(original.IsActive, record.PreviousCredentialActive);
+            original = await keys.SingleAsync(k => k.IsActive);
+            Assert.Equal(original.Id, record.CredentialId);
+            var resultStatus = await Data(await admin.GetAsync(Path(gateway.Id) + "/status"));
+            Assert.Equal(record.ClosedAt, resultStatus.GetProperty("pairedAt").GetDateTimeOffset());
+            Assert.Equal(gateway.SerialNumber, record.SerialNumber);
+        }
+    }
+
+    private async Task<Gateway> InventoryPi()
+    {
+        var gateway = await Gateway();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var product = new InventoryDeviceType { Title = "Raspberry Pi", Active = true, DeploymentRole = "UAV_GATEWAY" };
+        var receipt = new StockImport { ActorId = await db.Users.Select(u => u.Id).MinAsync(), CreatedAt = DateTimeOffset.UtcNow };
+        db.AddRange(product, receipt);
+        await db.SaveChangesAsync();
+        gateway.SerialNumber = "PI-" + Guid.NewGuid().ToString("N");
+        await db.Gateways.Where(x => x.Id == gateway.Id).ExecuteUpdateAsync(q => q.SetProperty(x => x.SerialNumber, gateway.SerialNumber));
+        db.Add(new InventoryDevice { DeviceCode = gateway.SerialNumber, ProductId = product.Id,
+            StockImportId = receipt.Id, ImportDate = DateOnly.FromDateTime(DateTime.UtcNow), Status = InventoryDeviceStatus.Available });
+        await db.SaveChangesAsync();
+        return gateway;
+    }
+
+    [Fact]
+    public async Task Pi_pairing_requires_inventory_admin_live_proof_and_durable_receipt_before_authentication()
+    {
+        using var admin = await Login();
+        using var owner = await Login("owner@example.com");
+        using var pi = factory.CreateApiClient();
+        var gateway = await InventoryPi();
+        var path = $"/api/gateways/{gateway.Id}/pairings";
+        var identity = new { gatewayCode = gateway.Code, gateway.SerialNumber };
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(path, identity)).StatusCode);
+        var sensor = await Gateway("SENSOR_GATEWAY");
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/gateways/{sensor.Id}/pairings", identity)).StatusCode);
+        var prepared = await admin.PostAsJsonAsync(path, identity);
+        Assert.True(prepared.Headers.CacheControl?.NoStore);
+        var invite = await Data(prepared);
+        var ticket = invite.GetProperty("ticket").GetString()!;
+        var id = invite.GetProperty("pairingId").GetGuid();
+        var poll = $"https://localhost/api/device/pi-pairings/{id}/poll";
+        var approve = $"{path}/{id}/approve";
+        var boardSerial = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
+        var review = new { identity.gatewayCode, gateway.SerialNumber, boardSerial };
+        var proof = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(approve, review)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await pi.PostAsJsonAsync(poll, new { proof, boardSerial })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await pi.PostAsJsonAsync(poll.Replace("https:", "http:"), new { ticket, proof, boardSerial })).StatusCode);
+        var pending = await Data(await pi.PostAsJsonAsync(poll, new { ticket, proof, boardSerial }));
+        Assert.Equal("PENDING", pending.GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await pi.PostAsJsonAsync(poll, new { ticket, proof = new string('a', 64), boardSerial })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(approve, review)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(approve, new { identity.gatewayCode, serialNumber = "other", boardSerial })).StatusCode);
+        var list = await Data(await admin.GetAsync("/api/gateways/pairings"));
+        Assert.Contains(boardSerial, list.GetRawText());
+        Assert.DoesNotContain(proof, list.GetRawText());
+        Assert.DoesNotContain(ticket, list.GetRawText());
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(approve, review)).StatusCode);
+        var delivered = await pi.PostAsJsonAsync(poll, new { proof, boardSerial });
+        Assert.True(delivered.Headers.CacheControl?.NoStore);
+        var key = (await Data(delivered)).GetProperty("apiKey").GetString()!;
+        Assert.Equal(43, key.Length);
+        Assert.Equal(key, (await Data(await pi.PostAsJsonAsync(poll, new { proof, boardSerial }))).GetProperty("apiKey").GetString());
+        using var authenticated = Device(gateway.Code, key);
+        var heartbeat = $"/api/device/gateways/{gateway.Id}/heartbeat";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await authenticated.PostAsync(heartbeat, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await pi.PostAsJsonAsync(poll, new { proof, boardSerial, receivedKey = new string('a', 43) })).StatusCode);
+        for (var i = 0; i < 2; i++)
+        {
+            var done = await Data(await pi.PostAsJsonAsync(poll, new { proof, boardSerial, receivedKey = key }));
+            Assert.Equal("PAIRED", done.GetProperty("status").GetString());
+            Assert.DoesNotContain(key, done.GetRawText());
+        }
+        Assert.Equal(HttpStatusCode.Forbidden, (await pi.PostAsJsonAsync(poll, new { proof, boardSerial })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await authenticated.PostAsync(heartbeat, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path, identity)).StatusCode);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var stored = await db.Set<GatewayPairing>().SingleAsync(x => x.Id == id);
+        Assert.Null(stored.DeliverySalt);
+        Assert.Null(stored.ProofHash);
+        Assert.Null(stored.InvitationHash);
+        Assert.Single(await db.GatewayCredentials.Where(x => x.GatewayId == gateway.Id).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Pi_pairing_cancellation_expiration_and_manual_issue_block_delivery()
+    {
+        using var admin = await Login();
+        var gateway = await InventoryPi();
+        var path = $"/api/gateways/{gateway.Id}/pairings";
+        var identity = new { gatewayCode = gateway.Code, gateway.SerialNumber };
+        using var pi = factory.CreateApiClient();
+        foreach (var action in new[] { "cancel", "expire", "manual" })
+        {
+            var invite = await Data(await admin.PostAsJsonAsync(path, identity));
+            var id = invite.GetProperty("pairingId").GetGuid();
+            var body = new { ticket = invite.GetProperty("ticket").GetString(),
+                proof = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)), boardSerial = "0000000000000abc" };
+            var poll = $"https://localhost/api/device/pi-pairings/{id}/poll";
+            await Data(await pi.PostAsJsonAsync(poll, body));
+            if (action == "cancel")
+                Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"{path}/{id}")).StatusCode);
+            else if (action == "expire")
+            {
+                await using var scope = factory.Services.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<GatewayPairing>().Where(x => x.Id == id)
+                    .ExecuteUpdateAsync(q => q.SetProperty(x => x.ExpiresAt, DateTimeOffset.UtcNow.AddHours(-2)));
+            }
+            else
+            {
+                Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync($"{path}/{id}/approve",
+                    new { identity.gatewayCode, gateway.SerialNumber, body.boardSerial })).StatusCode);
+                await Create(admin, gateway.Id);
+            }
+            Assert.Equal(action == "manual" ? HttpStatusCode.Conflict : HttpStatusCode.Forbidden,
+                (await pi.PostAsJsonAsync(poll, body)).StatusCode);
+        }
+    }
+
     private async Task<Gateway> Gateway(string type = "UAV_GATEWAY")
     {
         await using var scope = factory.Services.CreateAsyncScope();
