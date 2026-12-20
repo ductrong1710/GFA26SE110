@@ -175,3 +175,53 @@ for (const width of [390, 768, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   })
 }
+
+
+for (const width of [390, 1440]) {
+  test('admin confirms a returned gateway once after inspection at ' + width, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 920 })
+    const user = { id: 1, fullName: 'Admin thử nghiệm', roles: ['FarmAdministrator'] }
+    const at = '2026-12-17T08:00:00Z'
+    let approved = false
+    let attempts = 0
+    await page.addInitScript(value => localStorage.setItem('smartfarm.api.session',
+      JSON.stringify({ user: value, accessToken: 'fixture', refreshToken: 'fixture' })), user)
+    await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
+      const request = route.request()
+      const url = new URL(request.url())
+      if (url.pathname === '/api/rental-retrievals/41/items/92/approve-redeployment') {
+        expect(request.method()).toBe('POST')
+        expect(request.postDataJSON()).toEqual({ revision: 9, note: null })
+        if (++attempts === 1) return route.fulfill({ status: 409, json: { success: false, message: 'Cần đối soát thiết bị.' } })
+        approved = true
+        return route.fulfill({ status: 204 })
+      }
+      const data = url.pathname === '/api/auth/me' ? user : url.pathname === '/api/rental-retrievals/41'
+        ? { id: 41, rentalId: 17, farm: 'Vườn A', status: 'Completed', revision: approved ? 10 : 9,
+            plan: { officeName: 'HQ', earliestDepartureAt: at, appointmentAt: at, expectedCompletionAt: at, expectedReturnAt: at },
+            actions: [], retained: [], requiredFlights: [], flights: [], zones: [], history: [],
+            items: [{ id: 92, device: { serial: 'PI-42', name: 'Raspberry Pi' }, outcome: 'Removed', images: [],
+              inspection: 'Available', receivedAt: at, inspectedAt: at, removedAt: at,
+              canApproveRedeployment: !approved, redeploymentApprovedAt: approved ? at : null },
+            { id: 93, device: { serial: 'ESP-3', name: 'ESP8266' }, outcome: 'Damaged', images: [], inspection: 'WaitingRepair' }] }
+        : []
+      return route.fulfill({ json: { success: true, data, pagination: url.searchParams.has('page')
+        ? { page: 1, totalPages: 1, totalItems: 0, pageSize: 20 } : undefined } })
+    })
+    await page.goto('/app/rental-retrievals/41')
+    const approve = page.getByRole('button', { name: 'Xác nhận sẵn sàng tái cấp phát' })
+    await expect(approve).toHaveCount(1)
+    await approve.click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText('PI-42')
+    await page.screenshot({ path: testInfo.outputPath('redeployment.png') })
+    const submit = dialog.getByRole('button', { name: 'Xác nhận', exact: true })
+    await submit.click()
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    await submit.click()
+    await expect(page.getByText('Đã duyệt tái cấp phát')).toBeVisible()
+    await expect(approve).toHaveCount(0)
+    expect(attempts).toBe(2)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  })
+}

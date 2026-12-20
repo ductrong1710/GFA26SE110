@@ -82,6 +82,119 @@ test('admin registers both gateway types and edits a fixed collector without a U
     await form.getByRole('button', { name: 'Lưu', exact: true }).click()
     await expect(form).toHaveCount(0)
   }
+  await page.getByRole('button', { name: 'Ghép nối Raspberry Pi' }).click()
+  const pairing = page.getByRole('dialog', { name: 'Ghép nối Raspberry Pi' })
+  const selector = pairing.getByRole('combobox')
+  await expect(selector.locator('option')).toHaveCount(2)
+  await expect(selector.locator('option:checked')).toContainText('BROWSER-UAV-GATEWAY-BROWSERLOT-0001')
+  const download = page.waitForEvent('download')
+  await pairing.getByRole('button', { name: 'Tải tệp nhận diện Pi' }).click()
+  expect((await download).suggestedFilename()).toBe('smartfarm-pairing.json')
+  await expect(pairing.getByText('Chờ Pi kết nối', { exact: true })).toBeVisible()
+  await expect(pairing.getByRole('button', { name: 'Xác nhận ghép nối' })).toHaveCount(0)
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(await pairing.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await pairing.screenshot({ animations: 'disabled', path: testInfo.outputPath('pi-pairing-' + width + '.png') })
+  }
+  await pairing.getByRole('button', { name: 'Hủy phiên ghép nối' }).click()
+  await expect(pairing.getByText('Đã hủy phiên ghép nối.')).toBeVisible()
+  // Only stand in for a physical board after the real file-pairing workflow.
+  const selectedGatewayId = Number(await selector.inputValue())
+  const discovery = '**/api/gateways/discoveries'
+  await page.route(discovery, route => route.fulfill({ json: { success: true, data: [{
+    fingerprint: 'A'.repeat(64), model: 'Raspberry Pi 4 Model B Rev 1.5', boardSerial: '0000000022334455',
+    targetId: selectedGatewayId, verificationId: '70ccba2e-3345-4d98-a920-e322071dcf01',
+    verifyUntil: new Date(Date.now() + 120000).toISOString(), shown: true, canBlink: true,
+  }] } }))
+  await pairing.getByRole('button', { name: 'Tải lại', exact: true }).click()
+  await expect(pairing.getByText('0000000022334455')).toBeVisible()
+  await pairing.getByLabel('Số lần nháy của 4 nhóm').fill('1324')
+  await expect(pairing.getByRole('button', { name: 'Xác nhận ghép nối' })).toBeEnabled()
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(await pairing.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await pairing.screenshot({ animations: 'disabled', path: testInfo.outputPath('pi-discovery-' + width + '.png') })
+  }
+  await page.unroute(discovery)
+  await pairing.getByRole('button', { name: 'Đóng', exact: true }).click()
+
+  // The browser harness uses HTTP. Simulate the HTTPS-only hardware challenge without exposing keys.
+  const gatewayPath = '**/api/gateways/' + selectedGatewayId
+  const credentialStatus = gatewayPath + '/credential/status'
+  const identify = gatewayPath + '/discoveries/' + 'A'.repeat(64) + '/identify'
+  let identifying = false
+  let verificationId, verifyUntil
+  await page.route(credentialStatus, route => route.fulfill({ json: { success: true,
+    data: { gatewayId: selectedGatewayId, hasCredential: true, isActive: true } } }))
+  await page.route(discovery, route => route.fulfill({ json: { success: true, data: [{
+    fingerprint: 'A'.repeat(64), model: 'Raspberry Pi 4 Model B Rev 1.5', boardSerial: '0000000022334455',
+    boundGatewayId: selectedGatewayId, canBlink: true,
+    ...(identifying && { rePair: true, shown: true, targetId: selectedGatewayId,
+      verificationId, verifyUntil }),
+  }] } }))
+  await page.route(identify, route => {
+    expect(route.request().postDataJSON().rePair).toBe(true)
+    identifying = true
+    verificationId = crypto.randomUUID()
+    verifyUntil = new Date(Date.now() + 120000).toISOString()
+    return route.fulfill({ status: 204 })
+  })
+  await page.getByRole('button', { name: 'Ghép nối Raspberry Pi' }).click()
+  await pairing.getByRole('button', { name: 'Ghép nối lại Raspberry Pi' }).click()
+  const confirmAgain = pairing.getByRole('button', { name: 'Xác nhận ghép nối lại' })
+  await expect(confirmAgain).toBeDisabled()
+  const act = pairing.getByLabel('Số lần nháy của 4 nhóm')
+  await expect(pairing.getByRole('timer')).toHaveText(/^(02:00|01:[0-5]\d)$/)
+  await act.fill('1235')
+  await expect(confirmAgain).toBeDisabled()
+  await expect(act).toHaveAttribute('aria-invalid', 'true')
+  await expect(pairing.getByRole('alert')).toContainText('mỗi chữ số từ 1 đến 4')
+  await act.fill('1234')
+  await expect(act).toHaveAttribute('aria-invalid', 'false')
+  await expect(confirmAgain).toBeEnabled()
+  await expect(pairing.getByText(/Khóa hiện tại và quyền thu thập ngoại tuyến/)).toBeVisible()
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(await pairing.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await pairing.screenshot({ animations: 'disabled', path: testInfo.outputPath('pi-repair-' + width + '.png') })
+  }
+  const confirmPath = gatewayPath + '/discoveries/' + 'A'.repeat(64) + '/confirm'
+  const firstVerificationId = verificationId
+  await page.route(confirmPath, route => {
+    expect(route.request().postDataJSON()).toMatchObject({ rePair: true, verificationId, pattern: '1234' })
+    identifying = false
+    return route.fulfill({ status: 409, json: { success: false, message: 'Sai số lần nháy. Hãy bấm Nhận diện để thử lại.' } })
+  })
+  await confirmAgain.click()
+  await expect(pairing.getByRole('alert')).toContainText('Sai số lần nháy.')
+  const retry = pairing.getByRole('button', { name: 'Nhận diện lại' })
+  await expect(retry).toBeVisible()
+  await expect(act).toHaveCount(0)
+  await retry.click()
+  await expect(act).toHaveValue('')
+  expect(verificationId).not.toBe(firstVerificationId)
+  await expect(confirmAgain).toBeDisabled()
+  await pairing.getByRole('button', { name: 'Đóng', exact: true }).click()
+  await page.unroute(confirmPath)
+  await page.unroute(credentialStatus)
+  await page.unroute(identify)
+  await page.unroute(discovery)
+  await page.route(credentialStatus, route => route.fulfill({ json: { success: true, data: {
+    gatewayId: selectedGatewayId, hasCredential: true, isActive: true,
+    pairedAt: '2026-12-20T01:23:00Z', lastUsedAt: '2026-12-20T01:24:00Z',
+  } } }))
+  await page.getByRole('button', { name: 'Ghép nối Raspberry Pi' }).click()
+  await expect(pairing.getByText('Ghép nối Raspberry Pi thành công!')).toBeVisible()
+  await expect(pairing.getByText(/BROWSER-FLIGHT đã xác nhận lưu khóa/)).toBeVisible()
+  await expect(pairing.getByText(/Chưa thấy Pi mới/)).toHaveCount(0)
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(await pairing.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await pairing.screenshot({ animations: 'disabled', path: testInfo.outputPath('pi-success-' + width + '.png') })
+  }
+  await pairing.getByRole('button', { name: 'Đóng', exact: true }).click()
+  await page.unroute(credentialStatus)
   await page.getByRole('combobox', { name: 'Loại bộ thu dữ liệu', exact: true }).selectOption('SENSOR_GATEWAY')
   const row = page.getByRole('row').filter({ hasText: 'BROWSER-FIELD' })
   await expect(row.getByText('Không áp dụng')).toBeVisible()

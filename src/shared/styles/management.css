@@ -248,6 +248,15 @@
 .incident-observations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
 @media (max-width: 640px) { .incident-observations { grid-template-columns: minmax(0, 1fr); } }
 .management-form > p { margin: 0; }
+.pi-pairing-message { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-3); padding: 12px 16px; border-radius: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.pi-pairing-message .app-ui-button { flex-shrink: 0; }
+.pi-pairing-message--info { color: var(--ui-info); background: var(--ui-info-bg); }
+.pi-pairing-message--warning { color: var(--ui-warning); background: var(--ui-warning-bg); }
+.pi-pairing-message--error { color: var(--ui-danger); background: var(--ui-danger-bg); }
+.pi-act-error { font-size: 13px; color: var(--ui-danger); }
+.pi-discovery-board [role="timer"] { color: var(--ui-info); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pi-discovery-list, .pi-discovery-board { display: grid; min-width: 0; gap: var(--ui-space-3); overflow-wrap: anywhere; }
+.pi-discovery-board { padding: var(--ui-space-3); border: 1px solid var(--ui-border); border-radius: 8px; }
 .management-form label:not(.management-check), .settings-field, .settings-thresholds label { display: grid; gap: 7px; min-width: 0; font-size: 13px; }
 .management-form input:not([type='checkbox']):not([type='radio']):not(:where(.inventory-device-picker input, .visit-proposal-schedule :is(.ant-picker, .ant-input-number) input, .online-report-installation-picker input)), .management-form select, .management-form textarea, .settings-form input:not([type='checkbox']) { width: 100%; min-width: 0; min-height: 40px; padding: 9px 12px; border: 1px solid #cdd9d1; border-radius: 7px; color: var(--ui-text); background: white; font: inherit; }
 .management-form textarea { resize: vertical; }

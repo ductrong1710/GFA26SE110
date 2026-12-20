@@ -91,6 +91,7 @@ function Wizard({ view, path, wiring, guard, setGuard, reload, onSaved, onClose 
     } catch (failure) { setError(failure.message) }
     finally { setGuard({ pending: false }); setPending(false) }
   }
+  const transfer = view.checks.find(check => check.code === 'redeployment')
   const labels = { SUCCESS: 'Thành công', WAITING: 'Đang chờ', ERROR: 'Thất bại', ACTION_REQUIRED: 'Cần thao tác' }
   return <>
     <p>{view.farmName} · {view.zoneName} · Công việc #{view.jobId}</p>
@@ -122,10 +123,12 @@ function Wizard({ view, path, wiring, guard, setGuard, reload, onSaved, onClose 
         {pending ? 'Đang chuẩn bị…' : 'Lưu và chuẩn bị cấu hình'}</button>
     </form>}
     {step === 1 && <>
+      {transfer ? <p role="status"><strong>{transfer.label}</strong> · {transfer.message}</p> : <>
       <p role="status">{view.bootstrapReady ? 'Cấu hình đã sẵn sàng. Đang chờ ESP8266 kết nối.' : 'Đang chờ Raspberry Pi chuẩn bị và gửi cấu hình. Pi cần trực tuyến và đã bật thiết lập tự động.'}</p>
       <DeviceBootstrap key={String(view.bootstrapReady && view.canEdit)} jobId={view.jobId} serialId={view.serialId} showMaintenance={false} embedded
         context={`${view.farmName} · ${view.zoneName} · ${view.serial}`} blockedReason={!view.canEdit ? view.blockedReason : !view.bootstrapReady ? 'Pi chưa cung cấp bootstrap hợp lệ hoặc bootstrap đã hết hạn.' : null} />
       <ol><li>Kết nối Wi-Fi setup ESP8266.</li><li>Mở http://192.168.4.1 và Quick Setup.</li><li>Dán JSON, kiểm tra Preview rồi lưu.</li><li>Chuyển lại mạng truy cập SmartFarm để kiểm tra.</li></ol>
+      </>}
       <button type="button" className={button} onClick={() => setStep(2)}>Kiểm tra thiết bị</button>
     </>}
     {step === 2 && <>

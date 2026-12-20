@@ -8,6 +8,7 @@ import { displayTime } from '../../../shared/utils/display'
 import { GATEWAY_LABELS, UAV_GATEWAY, assignedUavLabel, getGatewayLastSync } from '../../../shared/api/selectors'
 import { PageHeader, DataTable, StatusBadge, BatteryIndicator, FilterBar } from '../../../shared/ui'
 import EquipmentDialog from '../../public/components/EquipmentDialog'
+import PiPairingDialog from '../components/PiPairingDialog'
 import GatewayCredentialDialog from '../components/GatewayCredentialDialog'
 import AssetHistoryDialog from '../components/AssetHistoryDialog'
 import AssetMetadata from '../components/AssetMetadata'
@@ -27,6 +28,7 @@ export default function DevicesPage() {
   const [tab, setTab] = useState(gatewayType ? 'gateway' : 'uav')
   const [farmId, setFarmId] = useState('')
   const [dialog, setDialog] = useState(null)
+  const [pairingOwner, setPairingOwner] = useState(null)
   const [credential, setCredential] = useState(null)
   const [history, setHistory] = useState(null)
   const [detail, setDetail] = useState(null)
@@ -66,6 +68,9 @@ export default function DevicesPage() {
       const next = event.key === 'Home' ? 'uav' : event.key === 'End' ? 'gateway' : tab === 'uav' ? 'gateway' : 'uav'
       setTab(next); event.currentTarget.querySelector(`#devices-${next}-tab`).focus()
     }}>{[['uav', 'Thiết bị bay'], ['gateway', 'Bộ thu dữ liệu']].map(([key, label]) => <button key={key} id={`devices-${key}-tab`} role="tab" aria-selected={tab === key} aria-controls={`devices-${key}-panel`} tabIndex={tab === key ? 0 : -1} onClick={() => setTab(key)}>{label}</button>)}</div>
+    {tab === 'gateway' && manage && <div className="management-row-actions">
+      <button type="button" className="app-ui-button" onClick={() => setPairingOwner(credentialOwner)}>Ghép nối Raspberry Pi</button>
+    </div>}
     <FilterBar label="Bộ lọc thiết bị"><label>Nông trại<select aria-label="Nông trại" value={farmId} onChange={(event) => setFarmId(event.target.value)}><option value="">Tất cả nông trại</option>{farmWorkspace.farms.map((farm) => <option key={farm.id} value={farm.id}>{farm.name}</option>)}</select></label>
       {tab === 'gateway' && <label>Loại bộ thu dữ liệu<select value={gatewayType} onChange={event => {
         const next = new URLSearchParams(params)
@@ -78,6 +83,7 @@ export default function DevicesPage() {
       <DataTable caption={tab === 'uav' ? 'Danh sách thiết bị bay' : 'Danh sách bộ thu'} className="operations-inventory-table" rows={rows} columns={tab === 'uav' ? uavColumns : gatewayColumns} clientPageSize={10} footer={`${rows.length} ${tab === 'uav' ? 'Thiết bị bay' : 'gateways'} · Giờ Việt Nam (UTC+7)`} />
     </div>
     {dialog && (manage || (create && !dialog.record)) && <EquipmentDialog {...dialog} workspace={farmWorkspace} operations={operations} currentFarm={currentFarm} onClose={() => setDialog(null)} onSave={async (values) => { await changeOperations({ kind: dialog.kind, id: dialog.record?.id, action: ['assign', 'toggle'].includes(dialog.mode) ? dialog.mode : 'save', values }, farmWorkspace); setNotice('Đã lưu thiết bị.'); setDialog(null) }} />}
+    {manage && pairingOwner === credentialOwner && <PiPairingDialog gateways={operations.gateways} onClose={() => setPairingOwner(null)} />}
     {manage && credential?.owner === credentialOwner && <GatewayCredentialDialog gateway={credential.gateway} onClose={() => setCredential(null)} />}
     {manage && history && <AssetHistoryDialog {...history} onClose={() => setHistory(null)} />}
     {detail?.owner === credentialOwner && <GatewayDetailDialog id={detail.id} uavs={operations.uavs} farms={farmWorkspace.farms} onClose={() => setDetail(null)} />}

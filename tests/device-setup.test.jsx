@@ -92,3 +92,17 @@ test('keeps the connection step mounted while the saved snapshot is refreshing',
   expect(screen.getByRole('button', { name: 'Copy cấu hình ESP8266' }).disabled).toBe(true)
   expect(screen.getByText('Farm A · Zone B · Công việc #42')).toBeTruthy()
 })
+
+test('a managed move keeps the technician on SmartFarm and waits for a real acknowledgement', async () => {
+  const view = { ...base, bootstrapReady: true, configuration: { configuration: { setupSensors: [], sensors: [] } },
+    checks: [...base.checks, { code: 'redeployment', status: 'WAITING', label: 'Tái cấp phát qua Raspberry Pi', message: 'Chờ xác thực.' }] }
+  vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('hardware-catalog') ? hardware : view)
+  const get = vi.spyOn(api, 'get')
+  render(<DeviceSetupWizard jobId={42} gateway={{ serialId: 11 }} onClose={() => {}} />)
+  await screen.findByText('Tái cấp phát qua Raspberry Pi')
+  expect(screen.queryByText(/Quick Setup/)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Copy cấu hình ESP8266' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra thiết bị' }))
+  expect(screen.getByRole('button', { name: 'Hoàn tất thiết lập' }).disabled).toBe(true)
+  expect(get).not.toHaveBeenCalled()
+})

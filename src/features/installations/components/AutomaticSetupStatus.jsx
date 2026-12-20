@@ -22,6 +22,7 @@ function GatewayStatus({ jobId, gateway, issue, revision, retry, pending }) {
   const dynamic = data?.checks?.find(check => check.code === 'revision')
   const credential = data?.checks?.find(check => check.code === 'credential')
   const piKey = data?.checks?.find(check => check.code === 'piCredential')
+  const transfer = data?.checks?.find(check => check.code === 'redeployment')
   const linked = data?.checks?.some(check => check.code === 'identity' && check.status === 'SUCCESS')
   const ground = config?.configuration?.commissioningScope === 'GROUND_COMMISSIONING'
   const passed = !ground && applied?.status === 'SUCCESS' && config?.sensorGatewayAcknowledgedAt &&
@@ -36,7 +37,8 @@ function GatewayStatus({ jobId, gateway, issue, revision, retry, pending }) {
       ground ? 'Đã áp dụng cấu hình tại mặt đất.' : 'Đã áp dụng cấu hình. Xem kết quả đo tại mục Kiểm thử.'
   return <div className="automatic-setup-row">
     <div><strong>{gateway.serial}</strong>{config && ' · Cấu hình v' + config.version}
-      {currentSetup && data.canEdit && <div>
+      {currentSetup && transfer && <p role="status"><strong>{transfer.label}</strong> · {transfer.message}</p>}
+      {currentSetup && data.canEdit && !transfer && <div>
         <DeviceBootstrap key={config?.version} jobId={jobId} serialId={gateway.serialId} showMaintenance={false}
           context={`${data.farmName} · ${data.zoneName} · ${gateway.serial}`}
           blockedReason={data.bootstrapReady ? null : piKey
