@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from socketserver import ThreadingMixIn
 
+from gateway.network.http import _decode
+
 
 READINGS = ("temperature", "humidity", "soilMoisture", "lightIntensity", "ph", "waterLevel", "batteryVoltage")
 
@@ -64,6 +66,9 @@ class RegistrationRegistry:
         self.trusted = {node["deviceCode"]: dict(node) for node in trusted}
         if len(self.trusted) != len(trusted) or len(trusted) > 20:
             raise ValueError("Trusted registry must have at most 20 unique devices")
+        # These leases can locate a board for a signed transfer only. They are
+        # deliberately absent from online(), the nodes table and collection ACLs.
+        self.transfer_peers = {}
         self.subnet = ipaddress.IPv4Network(subnet)
         for node in self.trusted.values():
             if (not _text(node["deviceCode"], 64) or not isinstance(node.get("token"), str)
@@ -113,7 +118,8 @@ class RegistrationRegistry:
             raise RegistrationError(401, "MISSING_CREDENTIALS")
         if header_code != code:
             raise RegistrationError(400, "DEVICE_CODE_MISMATCH")
-        trusted = self.trusted.get(code)
+        transfer = self.transfer_peers.get(code)
+        trusted = transfer if transfer is not None else self.trusted.get(code)
         if trusted is None or trusted.get("_managedUntil", float("inf")) <= time.time():
             raise RegistrationError(401, "UNKNOWN_DEVICE")
         if not isinstance(token, str) or not hmac.compare_digest(token.encode(), trusted["token"].encode()):
@@ -121,6 +127,10 @@ class RegistrationRegistry:
         if (body["farmId"], body["zoneId"]) != (trusted["farmId"], trusted["zoneId"]):
             raise RegistrationError(403, "NODE_SCOPE_MISMATCH")
         peer = self._peer(peer_ip)
+        if transfer is not None:
+            transfer['peer'] = (peer, time.monotonic())
+            raise RegistrationError(409, "REDEPLOYMENT_PENDING")
+
         metadata = json.dumps({key: body[key] for key in ("firmwareVersion", "deviceType")}, separators=(",", ":"))
         self.store.check_space()
         self.store.execute("""INSERT INTO nodes(device_code,farm_id,zone_id,ip,metadata,last_seen)
@@ -139,15 +149,6 @@ class RegistrationRegistry:
                 self._peer(row["ip"])
                 nodes.append({**json.loads(row["metadata"]), **trusted, "ip": row["ip"]})
         return nodes
-
-
-def _json_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("Duplicate JSON property")
-        result[key] = value
-    return result
 
 
 def _json_depth(value):
@@ -239,8 +240,7 @@ def make_server(registry, host, port):
                 if len(raw) != int(size):
                     raise RegistrationError(400, "INVALID_JSON")
                 try:
-                    body = json.loads(raw, object_pairs_hook=_json_object,
-                                      parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
+                    body = _decode(raw)
                     if _json_depth(body) > 4:
                         raise ValueError()
                 except (ValueError, RecursionError):

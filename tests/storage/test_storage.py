@@ -6,6 +6,16 @@ from pathlib import Path
 import pytest
 
 from gateway.storage.database import Store
+from gateway.storage.private_json import write_private_json
+
+
+def test_private_json_preserves_prior_state_on_readback_mismatch(tmp_path):
+    path = tmp_path / 'state.json'
+    path.write_bytes(b'{"version":1}')
+    with pytest.raises(ValueError, match='readback failed'):
+        write_private_json(path, {'version': 2}, lambda _: {}, 'readback failed')
+    assert path.read_bytes() == b'{"version":1}'
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_transaction_rollback_and_reopen(tmp_path):

@@ -278,7 +278,7 @@ class OfflineCollection:
         return row, grant, elapsed, collected, uncertainty
 
     def require_node(self, node, mission_id=None):
-        row, grant, _, collected, uncertainty = self._current(mission_id)
+        _, grant, _, collected, uncertainty = self._current(mission_id)
         allowed = self._allowed_channels(node, grant, collected, uncertainty)
         self.store.execute('UPDATE offline_grants SET last_ns=? WHERE mission_id=?',(self.clock(),mission_id))
         return allowed

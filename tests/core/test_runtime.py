@@ -33,6 +33,42 @@ def test_safe_defaults_and_secrets_not_in_repr(tmp_path, monkeypatch):
         Settings.load(tmp_path/"config.json")
 
 
+def test_mission_poll_uses_one_query_and_preserves_eligibility(tmp_path, monkeypatch):
+    runtime = Runtime(config(tmp_path, monkeypatch))
+    try:
+        runtime.engine.download = Mock()
+        query = Mock(wraps=runtime.store.query)
+        monkeypatch.setattr(runtime.store, 'query', query)
+        for state, eligible in [(None, True), ('REPORTED', True), ('EXECUTING', False),
+                                ('RECOVERY_REQUIRED', False), ('DOWNLOADED', True), ('READY', True)]:
+            if state:
+                runtime.store.execute("INSERT OR REPLACE INTO missions VALUES (7,'{}',1,?,NULL,'now')", (state,))
+            runtime._download()
+            assert query.call_count == 1
+            assert runtime.engine.download.call_count == int(eligible)
+            query.reset_mock()
+            runtime.engine.download.reset_mock()
+    finally:
+        runtime.close()
+
+
+def test_offline_scope_excludes_ground_and_rechecks_before_collection(tmp_path, monkeypatch):
+    runtime = Runtime(config(tmp_path, monkeypatch))
+    try:
+        runtime.offline, runtime.collector = Mock(), Mock()
+        runtime.ground.step = Mock(return_value=False)
+        insert = "INSERT INTO missions VALUES (?, ?, 1, 'READY', NULL, 'now')"
+        runtime.store.execute(insert, (1, '{"executionMode":"GROUND_COLLECTION"}'))
+        runtime.store.execute(insert, (2, '{"targets":[{"deviceCode":"SENSOR-001"}]}'))
+        runtime._prepare_offline()
+        runtime.offline.prepare.assert_called_once_with(2)
+        runtime.store.execute(insert, (3, '{"targets":[]}'))
+        runtime._collect()
+        runtime.collector.collect.assert_not_called()
+    finally:
+        runtime.close()
+
+
 def test_offline_runtime_never_creates_ready_consume_or_aircraft_permission(tmp_path,monkeypatch):
     monkeypatch.setenv('OFFLINE_COLLECTION_ENABLED','true')
     runtime=Runtime(config(tmp_path,monkeypatch))

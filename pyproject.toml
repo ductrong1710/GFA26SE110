@@ -10,7 +10,8 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
-test = ["pytest>=8,<10"]
+discovery = ["cryptography>=44"]
+test = ["pytest>=8,<10", "cryptography>=44"]
 
 [project.scripts]
 pi-gateway = "gateway.main:main"

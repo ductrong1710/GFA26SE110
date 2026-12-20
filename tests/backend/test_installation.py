@@ -335,6 +335,11 @@ def test_active_managed_session_prioritizes_sync_over_setup_and_keeps_heartbeat(
         runtime.tick()
         runtime._every.assert_called_once_with('installation ground test', 3, runtime.installation.step)
         runtime._every.reset_mock()
+        runtime.store.query.return_value = [{'state': 'PREPARED'}]
+        runtime.tick()
+        assert [call.args[0] for call in runtime._every.call_args_list] == [
+            'installation ground test', 'provisioning ACK', 'sensor provisioning']
+        runtime._every.reset_mock()
         runtime._every.side_effect = lambda *_: runtime._setup_stop.set()
         runtime._heartbeat_loop()
         runtime._every.assert_called_once_with('heartbeat', 30, runtime.backend.heartbeat)

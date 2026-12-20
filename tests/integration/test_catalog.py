@@ -1,6 +1,5 @@
 from contextlib import ExitStack
 import copy
-import json
 import pytest
 
 from gateway.backend.catalog import CatalogWorker

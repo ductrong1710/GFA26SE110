@@ -1,0 +1,2 @@
+# Optional activity LED access for unattended Pi discovery. Never grant GPIO or PWR access.
+ACTION=="add", SUBSYSTEM=="leds", KERNEL=="ACT|led0", RUN+="/usr/bin/chgrp pi-gateway /sys%p/brightness /sys%p/trigger", RUN+="/usr/bin/chmod g+w /sys%p/brightness /sys%p/trigger"

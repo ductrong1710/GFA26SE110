@@ -14,3 +14,7 @@ dist/
 config/local.json
 config/gateway.json
 data/
+smartfarm-pairing*.json
+pi-pairing-state.json*
+pi-discovery.json
+pi-discovery.json.*.tmp

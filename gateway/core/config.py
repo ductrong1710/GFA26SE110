@@ -117,7 +117,7 @@ class Settings:
     collection_targets_refresh_seconds: int = 30
 
     @classmethod
-    def load(cls,path):
+    def load(cls,path, *, preparing=False):
         env = _environment(Path(path))
         values = json.loads(Path(path).read_text(encoding="utf-8"))
         if not isinstance(values,dict):
@@ -147,15 +147,41 @@ class Settings:
         root = urlsplit(values["backend_url"])
         if root.scheme != "https" or not root.hostname or root.username or root.password or root.query or root.fragment or root.path not in ("","/"):
             raise ValueError("use the HTTPS backend origin")
+        pairing_file = values.pop('pairing_file', None)
+        auto = values.pop('auto_discovery_enabled', False)
+        if type(auto) is not bool or (auto and not pairing_file):
+            raise ValueError('Invalid discovery profile')
+        discovering = waiting = False
+        if pairing_file and not env.get('GATEWAY_API_KEY'):
+            from gateway.backend.pairing import pairing_identity
+            identity = pairing_identity(Path(values['data_dir']).resolve(), Path(pairing_file),
+                                        values['backend_url'], discover=auto)
+            if identity is None:
+                if any(values.get(field) is not None for field in ('gateway_id', 'gateway_code', 'uav_id')):
+                    raise ValueError('Auto discovery requires an unassigned Pi')
+                discovering = True
+                identity = {'gatewayId': None, 'gatewayCode': None}
+            for field, name in (('gateway_id', 'gatewayId'), ('gateway_code', 'gatewayCode')):
+                if values.get(field) is not None and values[field] != identity[name]:
+                    raise ValueError('Pairing conflicts with configured gateway')
+                values[field] = identity[name]
+            if identity.get('paired'):
+                env['GATEWAY_API_KEY'] = identity['apiKey']
+            elif preparing:
+                waiting = True
+            else:
+                raise ValueError('Pi pairing awaits administrator approval')
         values.setdefault('ground_collection_enabled', False)
         values.setdefault('uav_id', None)
         installation = values.setdefault('installation_ground_test_enabled', False)
         if values['uav_id'] is None and not (values['ground_collection_enabled'] or installation):
             raise ValueError('uav_id required unless ground collection is enabled or installation testing is selected')
         for key in ("gateway_id","min_free_bytes","video_max_bytes","db_max_bytes") + (() if values['uav_id'] is None else ('uav_id',)):
+            if key == 'gateway_id' and discovering:
+                continue
             if type(values[key]) is not int or values[key] < 1:
                 raise ValueError("invalid configuration field " + key)
-        if not isinstance(values["gateway_code"],str) or not re.fullmatch(r"[!-~]{1,100}",values["gateway_code"]):
+        if not discovering and (not isinstance(values["gateway_code"], str) or not re.fullmatch(r"[!-~]{1,100}", values["gateway_code"])):
             raise ValueError("invalid gateway code")
         interfaces = [values.get(k+"_interface") for k in ("sensor","wan")]
         profile = values.setdefault('network_profile',
@@ -168,6 +194,8 @@ class Settings:
         if profile not in ('full_online', 'sensor_offline', 'shared_infrastructure'):
             raise ValueError('invalid network_profile')
         offline = profile == 'sensor_offline'
+        if offline and discovering:
+            raise ValueError('Auto discovery requires an online network profile')
         if offline and values['ground_collection_enabled']:
             raise ValueError('ground collection requires an online network profile')
         if offline:
@@ -251,7 +279,7 @@ class Settings:
                 entry['provisioningSecret'] = key
             trusted.append(entry)
         values["trusted_nodes"] = tuple(trusted)
-        values["api_key"] = secret("GATEWAY_API_KEY")
+        values["api_key"] = "" if waiting else secret("GATEWAY_API_KEY")
         if any(n.get('provisioningSecret') == other['token'] for n in trusted for other in trusted):
             raise ValueError('provisioning and collection secrets must differ')
         values["data_dir"] = Path(values["data_dir"]).resolve()

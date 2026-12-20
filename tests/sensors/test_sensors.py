@@ -1,4 +1,3 @@
-from tests.helpers.collection_permissions import CollectionPermissionStub
 import copy
 import http.client
 import importlib
@@ -10,6 +9,9 @@ import time
 from contextlib import contextmanager
 
 import pytest
+
+from mocks.sensor import serving
+from tests.helpers.collection_permissions import CollectionPermissionStub
 
 
 TRUSTED = [{"deviceCode": "SENSOR-001", "token": "test-token", "farmId": 1, "zoneId": 2}]
@@ -74,36 +76,36 @@ def test_registration_rejects_untrusted_input(sensor_module, registry, headers, 
     assert registry.online() == []
 
 
-def test_registration_http_framing_and_limits(sensor_module, store):
+@pytest.fixture
+def registration_address(sensor_module, store):
     registry = sensor_module.RegistrationRegistry(store, TRUSTED, subnet="127.0.0.0/8")
     server = sensor_module.make_server(registry, "127.0.0.1", 0)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        connection = http.client.HTTPConnection(*server.server_address, timeout=3)
-        connection.request("POST", "/api/gateway/nodes/register", json.dumps(BODY),
-                           {**HEADERS, "Content-Type": "application/json"})
+    with serving(server):
+        yield server.server_address
+
+
+def test_registration_http_framing_and_limits(registration_address):
+    connection = http.client.HTTPConnection(*registration_address, timeout=3)
+    connection.request("POST", "/api/gateway/nodes/register", json.dumps(BODY),
+                       {**HEADERS, "Content-Type": "application/json"})
+    response = connection.getresponse()
+    data = response.read()
+    assert response.status == 200
+    assert int(response.getheader("Content-Length")) == len(data) < 512
+    assert response.getheader("Transfer-Encoding") is None
+    assert json.loads(data)["authenticated"] is True
+    connection.close()
+    for body, extra, expected in [("x" * 1025, {}, 413), ("{}{}", {}, 400),
+                                  ('{"x":NaN}', {}, 400), ('[[[[[1]]]]]', {}, 400),
+                                  ('{"a":1,"a":2}', {}, 400),
+                                  ("{}", {"Transfer-Encoding": "chunked"}, 415)]:
+        connection = http.client.HTTPConnection(*registration_address, timeout=3)
+        connection.request("POST", "/api/gateway/nodes/register", body,
+                           {**HEADERS, "Content-Type": "application/json", **extra})
         response = connection.getresponse()
-        data = response.read()
-        assert response.status == 200
-        assert int(response.getheader("Content-Length")) == len(data) < 512
-        assert response.getheader("Transfer-Encoding") is None
-        assert json.loads(data)["authenticated"] is True
+        assert response.status == expected
+        assert json.loads(response.read())["success"] is False
         connection.close()
-        for body, extra, expected in [("x" * 1025, {}, 413), ("{}{}", {}, 400),
-                                      ('{"a":1,"a":2}', {}, 400),
-                                      ("{}", {"Transfer-Encoding": "chunked"}, 415)]:
-            connection = http.client.HTTPConnection(*server.server_address, timeout=3)
-            connection.request("POST", "/api/gateway/nodes/register", body,
-                               {**HEADERS, "Content-Type": "application/json", **extra})
-            response = connection.getresponse()
-            assert response.status == expected
-            assert json.loads(response.read())["success"] is False
-            connection.close()
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(3)
 
 
 def test_registration_direct_body_limit(sensor_module, registry):
@@ -112,26 +114,17 @@ def test_registration_direct_body_limit(sensor_module, registry):
     assert error.value.status == 413
 
 
-def test_registration_returns_503_on_database_error(sensor_module, store, monkeypatch):
-    registry = sensor_module.RegistrationRegistry(store, TRUSTED, subnet="127.0.0.0/8")
+def test_registration_returns_503_on_database_error(registration_address, store, monkeypatch):
     def unavailable(*args, **kwargs):
         raise sqlite3.OperationalError("disk I/O error")
     monkeypatch.setattr(store, "execute", unavailable)
-    server = sensor_module.make_server(registry, "127.0.0.1", 0)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        connection = http.client.HTTPConnection(*server.server_address, timeout=3)
-        connection.request("POST", "/api/gateway/nodes/register", json.dumps(BODY),
-                           {**HEADERS, "Content-Type": "application/json"})
-        response = connection.getresponse()
-        assert response.status == 503
-        assert json.loads(response.read())["errorCode"] == "STORAGE_ERROR"
-        connection.close()
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(3)
+    connection = http.client.HTTPConnection(*registration_address, timeout=3)
+    connection.request("POST", "/api/gateway/nodes/register", json.dumps(BODY),
+                       {**HEADERS, "Content-Type": "application/json"})
+    response = connection.getresponse()
+    assert response.status == 503
+    assert json.loads(response.read())["errorCode"] == "STORAGE_ERROR"
+    connection.close()
 
 
 class SensorHttp:
@@ -296,30 +289,21 @@ def test_info_scope_must_still_match_registration(sensor_module, registry, store
     assert not store.query('SELECT * FROM measurements')
 
 
-def test_slow_registration_has_total_deadline(sensor_module, store):
-    registry = sensor_module.RegistrationRegistry(store, TRUSTED, subnet="127.0.0.0/8")
-    server = sensor_module.make_server(registry, "127.0.0.1", 0)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        with socket.create_connection(server.server_address, timeout=4) as connection:
-            connection.sendall(b"POST /api/gateway/nodes/register HTTP/1.0\r\nX-Slow: ")
-            start = time.monotonic()
-            while time.monotonic() - start < 3:
-                try:
-                    connection.sendall(b"a")
-                except OSError:
-                    break
-                time.sleep(0.2)
-            connection.settimeout(0.5)
+def test_slow_registration_has_total_deadline(registration_address):
+    with socket.create_connection(registration_address, timeout=4) as connection:
+        connection.sendall(b"POST /api/gateway/nodes/register HTTP/1.0\r\nX-Slow: ")
+        start = time.monotonic()
+        while time.monotonic() - start < 3:
             try:
-                assert connection.recv(1) == b""
-            except (ConnectionResetError, ConnectionAbortedError):
-                pass  # Windows may abort a socket with a half-written header.
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(3)
+                connection.sendall(b"a")
+            except OSError:
+                break
+            time.sleep(0.2)
+        connection.settimeout(0.5)
+        try:
+            assert connection.recv(1) == b""
+        except (ConnectionResetError, ConnectionAbortedError):
+            pass  # Windows may abort a socket with a half-written header.
 
 
 class BatchHttp(SensorHttp):

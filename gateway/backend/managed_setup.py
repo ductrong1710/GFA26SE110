@@ -1,18 +1,20 @@
 """Explicit installation enrollment; persisted credentials are never operational authority."""
 import json
 import os
-from pathlib import Path
 import secrets
 import time
 from types import SimpleNamespace
 
 from gateway.backend.bootstrap import publish_setup
+from gateway.backend.redeployment import Transfer
+from gateway.storage.private_json import write_private_json
 
 
 class ManagedSetup:
-    def __init__(self, settings, backend, registry, authorization, *, env=None, clock=time.time):
+    def __init__(self, settings, backend, registry, authorization, *, env=None, clock=time.time, sensor_http=None):
         self.settings, self.backend, self.registry, self.authorization = settings, backend, registry, authorization
         self.env, self.clock = env, clock
+        self.sensor_http = sensor_http
         if not backend.base_url.startswith('https://'):
             raise ValueError('MANAGED_SETUP_REQUIRES_HTTPS')
         self.manual = {n['deviceCode']: dict(n) for n in settings.trusted_nodes}
@@ -40,20 +42,8 @@ class ManagedSetup:
         if self.path.is_symlink():
             raise ValueError('MANAGED_STORE_SYMLINK')
         data = dict(schemaVersion=1, scope=self.scope, nodes=self.nodes)
-        temporary = self.path.with_name(self.path.name + '.' + secrets.token_hex(8) + '.tmp')
-        try:
-            with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w', encoding='utf-8') as stream:
-                json.dump(data, stream, separators=(',', ':'))
-                stream.flush(); os.fsync(stream.fileno())
-            if json.loads(temporary.read_text(encoding='utf-8')) != data:
-                raise ValueError('MANAGED_STORE_READBACK')
-            os.replace(temporary, self.path)
-            if os.name != 'nt':
-                fd = os.open(self.path.parent, os.O_RDONLY)
-                try: os.fsync(fd)
-                finally: os.close(fd)
-        finally:
-            temporary.unlink(missing_ok=True)
+        write_private_json(self.path, data, lambda path: json.loads(path.read_text(encoding='utf-8')),
+                           'MANAGED_STORE_READBACK')
 
     @staticmethod
     def _matches(node, target):
@@ -79,8 +69,29 @@ class ManagedSetup:
                 raise ValueError('SETUP_TARGET_SCOPE')
             codes.add(code); ids.add(target['sensorGatewayId'])
         active = dict(self.manual)
+        transfers, ready = {}, []
         for target in targets:
             code = target['sensorNodeCode']
+            if target.get('previousEnrollment') is not None and code not in self.nodes:
+                move = Transfer(target, self.nodes, self.manual, self.registry)
+                if move.old['deviceCode'] in codes or code in self.manual or self.sensor_http is None:
+                    raise ValueError('REDEPLOYMENT_CONFLICT')
+                # Only the current authenticated installation offer authorizes a move.
+                # Do not persist/advertise the new credentials until a real reboot
+                # proves the new key. Both keys are deterministic across lost ACKs.
+                if not 0 <= self.clock() - now < 60:
+                    raise ValueError('STALE_TRANSFER')
+                if not move.advance(self.sensor_http, transfers, now + 60):
+                    continue
+                before = self.nodes
+                self.nodes = dict(before)
+                del self.nodes[move.old['deviceCode']]
+                self.nodes[code] = move.new
+                try:
+                    self._save()
+                except Exception:
+                    self.nodes = before
+                    raise
             if any(other != code and node.get('sourceGatewayId') == target['sensorGatewayId']
                    for other, node in (self.nodes | self.manual).items()):
                 raise ValueError('SOURCE_GATEWAY_ALREADY_ENROLLED')
@@ -101,6 +112,7 @@ class ManagedSetup:
             if not self._matches(node, target) or node.get('boardType') != 'ESP8266' or not node.get('provisioningSecret'):
                 raise ValueError('EXISTING_NODE_SCOPE_REQUIRES_REENROLLMENT')
             active[code] = dict(node, _managedUntil=now + 60) if code not in self.manual else node
+            ready.append(target)
         # Preserve enrolled nodes in operational mode only with fresh Backend entitlement.
         operational = ([] if getattr(self.settings, 'installation_ground_test_enabled', False)
                        else self.backend.collection_targets())
@@ -109,11 +121,12 @@ class ManagedSetup:
         for target in operational:
             code = target.get('sensorNodeCode')
             node = self.nodes.get(code)
-            if node and self._matches(node, target):
+            if node and code not in transfers and self._matches(node, target):
                 active[code] = dict(node, _managedUntil=now + 60)
+        self.registry.transfer_peers = transfers
         self.registry.trusted = active
         self.authorization.trusted = {k: dict(v) for k, v in active.items()}
-        self._snapshot = now, targets, active
+        self._snapshot = now, ready, active
 
     def publish_current(self):
         snapshot = self._snapshot

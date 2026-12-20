@@ -79,7 +79,7 @@ class Runtime:
         self.installation = (InstallationGroundTest(self.store, self.collector, self.backend, self.catalog)
                              if cfg.installation_ground_test_enabled else None)
         self.provisioning = ProvisioningWorker(self.store, self.collector, self.backend)
-        self.managed_setup = ManagedSetup(cfg, self.backend, self.registry, self.authorization) if cfg.managed_setup_enabled else None
+        self.managed_setup = ManagedSetup(cfg, self.backend, self.registry, self.authorization, sensor_http=self.sensor_http) if cfg.managed_setup_enabled else None
         self.offline = OfflineCollection(self.store,self.backend,cfg.trusted_nodes) if cfg.offline_collection_enabled else None
         self.recorder.recover()
         self.engine.recover()
@@ -134,21 +134,29 @@ class Runtime:
             failures = 0
         self._schedule[name] = (now+min(300,interval*2**failures), failures)
 
+    def _offline_mission(self):
+        # Two matches suffice to reject an ambiguous grant without loading every plan.
+        rows = self.store.query("""
+            SELECT id, plan FROM missions WHERE state='READY' AND result IS NULL
+            AND COALESCE(json_extract(plan,'$.executionMode'),'UAV_FLIGHT') <> 'GROUND_COLLECTION'
+            LIMIT 2""")
+        return rows[0] if len(rows) == 1 else None
+
     def _collect(self):
         if self.ground.step():
             return
         # A grant authorizes only collection, never launch readiness/consume or flight.
-        missions = self.store.query("SELECT id,plan FROM missions WHERE state='READY' AND result IS NULL AND COALESCE(json_extract(plan,'$.executionMode'),'UAV_FLIGHT')<>'GROUND_COLLECTION'") if self.offline else []
-        if len(missions) == 1:
-            mission_id = missions[0]['id']
-            for target in json.loads(missions[0]['plan'])['targets']:
+        if self.offline:
+            mission = self._offline_mission()
+            if mission is None:
+                return  # Offline mode has no unscoped fallback.
+            mission_id = mission['id']
+            for target in json.loads(mission['plan'])['targets']:
                 try:
                     self.collector.collect(target['deviceCode'],mission_id,offline=self.offline)
                 except (OSError,ValueError) as exc:
                     LOG.warning('offline collection delayed mission=%s reason=%s',mission_id,type(exc).__name__)
             return
-        if self.offline:
-            return  # An explicitly enabled mission-grant mode has no unscoped fallback.
         # Ordinary ground samples retain a null mission and need current online authority.
         for node in self.registry.online():
             try:
@@ -158,17 +166,15 @@ class Runtime:
                 LOG.warning("node collection delayed device=%s reason=%s", node['deviceCode'], reason)
 
     def _prepare_offline(self):
-        rows=self.store.query("SELECT id FROM missions WHERE state='READY' AND result IS NULL AND COALESCE(json_extract(plan,'$.executionMode'),'UAV_FLIGHT')<>'GROUND_COLLECTION'")
-        if len(rows)==1:
-            self.offline.prepare(rows[0]['id'])
+        mission = self._offline_mission()
+        if mission is not None:
+            self.offline.prepare(mission['id'])
 
     def _download(self):
-        if not self.store.query("SELECT 1 FROM missions WHERE state NOT IN ('REPORTED','RETIRED','CANCELLED','COMPLETED','FAILED')"):
-            self.engine.download()
-        elif self.store.query("SELECT 1 FROM missions WHERE state='DOWNLOADED'"):
-            self.engine.download()
-        elif self.store.query("SELECT 1 FROM missions WHERE state='READY'"):
-            # Poll /next for cancellations or revised plans without producing readiness/flight permission.
+        # Only unconsumed plans can be polled for cancellations or revisions.
+        active = self.store.query(
+            "SELECT state FROM missions WHERE state NOT IN ('REPORTED','RETIRED','CANCELLED','COMPLETED','FAILED')")
+        if not active or any(row['state'] in ('READY', 'DOWNLOADED') for row in active):
             self.engine.download()
 
     def _gps_position(self, *, wait=True):
@@ -204,24 +210,20 @@ class Runtime:
             return
         if not self._heartbeat_thread:
             self._every("heartbeat",30,self.backend.heartbeat)
-        managed_test = self._setup_thread and self.installation is not None
-        if managed_test:
-            self._every('installation ground test', 3, self.installation.step)
-            active = self.store.query("SELECT state FROM installation_sessions WHERE closed=0 LIMIT 1")
-            if active:
-                # A prepared test already has a pinned cluster. Keep firmware
-                # relay available but avoid competing reconcile writes.
-                if active[0]['state'] == 'PREPARED' and self.cfg.provisioning_enabled:
-                    self._every('provisioning ACK',5,self.provisioning.run_once)
-                    self._every('sensor provisioning',10,self.provisioning.poll_once)
-                return
-        if self.managed_setup:
-            setup = self.managed_setup.publish_current if self._setup_thread else self.managed_setup.poll_once
-            self._every("managed setup",30,setup)
+        if self.managed_setup and not self._setup_thread:
+            self._every("managed setup", 30, self.managed_setup.poll_once)
         if self.installation is not None:
             # Dedicated online commissioning mode. No mission, offline grant or operational fetch.
-            if not managed_test:
-                self._every('installation ground test', 3, self.installation.step)
+            self._every('installation ground test', 3, self.installation.step)
+            if self._setup_thread:
+                active = self.store.query("SELECT state FROM installation_sessions WHERE closed=0 LIMIT 1")
+                if active:
+                    # A prepared test can still need firmware, but the cluster is already pinned.
+                    if active[0]['state'] == 'PREPARED':
+                        self._provision()
+                    return
+                if self.managed_setup:
+                    self._every("managed setup", 30, self.managed_setup.publish_current)
         else:
             self._every('collection targets',self.cfg.collection_targets_refresh_seconds,self.authorization.refresh)
             self._every("mission",30,self._download)
@@ -235,9 +237,12 @@ class Runtime:
         if self.cfg.driver_catalog_enabled:
             self._every('driver manifest',30,self.catalog.poll_once)
             self._every('driver report',5,self.catalog.run_once)
+        self._provision()
+
+    def _provision(self):
         if self.cfg.provisioning_enabled:
-            self._every('provisioning ACK',5,self.provisioning.run_once)
-            self._every('sensor provisioning',10,self.provisioning.poll_once)
+            self._every('provisioning ACK', 5, self.provisioning.run_once)
+            self._every('sensor provisioning', 10, self.provisioning.poll_once)
 
     def close(self):
         self._setup_stop.set()

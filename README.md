@@ -152,3 +152,49 @@ DRY_RUN=true
 Use MANAGED_SETUP_ENABLED=true for managed enrollment or configure matching trusted nodes manually. Start the existing service using `pi-gateway --config /etc/pi-gateway/gateway.json service`. The installation flag defaults to false. When true the service schedules heartbeat, setup, catalog, signed provisioning and installation tests only. Existing mission, telemetry, video and operational outboxes are retained but their delivery is paused. Finish outstanding missions before switching modes. Review `pi-gateway --config /etc/pi-gateway/gateway.json status` and reconcile the session before turning the flag off. Do not run concurrent collectors or clear a queue to make a test pass.
 
 SQLite migration 006 retains installation requests, delivery attempts and per-record receipts separately from operational sync. Back up the database before upgrading. Check `installation_outbox` in `status` and follow the [reconciliation and held-request procedure](docs/api/installation-ground-test.md#operator-checks) before retrying an open session.
+
+## Tái cấp phát ESP8266 đã được Pi quản lý
+
+Giữ nguyên gateway ID, API key, managed-setup.json, SQLite và mạng Wi-Fi của Pi. Bật managed_setup_enabled, provisioning_enabled và driver_catalog_enabled. Sau khi kho duyệt và KTV lưu thiết lập mới, Pi chỉ nhận chuyển đúng thiết bị có previousEnrollment khớp trên HTTPS. Hai địa chỉ đăng ký tạm không cấp quyền thu thập. Pi xác minh cấu hình có chữ ký sau khi ESP khởi động lại rồi mới thay bản ghi managed. Khi mất phản hồi, Pi có thể tính lại khóa ESP từ phạm vi chuyển và khóa cũ. Bản ghi SQLite cũ không đổi mã hoặc chuyển Farm.
+
+Cần cập nhật dịch vụ và firmware hỗ trợ /api/node/rebind trước lần chuyển đầu tiên. Thiết bị khai báo thủ công, thay Pi hoặc mất trạng thái managed cần bảo trì riêng. Khi khóa đã lộ, xử lý sự cố và cấp lại khóa riêng trước khi đưa vào sử dụng.
+
+## Ghép nối Pi lần đầu, không nhập API Key
+
+**Pi đã hoạt động** tiếp tục dùng GATEWAY_API_KEY và gateway_id, gateway_code hiện có. Không xóa khóa, SQLite hay managed-setup.json. Tái cấp phát sang Farm khác vẫn dùng đúng khóa.
+
+**Chuẩn bị image mới một lần**
+
+- Cài dịch vụ gateway.service hiện hành, kết nối Internet, đồng bộ giờ và cài CA cho Backend HTTPS. Chọn cấu hình mẫu config/gateway.pairing.example.json làm /etc/pi-gateway/gateway.json. Thay backend_url bằng origin HTTPS tin cậy. Tệp tải từ web không có quyền đổi origin. Dùng thẻ sạch, không sao chép /var/lib/pi-gateway từ máy đã chạy.
+- Mẫu dùng wlan1 cho Internet (WAN_IP=auto), wlan0 cho AP cảm biến. Kiểm tra tên interface thực tế. Cấu hình /etc/pi-gateway/gateway.env riêng với GATEWAY_API_KEY trống, thông tin AP thực và các cờ như trong mẫu. Biến môi trường có ưu tiên cao hơn JSON. Không dùng nguyên .env.example nếu chưa chỉnh WAN_INTERFACE, SENSOR_INTERFACE, DRIVER_CATALOG_ENABLED, PROVISIONING_ENABLED, MANAGED_SETUP_ENABLED và INSTALLATION_GROUND_TEST_ENABLED tương ứng.
+- Mẫu ghép nối bật \`auto_discovery_enabled\` và giữ \`pairing_file\` làm đường dẫn dự phòng. Các cấu hình không khai báo cờ vẫn dùng cách cũ. Dịch vụ cần đọc được \`/proc/device-tree/serial-number\` và \`/proc/device-tree/model\`. Chỉ dùng mẫu cho Pi chưa có ID, chưa có khóa, không có SQLite hoặc dữ liệu cài đặt cũ.
+- Trong lúc chuẩn bị image Raspberry Pi OS, sau khi tạo tài khoản và nhóm pi-gateway, chạy từ thư mục mã nguồn trên image. Cài phụ thuộc vào đúng môi trường Python của dịch vụ và cấp quyền hạn chế cho đèn hoạt động.
+
+\`\`\`sh
+sudo /opt/pi-gateway/venv/bin/python -m pip install '.[discovery]'
+sudo install -m 0644 systemd/80-smartfarm-identify.rules /etc/udev/rules.d/
+sudo install -m 0644 systemd/gateway.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable gateway.service
+\`\`\`
+
+- Chụp image **trước khi khởi động dịch vụ lần đầu**. Thư mục \`/var/lib/pi-gateway\` phải trống. Không đóng gói vé, khóa API, định danh hệ điều hành đã khởi tạo, khóa SSH máy chủ hay thông tin node của máy mẫu. Không dùng chung khóa thiết bị cho cả lô. Cấu hình WAN và chính sách mạng AP vẫn cần chuẩn bị trước. Discovery không tự cấp Internet. Quy tắc udev có hiệu lực khi thiết bị LED xuất hiện lúc khởi động. Kiểm tra ACT/led0 đúng là đèn hoạt động của model sử dụng. Không cấp quyền GPIO, đèn nguồn hay chạy gateway dưới quyền root.
+
+**Ghép tự động từ image chung**
+
+1. Bật Pi có kết nối đến Backend. Mỗi thẻ sạch tự tạo khóa P-256 và bằng chứng riêng trong \`pi-discovery.json\` quyền 0600. Pi ký yêu cầu qua HTTPS mỗi 10–14 giây trong lúc chờ. Không chép tệp từ web. Mỗi Pi phải dùng cùng Backend mà Admin đang truy cập.
+2. Admin mở Bộ thu dữ liệu → Ghép nối Raspberry Pi. Chọn bộ thu đã đăng ký từ kho và chưa từng cấp khóa. Trong Pi mới phát hiện, chọn Nhận diện bằng đèn ACT. Đối chiếu bo thật, đếm bốn nhóm nháy cách nhau bằng khoảng nghỉ. Ví dụ nháy một, ba, hai, bốn lần thì nhập 1324. Dùng số quan sát được trên bo cần ghép. Chỉ xác nhận trong hai phút sau khi Pi báo đã nháy xong. Mã sai yêu cầu nhận diện lại.
+3. Pi nhận khóa qua phiên giao khóa hiện hành, lưu bền vững trước khi xác nhận. Admin kiểm tra heartbeat sau khi kết nối. Không cần chép tệp hay nhập khóa khi chuyển Farm. Trạng thái đã ghép có ưu tiên hơn tệp trên phân vùng boot. Khi bị hủy hoặc hết hạn, dịch vụ khởi động lại với cùng định danh sau khi máy chủ từ chối phiên. Nếu mất kết nối, Pi giữ trạng thái chờ.
+4. Nếu không thấy Pi, kiểm tra giờ, chứng chỉ HTTPS, đường WAN và quyền đọc thông tin bo. Nếu không dùng được ACT, có thể dùng tệp dự phòng bên dưới. Trên Pi chưa ghép, tệp có sẵn khi khởi động sẽ được kiểm tra trước Auto Discovery. Tệp sai hoặc hỏng cần được xử lý, dịch vụ không tự bỏ qua.
+
+**Ghép bằng tệp dự phòng**
+
+1. Admin đăng ký bộ thu theo sê-ri kho. Trong Bộ thu dữ liệu → Ghép nối Raspberry Pi chọn đúng thiết bị, tải smartfarm-pairing.json và chép vào gốc phân vùng boot. Giữ nguyên tên, không thêm hậu tố tải trùng. Vé có hạn một giờ. Giữ kín tệp và xóa bản tải về sau khi đã chép.
+2. Bật Pi. Khi thấy Chờ xác nhận, kiểm tra đúng thẻ, sê-ri kho và số bo mạch Pi báo. Không duyệt thiết bị lạ. Bấm Xác nhận ghép nối. Pi có 5 phút để nhận và xác nhận khóa qua HTTPS.
+3. Kiểm tra thời điểm dùng khóa gần nhất và heartbeat trên web. Sau khi ghép, Pi đọc pi-pairing-state.json trong data_dir, không cần thẻ chứa vé mới, QR hoặc SSH. Tệp trạng thái có quyền 0600, chứa khóa thật, không đưa vào Git, log hoặc ảnh hệ điều hành dùng chung.
+
+Nếu màn hình báo hết hạn hoặc đã hủy, chuẩn bị tệp mới cho đúng bộ thu, thay tệp cũ khi Pi đã tắt và bật lại. Mất mạng tạm thời không cần cấp khóa khác. Pi từ chối dùng trạng thái trên bo khác hoặc máy chủ khác. Đây là ghép nối lần đầu, không phải cơ chế khôi phục khóa bị thu hồi. Dữ liệu ghép nối chưa cho phép thu thập hoặc điều khiển UAV.
+
+**Ghép lại sau khi cài hệ điều hành hoặc thay thẻ nhớ**
+
+Nếu bộ thu đã có lịch sử cấp khóa, dùng image sạch có Auto Discovery và đèn ACT, không chép vé ghép lần đầu. Admin chọn đúng bộ thu trong kho, chọn **Ghép nối lại Raspberry Pi** và xác nhận bốn nhóm nháy trên cùng bo. Pi dùng giao thức hiện tại. Khóa cũ còn hoạt động được thay khi Backend nhận xác nhận lưu khóa mới. Không xóa trạng thái Pi đang hoạt động chỉ để chuyển Farm. Ghép lại không khôi phục dữ liệu SQLite hoặc khóa ESP đã bị xóa.

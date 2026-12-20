@@ -1,5 +1,4 @@
 from types import SimpleNamespace
-import json
 import pytest
 from gateway.backend.managed_setup import ManagedSetup
 from gateway.sensors.collection import RegistrationRegistry, RegistrationError
@@ -181,3 +180,89 @@ def test_installation_enrollment_never_depends_on_operational_entitlement(rig):
     rig.backend.targets = []
     worker.poll_once()
     assert 'ESP-A' not in rig.registry.trusted
+
+
+def test_signed_redeployment_retries_after_lost_receipt_and_keeps_scope_separate(rig):
+    from gateway.backend.provisioning import sign
+    from gateway.backend.redeployment import Transfer
+    import time
+
+    rig.clock[0] = time.time()
+    worker = rig.create()
+    worker.refresh_targets()
+    old = worker.nodes['ESP-A']
+    target = dict(rig.target, sensorNodeCode='MF01-SG-2-R22', sensorNodeId=6, farmId=7, zoneId=8,
+                  jobId=43, serialId=22, previousEnrollment=dict(sensorNodeId=3, sensorNodeCode='ESP-A', farmId=4, zoneId=5))
+    rig.backend.targets = [target]
+    next_node = Transfer(target, worker.nodes, {}, rig.registry).new
+    key = old['provisioningSecret']
+    scope = 'ESP-A\n3\n4\n5\nMF01-SG-2-R22\n6\n7\n8'
+    assert next_node['token'] == sign(key, 'TOKEN\n' + scope)
+
+    class Board:
+        committed = False
+        invalid_proof = True
+
+        def request(self, method, url, headers, body=None):
+            nonce = headers['X-Provisioning-Nonce']
+            signature = headers['X-Provisioning-Signature']
+            if url.endswith('/config'):
+                assert self.committed and headers['X-Device-Token'] == next_node['token']
+                proof = sign(next_node['provisioningSecret'], 'RESPONSE\n' + nonce + '\n0\n0\n\nNONE\n')
+                return dict(success=True, configurationId=0, version=0, status='NONE', payloadHash='', errorCode='', signature=proof)
+            assert url == 'http://192.168.7.9/api/node/rebind'
+            challenge = 'c' * 64
+            if method == 'GET':
+                if self.invalid_proof:
+                    return dict(challenge=challenge, signature='0' * 64)
+                assert signature == sign(key, 'REQUEST\n' + nonce + '\nESP-A\n3\n4\n5')
+                return dict(challenge=challenge, signature=sign(key, 'CHALLENGE\n' + signature + '\n' + challenge))
+            assert signature == sign(key, 'REBIND\n' + nonce + '\n' + challenge + '\n' + scope)
+            assert body == dict(deviceCode='MF01-SG-2-R22', nodeId=6, farmId=7, zoneId=8)
+            self.committed = True
+            raise OSError('lost receipt')
+
+    def heartbeat(node):
+        rig.registry.register({'X-Device-Code': node['deviceCode'], 'X-Device-Token': node['token']},
+            dict(deviceCode=node['deviceCode'], farmId=node['farmId'], zoneId=node['zoneId'],
+                 firmwareVersion='1.3.0', deviceType='ESP8266'), '192.168.7.9')
+
+    board = worker.sensor_http = Board()
+    worker.refresh_targets()
+    with pytest.raises(RegistrationError, match='REDEPLOYMENT_PENDING'):
+        heartbeat(old)
+    assert not rig.registry.online() and not rig.auth.trusted
+    worker.refresh_targets()
+    assert not board.committed and not worker.publish_current()
+    assert rig.create().nodes == {'ESP-A': old}
+    board.invalid_proof = False
+    worker.refresh_targets()
+    assert board.committed and not worker.publish_current()
+    rig.registry.transfer_peers = {}
+    worker = rig.create()
+    worker.sensor_http = board
+    worker.refresh_targets()
+    with pytest.raises(RegistrationError, match='REDEPLOYMENT_PENDING'):
+        heartbeat(next_node)
+    worker.refresh_targets()
+    assert rig.create().nodes == {next_node['deviceCode']: next_node}
+    with pytest.raises(RegistrationError):
+        heartbeat(old)
+    heartbeat(next_node)
+    assert rig.registry.online()[0]['farmId'] == 7
+    assert worker.publish_current()
+    assert not rig.backend.operational
+
+
+def test_previous_enrollment_requires_the_same_pi_board_and_old_scope(rig):
+    worker = rig.create()
+    worker.refresh_targets()
+    before = worker.path.read_bytes()
+    worker.sensor_http = object()
+    offer = dict(rig.target, sensorNodeCode='MF01-SG-2-R22', sensorNodeId=6, farmId=7, zoneId=8,
+                 jobId=43, serialId=22, previousEnrollment=dict(sensorNodeId=3, sensorNodeCode='ESP-A', farmId=9, zoneId=5))
+    for change in ({}, {'gatewayId': 9}, {'sensorGatewayId': 7}, {'sensorNodeId': 3}):
+        rig.backend.targets = [dict(offer, **change)]
+        with pytest.raises(ValueError):
+            worker.refresh_targets()
+        assert worker.path.read_bytes() == before

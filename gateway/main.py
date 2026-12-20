@@ -75,7 +75,21 @@ def main(argv=None):
         print(NOT_CONFIGURED, file=sys.stderr)
         return 2
     logging.basicConfig(level=logging.INFO,format="%(asctime)s %(levelname)s %(message)s")
-    cfg = Settings.load(args.config)
+    if args.action == 'service':
+        cfg = Settings.load(args.config, preparing=True)
+        if not cfg.api_key:
+            from gateway.backend.pairing import wait_for_pairing
+            with exclusive(cfg.data_dir):
+                cfg = Settings.load(args.config, preparing=True)
+                if cfg.gateway_id is None:
+                    from gateway.backend.discovery import wait_for_discovery
+                    wait_for_discovery(cfg, RoutedHttp.for_wan(cfg))
+                    cfg = Settings.load(args.config, preparing=True)
+                if not cfg.api_key:
+                    wait_for_pairing(cfg, args.config, RoutedHttp.for_wan(cfg))
+            cfg = Settings.load(args.config)
+    else:
+        cfg = Settings.load(args.config)
     if args.action == 'publish-setup':
         from gateway.backend.bootstrap import publish_setup
         backend = BackendClient(cfg.backend_url, cfg.gateway_id, cfg.gateway_code, cfg.api_key,
