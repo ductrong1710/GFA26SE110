@@ -3,10 +3,10 @@
 ## Common firmware and safety boundary
 
 Build one `nodemcuv2_physical` binary for physical ESP8266 nodes. Identity and Gateway
-credentials are entered on the phone, not edited in Config.h or compiled Secrets.h.
+credentials come from the assigned Pi or the supervised phone fallback. Keep them out of source.
 The demo environment remains explicitly simulated sensor input.
 
-At the owner's explicit request the setup AP is **open, without a Wi-Fi password**.
+The manual phone fallback AP is **open, without a Wi-Fi password**.
 Anyone nearby can connect while setup is active. HTTP on this AP is not encrypted;
 configure only in a physically controlled area. Initial setup can be claimed by
 any connected client. Existing-device updates additionally require its current
@@ -27,9 +27,29 @@ A technician may flash that image to the verified filesystem partition of a
 upload subsequently must preserve that partition. Never use erase/uploadfs/empty
 images on an established node, even if its queue currently appears empty.
 
+## Wireless enrollment via Pi
+
+Power a new board with prepared LittleFS. The first ten minutes expose only
+SmartFarm-Link-XXXXXX on channel 6 at 192.168.8.1. The AP is open. The local
+link endpoints accept only a bounded enrollment exchange. The browser remains on SmartFarm.
+Select the correct inventory serial and Chip ID. Compare seven groups of LED flashes,
+each from one to five, starting after the long gap. If all match, confirm in the web UI
+and press FLASH for about one second after a full cycle. Never press FLASH for
+an unexpected session. A mismatch, cancellation or timeout requires a fresh exchange.
+Power cycle an unconfigured board to try again. Do not hold FLASH during reset.
+
+The Pi commits to its ephemeral public key before the board returns its own.
+X25519 and HKDF-SHA256 bind the session, Chip ID and both public keys. The displayed
+sequence must be compared by the operator. One AES-GCM ciphertext per ephemeral
+key carries the schemaVersion 1 fields. A separate receipt follows successful
+DeviceSettings readback. The Link AP closes on reboot. The normal registration,
+manifest and signed provisioning steps still apply. The radio protocol has host
+interoperability tests and needs hardware validation and independent security review.
+A nearby station can disrupt enrollment. Never use the manual portal in an untrusted area.
+
 ## Configure from a phone
 
-1. Power the prepared board. Join `SmartFarm-Setup-{ChipID}` without a password.
+1. After boot, hold FLASH for five seconds to switch to the manual portal. Join `SmartFarm-Setup-{ChipID}` without a password.
 2. Keep the phone on that Wi-Fi despite its “no internet” warning. Open
    `http://192.168.4.1` explicitly; captive-portal auto-opening is not required.
 3. Enter the installed Device Code, Node ID, Farm ID, Zone ID, Gateway SSID and
@@ -118,7 +138,7 @@ Wi-Fi load, physical power interruption and mobile browser usability remain UNVE
 
 Manual Setup remains available. For an installed and authorized node, the Pi operator first publishes its current trusted-node configuration using `python -m gateway.main --config /etc/pi-gateway/gateway.json publish-setup DEVICE_CODE`. An Administrator opens the Sensor Node detail page and selects **Copy cấu hình ESP8266**, then **Sao chép JSON cấu hình**. Website clipboard requires HTTPS (or localhost).
 
-1. Open the existing bounded setup window using first boot or the documented physical/authenticated maintenance procedure. Connect to SmartFarm-Setup-{ChipID} and browse http://192.168.4.1. The AP remains open under the existing configuration; perform setup in a trusted location.
+1. Open the existing bounded setup window using the documented physical/authenticated maintenance procedure. Connect to SmartFarm-Setup-{ChipID} and browse http://192.168.4.1. The AP remains open under the existing configuration; perform setup in a trusted location.
 2. Paste the entire JSON into Quick Setup. Required keys: schemaVersion (integer 1), deviceCode, nodeId, farmId, zoneId, gatewaySsid, gatewayPassword, gatewayBaseUrl, deviceSecret, provisioningSecret. IDs must be integers. No pins, driver definition or measurement mapping belong here.
 3. On an already configured device, enter its current Device Secret in the authorization field. Preview uses POST /api/setup/preview with the same origin, CSRF, rate limit, heap guard, authentication and DeviceSettings validation as Save. It performs no write and returns no secrets. JSON is limited to 2048 bytes. Preview fills the manual fields, masks credentials and clears pasted text; verify node/farm/zone before Save.
 4. Select Save and restart device. The existing atomic write/readback commits /device-settings.json, then AP stops and the device reboots into STA. Identity fields cannot change. Invalid JSON/version/identity/authorization/persistence leaves existing settings and pending measurements intact. Manual Save remains backwards-compatible without schemaVersion; Quick Preview requires version 1.
@@ -130,4 +150,8 @@ Preview is not proof of Wi-Fi reachability or provisioning success. There is no 
 The assigned technician can obtain the same schemaVersion 1 JSON from Installation → Devices → Connections → the ESP8266 card in its Zone. First confirm placement and save the sensor cluster mapping. The Pi operator publishes existing trusted credentials using `python -m gateway.main --config /etc/pi-gateway/gateway.json publish-setup DEVICE_CODE --job-id JOB_ID`. The Backend limits this export to the current installation; it does not activate operational collection. Paste/Preview/Save, current-secret authentication, identity locking and queue preservation are unchanged. Hardware verification is still required; no firmware protocol change is needed for this integration.
 
 ### Simplified installation wizard
-The technician now uses Configure → Connect → Verify in SmartFarm. With the Pi managed setup feature enabled by the administrator, no per-device SSH/publish command is needed. The same ten-field JSON reaches Quick Setup; DeviceSettings validation, current-secret authorization for an already configured device, identity lock, atomic persistence and signed configuration remain unchanged. Pi-generated keys are only installed by the deliberate Preview/Save action. Nothing in this change proves physical registration or ACK; test on a supervised board before deployment. No LittleFS format or queue reset is needed.
+The technician now uses Configure → Connect → Verify in SmartFarm. With the Pi managed setup feature enabled by the administrator, no per-device SSH/publish command is needed. The same ten-field JSON reaches Quick Setup; DeviceSettings validation, current-secret authorization for an already configured device, identity lock, atomic persistence and signed configuration remain unchanged. In Quick Setup, installation requires the deliberate Preview/Save action. Nothing in this change proves physical registration or ACK; test on a supervised board before deployment. No LittleFS format or queue reset is needed.
+
+## Moving an approved returned board to another Pi
+
+Keep LittleFS intact. After boot, hold FLASH for 2.5 to under 4 seconds and release. A healthy queue is required. This opens a temporary SmartFarm-Link AP and pauses the old connection and sampling. The normal five-second manual portal still locks identity. Compare all seven LED groups with the assigned technician's page, confirm online and briefly press FLASH after one complete cycle. Only then can the board prove its prior enrollment and accept an encrypted transfer permit bound to that exchange and all destination fields. Missing approval, a different board, an invalid permit or storage failure blocks the move. On timeout the previous configuration resumes. A successful move reboots with a higher node ID, a separate storage namespace and the previous sequence reservation. Do not erase the filesystem or resend old readings to the new farm. Verify registration, signed configuration and a new measurement separately. Hardware and power-cut validation remain outstanding.

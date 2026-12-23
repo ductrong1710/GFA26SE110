@@ -10,7 +10,8 @@ int main() {
     doc["success"] = false; assert(!GatewayProtocol::registered(doc));
     doc["success"] = true; doc["authenticated"] = false; assert(!GatewayProtocol::registered(doc));
     doc["authenticated"] = true; doc["deviceCode"] = "OTHER"; assert(!GatewayProtocol::registered(doc));
-    GatewayProtocol::registration(doc,"192.168.4.2");
+    GatewayProtocol::registration(doc,"192.168.4.2", 0xAB12);
+    assert(MeasurementCodec::textEquals(doc["chipId"],"00AB12"));
     assert(MeasurementCodec::textEquals(doc["deviceCode"],"SENSOR-001"));
     assert(MeasurementCodec::textEquals(doc["ipAddress"],"192.168.4.2"));
     assert(doc["farmId"].as<int>() == 1 && doc["zoneId"].as<int>() == 1);

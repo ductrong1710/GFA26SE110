@@ -35,7 +35,8 @@ env['PATH'] = str(Path.home()/'.platformio/packages/toolchain-gccmingw32/bin') +
 
 
 class FirmwareHttp:
-    def __init__(self, process):
+    def __init__(self, process, direct):
+        self.direct = direct
         self.process, self.drop_response, self.calls = process, False, 0
 
     def request(self, method, url, headers, body=None):
@@ -44,7 +45,8 @@ class FirmwareHttp:
         self.calls += 1
         sample = location.path == '/fixture/sample'
         self.process.stdin.write(json.dumps(dict(method=method, headers=headers, body=body,
-            path='/api/node/info' if sample else location.path,
+            path='/api/node/info' if sample or location.path == '/fixture/advance' else location.path,
+            advanceMs=2100 if location.path == '/fixture/advance' else 0,
             args=dict(parse_qsl(location.query)), sample=sample)) + '\n')
         self.process.stdin.flush()
         response = json.loads(self.process.stdout.readline())
@@ -53,7 +55,10 @@ class FirmwareHttp:
             raise TimeoutError('Simulated response loss after node commit')
         if response['status'] != 200:
             raise HttpError(response['status'])
-        return json.loads(response['body'])
+        result = json.loads(response['body'])
+        if not self.direct:
+            result.pop('installationSampleVersion', None)  # Legacy capability negotiation
+        return result
 
 
 class BackendFixture:
@@ -92,6 +97,10 @@ def installation_test(store, collector, http, payload):
         driverCode='SOIL_MOISTURE', driverVersion='1.0.0', samplingIntervalMs=12000,
         pins={'adc': 'A0'}, channels={'SOIL_MOISTURE': 'soil6'},
         configuration=dict(enabled=True, pin='A0', dryAdc=875, wetAdc=475, disconnectedLow=2, disconnectedHigh=1021)))
+    if http.direct:
+        payload['sensors'].append(dict(payload['sensors'][0], serialId=9, setupId=10, serial='S-9',
+            pins={'data': '4'}, channels={'TEMPERATURE': 't9', 'HUMIDITY': 'h9'},
+            configuration=dict(enabled=True, pin=4)))
     raw = encode(payload)
     digest = hashlib.sha256(raw.encode()).hexdigest()
     offer = dict(configurationId=11, version=2, payloadJson=raw, payloadHash=digest, jobId=5, status='APPLIED')
@@ -105,7 +114,7 @@ def installation_test(store, collector, http, payload):
     assert len(old) == 10
 
     sensors, physical, intents = [], [], []
-    for d, pin in zip(payload['sensors'], ['GPIO5', 'A0']):
+    for d, pin in zip(payload['sensors'], ['GPIO5', 'A0', 'GPIO4']):
         metadata = {k: d[k] for k in ('serialId', 'setupId', 'serial', 'driverCode')}
         channels = [dict(channelCode=c, measurementCode=m) for m, c in d['channels'].items()]
         physical.append(dict(metadata, signalPin=pin, channels=channels))
@@ -152,10 +161,11 @@ def installation_test(store, collector, http, payload):
             elif action == 'records':
                 [record] = body['records']
                 assert body['endCollection'] and record['sequence'] == before['sequenceCursor'] + 1
-                assert record['measuredAt'] == 1735689600 and record['configurationHash'] == digest
+                assert record['measuredAt'] == clock[0] and record['configurationHash'] == digest
+                second = {('S-9', 't9', 28.5, 'VALID'), ('S-9', 'h9', 65, 'VALID')} if http.direct else set()
                 assert {(p['sensorInstanceCode'], p['channelCode'], p['value'], p['qualityStatus'])
                         for p in record['measurements']} == {('S-3', 'canopyTemperature', 28.5, 'VALID'),
-                        ('S-3', 'canopyHumidity', 65, 'VALID'), ('SOIL-6', 'soil6', 75, 'VALID')}
+                        ('S-3', 'canopyHumidity', 65, 'VALID'), ('SOIL-6', 'soil6', 75, 'VALID')} | second
                 session.update(state='SYNCING', canCollect=False, collectionEndedAt=stamp, receiptKeys=[key])
             else:
                 assert action == 'complete' and body['receiptKeys'] == [key]
@@ -164,20 +174,29 @@ def installation_test(store, collector, http, payload):
                         receiptKeys=session['receiptKeys'], payloadHash=command_hash(action, body))
 
     backend = InstallationBackend(BackendFixture.base_url, 7, 'GW-TEST', 'test-only-fixture', None)
+    clock = [1735689600]
     worker = InstallationGroundTest(store, collector, backend, CatalogWorker(store, collector, backend),
-                                    clock=lambda: 1735689600)
+                                    clock=lambda: clock[0])
     assert worker.step() and worker.step() and session['state'] == 'RUNNING'
-    assert not worker.step()  # identical timestamp on 12 pre-existing records
-    http.request('GET', sample_url, client.headers)
+    assert not worker.step()  # DHT cache guard or no fresh record on a legacy board
+    if http.direct:
+        http.request('GET', 'http://192.168.4.2/fixture/advance', client.headers)
+        clock[0] += 2
+    else:
+        http.request('GET', sample_url, client.headers)
     assert worker.step() and worker.step() and session['sealedAt']
     assert client.info()['pendingRecords'] == 12 and client.fetch() == old
     assert client.fetch(after_sequence=before['sequenceCursor']) == []
     assert len(store.query('SELECT * FROM measurements')) == 1  # previous operational test only
+    if http.direct:
+        assert store.query('SELECT sample_key FROM installation_samples WHERE node_acked=0 AND node_ack_required=0')[0][0] == key
+        print('PASS signed RAM-only sample: two DHT11s, soil, 12 pending unchanged, durable Pi receipt')
+        return
     assert store.query('SELECT sample_key FROM installation_samples WHERE node_acked=1')[0][0] == key
     print('PASS installation worker: signed configuration, DHT pair, calibrated soil, cursor, selective ACK, receipts')
 
 
-def run(mode):
+def run(mode, direct=False):
     executable = root/f'tests/host/build/provisioning_api_test_{mode}.exe'
     process = subprocess.Popen([str(executable), '--stdio'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                text=True, encoding='utf-8', env=env)
@@ -190,7 +209,7 @@ def run(mode):
                 registry = RegistrationRegistry(store, [node])
                 registry.register({'X-Device-Code': node['deviceCode'], 'X-Device-Token': node['token']},
                     dict(deviceCode=node['deviceCode'], farmId=1, zoneId=1, firmwareVersion='1.3.0', deviceType='ESP8266_SENSOR'), '192.168.4.2')
-                http = FirmwareHttp(process)
+                http = FirmwareHttp(process, direct)
                 collector = Collector(store, registry, http)
                 payload = dict(schemaVersion=1, measurementSchemaVersion=2, farmId=1, zoneId=1, sensorNodeId=1, sensorNodeCode='SENSOR-001',
                     sensorGatewayId=42, sensorGatewayCode='SG-42', boardType='ESP8266', firmwareVersion='1.3.0',
@@ -250,3 +269,4 @@ def run(mode):
 
 for mode in ('demo', 'physical'):
     run(mode)
+run('physical', direct=True)

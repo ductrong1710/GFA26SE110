@@ -1,6 +1,7 @@
 #pragma once
 #include <ESP8266WebServer.h>
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include "settings/DeviceSettings.h"
 
 // Owns port 80 only while normal node networking is stopped by NodeApp.
@@ -8,6 +9,8 @@ class SetupPortal {
 public:
     explicit SetupPortal(DeviceSettings& settings) : settings_(settings) {}
     bool begin();
+    static bool parseBody(const String& raw, JsonDocument& doc);
+    static bool readFields(JsonDocument& doc, DeviceSettingsData& value);
     void loop();
     void stop();
     bool active() const { return active_; }

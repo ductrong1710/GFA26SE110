@@ -19,7 +19,15 @@ public:
     bool dynamic() const { return settings_.dynamic; }
     uint32_t interval() const { return settings_.interval; }
     bool sample(Measurement& record);
-    // The wrapper and the two-driver payload are parsed sequentially. Budget
+    bool freshReadAvailable(uint32_t now) const { return !sampled_ || now - lastRead_ >= 2000; }
+    // Give the signed test client a fresh read even at a 2 s scheduled interval.
+    // A stalled client cannot permanently disable scheduled acquisition.
+    void awaitDirectRead(uint32_t now) { waiting_ = true; waitingSince_ = now; }
+    bool scheduledReadAvailable(uint32_t now) {
+        if (waiting_ && now - waitingSince_ >= 6000) waiting_ = false;
+        return !waiting_ && freshReadAvailable(now);
+    }
+    // The wrapper and the three-sensor payload are parsed sequentially. Budget
     // for the larger document, including slots and copied, terminated strings.
     static size_t workspaceBytes(size_t bytes) {
         const size_t capacity = bytes + JSON_OBJECT_SIZE(64) + 128;
@@ -37,7 +45,8 @@ private:
         size_t bindingCount = 0;
         bool dynamic = false;
         bool dht = Config::DHT_ENABLED, soil = Config::SOIL_ENABLED;
-        uint8_t pin = Config::DHT_PIN;
+        bool secondDht = false;
+        uint8_t pin = Config::DHT_PIN, secondPin = Config::DHT_PIN;
         int dry = Config::SOIL_DRY_ADC, wet = Config::SOIL_WET_ADC;
         int low = Config::SOIL_DISCONNECTED_LOW, high = Config::SOIL_DISCONNECTED_HIGH;
         uint32_t interval = Config::SENSOR_READ_INTERVAL_MS;
@@ -45,7 +54,9 @@ private:
     RecordStore& store_;
     DriverRegistry& drivers_;
     ProvisioningResult current_;
-    bool ready_ = false;
+    uint32_t lastRead_ = 0, waitingSince_ = 0;
+    bool waiting_ = false;
+    bool ready_ = false, sampled_ = false;
     bool initialize(const Settings& config);
     const char* validate(JsonDocument& doc, Settings& settings, bool restoring = false);
 };

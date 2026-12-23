@@ -1,9 +1,12 @@
 #include "drivers/soil/SoilMoistureDriver.h"
 #include "sensors/SensorMath.h"
 #include "Logger.h"
+#include <algorithm>
+#include <array>
 
 namespace {
 const MeasurementDefinition measurements[] = {{"SOIL_MOISTURE", "soilMoisture", "%"}};
+// The published 1.3.0 schema is immutable. Its suggested values are not runtime overrides.
 const DriverDescriptor metadata{
     "SOIL_MOISTURE", "Soil moisture (analog)", "1.0.0", "ANALOG", "ESP8266", measurements, 1, "adc",
     R"({"adc":["A0"]})",
@@ -22,6 +25,9 @@ bool SoilMoistureDriver::begin() {
         health_ = {"INVALID_CONFIGURATION", error}; return false;
     }
     initialized_ = true;
+#if !DEMO_MODE
+    Serial.printf("[SOIL] A0 median=7 dryAdc=%d wetAdc=%d low=%d high=%d\n", dry_, wet_, low_, high_);
+#endif
     health_ = {DEMO_MODE ? "SIMULATED" : "READY", nullptr};
     return true;
 }
@@ -31,8 +37,26 @@ void SoilMoistureDriver::read(SensorSamples& samples) {
 #if DEMO_MODE
     moisture = random(200, 801) / 10.0f;
 #else
-    lastRaw_ = analogRead(A0);
-    moisture = SensorMath::soilPercent(lastRaw_, dry_, wet_, low_, high_);
+    std::array<int, 7> adc;
+    unsigned lowCount = 0, highCount = 0;
+    for (size_t i = 0; i < adc.size(); ++i) {
+        if (i) delay(20);
+        adc[i] = analogRead(A0);
+        if (adc[i] <= low_) ++lowCount;
+        if (adc[i] >= high_) ++highCount;
+    }
+    std::sort(adc.begin(), adc.end());
+    const int median = adc[adc.size() / 2];
+    // Mixed rail faults may leave a plausible median even when most reads failed.
+    if (lowCount + highCount <= adc.size() / 2)
+        moisture = SensorMath::soilPercent(median, dry_, wet_, low_, high_);
+    Serial.printf("[SOIL] A0 median=%d dry=%d wet=%d lowCount=%u highCount=%u", median, dry_, wet_, lowCount, highCount);
+    if (isfinite(moisture)) {
+        Serial.printf(" | Moisture: %.1f %%\n", moisture);
+    } else {
+        Serial.printf(" | Moisture: unavailable (%s)\n",
+            median <= low_ ? "ADC_LOW" : median >= high_ ? "ADC_HIGH" : "ADC_UNSTABLE");
+    }
 #endif
     samples.add("SOIL_MOISTURE", moisture);
     const bool failed = isnan(moisture);
@@ -45,10 +69,5 @@ void SoilMoistureDriver::logReading() {
 #else
     if (!enabled_) { Logger::log("SOIL", "Sensor disabled"); return; }
     SensorReading reading; read(reading);
-    if (!isfinite(reading.soilMoisture)) {
-        Serial.printf("[SOIL] ADC: %d | Moisture: unavailable | Check A0 wiring, voltage and calibration (dry=%d wet=%d)\n",
-            lastRaw_, dry_, wet_); return;
-    }
-    Serial.printf("[SOIL] ADC: %d | Moisture: %.1f %%\n", lastRaw_, reading.soilMoisture);
 #endif
 }

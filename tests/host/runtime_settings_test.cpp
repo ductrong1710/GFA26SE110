@@ -4,6 +4,7 @@
 #include "settings/RuntimeSettings.h"
 #include "network/ApiServer.h"
 #include "protocol/GatewayProtocol.h"
+#include "protocol/MeasurementCodec.h"
 #include "provisioning/Crypto.h"
 
 int main() {
@@ -19,7 +20,8 @@ int main() {
     assert(store.files.at("/pending/0000000001.rec").find("FIELD-042-1") != std::string::npos);
     assert(queue.acknowledge("SENSOR-001-1") == AckResult::NotPending);
     DynamicJsonDocument doc(8192);
-    GatewayProtocol::registration(doc, "192.168.4.2");
+    GatewayProtocol::registration(doc, "192.168.4.2", 0xAB12);
+    assert(MeasurementCodec::textEquals(doc["chipId"],"00AB12"));
     assert(doc["deviceCode"] == "FIELD-042" && doc["farmId"] == 7 && doc["zoneId"] == 9);
     doc.clear(); doc["success"] = true; doc["authenticated"] = true; doc["deviceCode"] = "SENSOR-001";
     assert(!GatewayProtocol::registered(doc)); doc["deviceCode"] = "FIELD-042"; assert(GatewayProtocol::registered(doc));
@@ -51,7 +53,10 @@ int main() {
     assert(config.current().status == "APPLIED");
     assert(config.sample(reading) && reading.schemaVersion == 2);
     assert(queue.append(reading) == SaveResult::Saved);
-    assert(store.files.at("/pending/0000000002.rec").find("FIELD-042-2") != std::string::npos);
+    assert(store.files.at("/pending/0000000002.rec").size() <= 64);
+    assert(queue.readAt(1, reading));
+    doc.clear(); MeasurementCodec::toJson(reading, doc.to<JsonObject>());
+    assert(doc["recordId"] == "FIELD-042-2" && doc["deviceCode"] == "FIELD-042");
     const auto frozen = store.files;
     settings.gatewaySsid = "replacement-gateway"; settings.deviceSecret = "rotated-runtime-token";
     RuntimeSettings::activate(settings);

@@ -12,7 +12,7 @@ ISensorDriver* DriverRegistry::find(const char* code) {
     return const_cast<ISensorDriver*>(static_cast<const DriverRegistry&>(*this).find(code));
 }
 bool DriverRegistry::begin() {
-    bool valid = true;
+    bool valid = secondDht_.begin();
     for (auto driver : drivers_) if (!driver->begin()) valid = false;
     return valid;
 }

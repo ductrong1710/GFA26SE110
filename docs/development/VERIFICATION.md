@@ -83,8 +83,8 @@ acceptance client is provided; only its --help and Python syntax checks were run
   request bodies or response bodies are logged. Upstream HTTP debug logging stays off.
 - All application while loops inspected: they are bounded by file/directory size,
   byte count or timeout and yield where required. No delay-based sampling or Wi-Fi wait loop.
-- Queue RAM holds at most 256 uint32 sequence numbers (1024 bytes), not all records.
-  API uses one 1536-byte heap JSON document plus one record output buffer; data streams
+- Queue RAM holds at most 512 uint32 sequence numbers (2048 bytes), not all records.
+  API uses one 3072-byte heap JSON document plus one record output buffer; data streams
   records incrementally. Runtime heap/stack headroom remains a hardware test.
 - ESP32 contract reviewed before network implementation; auth/health/sequence/time/
   framing differences documented in ESP32_CONTRACT.md. No ESP32/backend changes.

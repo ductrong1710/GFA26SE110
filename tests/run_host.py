@@ -11,7 +11,11 @@ BUILD = ROOT / 'tests/host/build'
 BUILD.mkdir(exist_ok=True)
 BEARSSL = Path.home() / '.platformio/packages/framework-arduinoespressif8266/tools/sdk/ssl/bearssl'
 crypto_objects = []
-for relative in ['hash/sha2small.c', 'mac/hmac.c', 'codec/dec32be.c', 'codec/enc32be.c']:
+sources = ['hash/sha2small.c', 'mac/hmac.c', 'codec/dec32be.c', 'codec/enc32be.c']
+if len(sys.argv) == 1 or 'wireless_test' in sys.argv:
+    sources += ['codec/ccopy.c', 'ec/ec_c25519_m15.c', 'hash/ghash_ctmul32.c', 'aead/gcm.c', 'kdf/hkdf.c',
+                'symcipher/aes_ct.c', 'symcipher/aes_ct_enc.c', 'symcipher/aes_ct_ctr.c']
+for relative in sources:
     source = BEARSSL / 'src' / relative
     output = BUILD / (source.stem + '.o')
     subprocess.run([str(GCC.with_name('gcc.exe')), '-std=c99', '-O2',
@@ -43,6 +47,12 @@ for source in sorted((ROOT / 'tests/host').glob('*_test.cpp')):
     if source.stem == 'setup_portal_test':
         extra += [str(ROOT / 'src/setup/SetupPortal.cpp'), str(ROOT / 'tests/host/stubs/Hardware.cpp')]
         flags += ['-I' + str(ROOT / 'tests/host/stubs')]
+    if source.stem == 'wireless_test':
+        extra += [str(ROOT / name) for name in ['src/setup/SetupPortal.cpp', 'src/setup/WirelessSetup.cpp',
+                  'src/settings/DeviceSettings.cpp', 'tests/host/stubs/Hardware.cpp']]
+        extra += crypto_objects
+        # This peer also runs from the Pi project's Python environment without MinGW on PATH.
+        flags += ['-static', '-I' + str(BEARSSL / 'inc')]
     if source.stem == 'wifi_runtime_test':
         extra += [str(ROOT / 'src/network/WiFiManager.cpp'), str(ROOT / 'tests/host/stubs/Hardware.cpp')]
     modes = ['true', 'false'] if driver_test else [None]

@@ -9,10 +9,14 @@
 using std::isnan;
 using std::isfinite;
 constexpr int A0 = 17;
+constexpr int LED_BUILTIN=2, OUTPUT=1, HIGH=1, LOW=0;
+inline void pinMode(int,int) {}
+inline void digitalWrite(int,int) {}
 #define PROGMEM
 namespace HardwareStub {
 extern int adc;
 extern int adcReads;
+extern const int* adcSequence;
 extern int randomReads;
 extern int lastAnalogPin;
 extern unsigned long now;
@@ -20,7 +24,7 @@ extern unsigned long now;
 inline int analogRead(int pin) {
     HardwareStub::lastAnalogPin = pin;
     ++HardwareStub::adcReads;
-    return HardwareStub::adc;
+    return HardwareStub::adcSequence ? *HardwareStub::adcSequence++ : HardwareStub::adc;
 }
 inline long random(long min, long max) {
     ++HardwareStub::randomReads;
@@ -29,6 +33,7 @@ inline long random(long min, long max) {
 struct SerialStub { template<class... Args> void printf(const char*, Args...) {} };
 extern SerialStub Serial;
 inline unsigned long millis() { return HardwareStub::now; }
+inline void delay(unsigned long ms) { HardwareStub::now += ms; }
 inline void yield() {}
 class String : public std::string {
 public:

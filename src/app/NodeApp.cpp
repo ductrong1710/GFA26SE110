@@ -11,7 +11,10 @@ void NodeApp::begin() {
     const auto state = settings_.begin();
     if (state != DeviceSettingsState::Ready) {
         Logger::log("SETUP", state == DeviceSettingsState::Missing ? "Local setup required" : "Settings recovery required; files preserved");
-        if (state == DeviceSettingsState::Missing) openSetup();
+        if (state == DeviceSettingsState::Missing) {
+            wireless_.reset(new (std::nothrow) WirelessSetup(settings_));
+            if (wireless_ && !wireless_->begin()) wireless_.reset();
+        }
         return;
     }
     RuntimeSettings::activate(settings_.get());
@@ -26,12 +29,27 @@ void NodeApp::begin() {
     lastDhtLog_ = lastSample_;
 }
 void NodeApp::openSetup() {
+    if (wireless_) { wireless_->stop(); wireless_.reset(); }
     api_.stop();
     if (!portal_.begin() && initialized_) { wifi_.begin(); api_.begin(); }
 }
 void NodeApp::checkSetupButton() {
     // Require release after boot/activation; holding GPIO0 during reset enters the ROM loader.
-    if (digitalRead(0) != LOW) { buttonArmed_ = true; buttonHeld_ = false; return; }
+    if (digitalRead(0) != LOW) {
+        const uint32_t held=millis()-buttonStarted_;
+        const bool transfer=buttonHeld_ && held>=2500 && held<4000;
+        buttonArmed_=true; buttonHeld_=false;
+        if (transfer && initialized_ && !wireless_ && !portal_.active() && queue_.healthy()) {
+            // Pause sampling and all old gateway traffic until reboot or timeout.
+            api_.stop();
+            wireless_.reset(new (std::nothrow) WirelessSetup(settings_));
+            if (!wireless_ || !wireless_->beginTransfer(queue_.reservedThrough())) {
+                wireless_.reset();
+                wifi_.begin(); api_.begin();
+            }
+        }
+        return;
+    }
     if (!buttonArmed_) return;
     if (!buttonHeld_) { buttonHeld_ = true; buttonStarted_ = millis(); }
     if (uint32_t(millis() - buttonStarted_) < 5000) return;
@@ -40,10 +58,19 @@ void NodeApp::checkSetupButton() {
 }
 void NodeApp::update() {
     if (restarting_) {
-        if (uint32_t(millis() - restartStarted_) >= 750) { portal_.stop(); ESP.restart(); }
+        if (uint32_t(millis() - restartStarted_) >= 750) { if (wireless_) wireless_->stop(); else portal_.stop(); ESP.restart(); }
         yield(); return;
     }
     checkSetupButton();
+    if (wireless_) {
+        wireless_->loop(digitalRead(0)==LOW);
+        if (wireless_->saved()) { restarting_=true; restartStarted_=millis(); }
+        else if (!wireless_->active()) {
+            wireless_.reset();
+            if (initialized_) { wifi_.begin(); api_.begin(); }
+        }
+        yield(); return;
+    }
     if (portal_.active()) {
         portal_.loop();
         if (portal_.saved()) {
@@ -69,7 +96,7 @@ void NodeApp::update() {
         sensors_.logSoilReading();
     }
     if (maintenance_.due(now,1000)) { queue_.update(); maintenance_.mark(now); }
-    if (configuration_.ready() && now - lastSample_ >= configuration_.interval()) {
+    if (configuration_.ready() && now - lastSample_ >= configuration_.interval() && configuration_.scheduledReadAvailable(now)) {
         lastSample_ = now;
         Measurement record;
         if (!configuration_.sample(record)) { gateway_.update(); yield(); return; }

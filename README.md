@@ -1,9 +1,24 @@
 # ESP8266 Sensor Node
 
+## Two DHT11s and one soil sensor
+
+Use the physical build and a signed schema-v2 installation configuration for three
+distinct inventory serials. For example, assign DHT11 data to D1/GPIO5 and D2/GPIO4,
+and the analog probe to A0. Each DHT11 needs its own data wire and two unique
+channel codes. Use the same interval on all three drivers. Five points share one
+record ID, time and configuration hash. The official manifest still lists two driver types.
+
+Update the Pi worker before enabling direct installation tests. See the
+[storage and signed test-read contract](docs/protocol/DYNAMIC_MEASUREMENTS.md).
+Keep the existing partition. Do not erase flash, upload a filesystem image, or
+downgrade readers while compact records are pending.
+
 ## Local Device Setup (current)
 
-Use the same physical firmware on each node and configure identity/network from a
-phone at `http://192.168.4.1`, on `SmartFarm-Setup-{ChipID}`. Per the owner's updated
+Use one physical firmware. A new board starts SmartFarm-Link on channel 6 for
+[wireless enrollment via Pi](docs/deployment/LOCAL_DEVICE_SETUP.md#wireless-enrollment-via-pi).
+The assigned technician compares the LED groups in SmartFarm and presses FLASH.
+For the manual fallback, hold FLASH for five seconds after boot and use a phone at `http://192.168.4.1`, on `SmartFarm-Setup-{ChipID}`. Per the owner's updated
 requirement this setup Wi-Fi is open, without a password. It expires after ten minutes
 and closes after a successful save. Existing-device changes require the current
 Device Secret; installed identity cannot be reassigned through this portal.
@@ -29,7 +44,7 @@ The 2026-10-02 COM3 LittleFS fix and hardware checks are documented in
 
 ## Historical implementation checkpoints
 
-[Secure configuration provisioning](docs/protocol/PROVISIONING_PROTOCOL.md) is available in firmware 1.2.0, disabled until a private provisioning key is installed. It preserves measurement identity and LittleFS queues; arbitrary measurement mapping remains outside this phase.
+[Secure configuration provisioning](docs/protocol/PROVISIONING_PROTOCOL.md) is available in firmware 1.2.0, disabled until a private provisioning key is installed. It preserves measurement identity and LittleFS queues; see [dynamic measurement v2](docs/protocol/DYNAMIC_MEASUREMENTS.md) for per-serial mappings.
 
 | Phase | Implementation |
 |---|---|
@@ -109,13 +124,13 @@ Runtime identity and connection settings now come from the [Local Device Setup P
 | REGISTRATION_RETRY_INTERVAL_MS / REGISTRATION_HEARTBEAT_MS | 15000 / 20000; heartbeat must remain below ESP32's 30000ms node timeout. |
 | HTTP_CONNECT_TIMEOUT_MS / HTTP_REQUEST_TIMEOUT_MS | 500 / 750. |
 | HTTP_BODY_TIMEOUT_MS / HTTP_TOTAL_TIMEOUT_MS | 1000 / 2500; bounded synchronous registration, not fully asynchronous HTTP. |
-| MAX_LOCAL_RECORDS / MAX_API_BATCH_SIZE | 256 / 10; actual usable capacity also depends on LittleFS free space. |
+| MAX_LOCAL_RECORDS / MAX_API_BATCH_SIZE | 512 / 10; actual usable capacity also depends on LittleFS free space. |
 | MAX_API_BODY_BYTES / MAX_RECORD_BYTES | 1024 / 768; larger values require memory and gateway contract review. |
 | MIN_FREE_STORAGE_BYTES / SEQUENCE_RESERVATION_SIZE | 16384 / 64. |
 | REQUIRE_DEVICE_AUTH | true; matches the ESP32 client's node credentials. |
 | REQUIRE_GATEWAY_AUTH / GATEWAY_CODE | false / GATEWAY-001. Leave disabled for current ESP32. |
 | DHT_ENABLED / DHT_PIN | true / GPIO4 (NodeMCU D2). |
-| SOIL_ENABLED / SOIL_DRY_ADC / SOIL_WET_ADC | true / 800 / 350; replace calibration with measured values. |
+| SOIL_ENABLED / SOIL_DRY_ADC / SOIL_WET_ADC | true / 950 / 350 for local fallback. Signed settings take precedence. |
 | SOIL_DISCONNECTED_LOW / HIGH | 2 / 1021; rail rejection is only a heuristic, not reliable unplug detection. |
 
 Set disabled sensor flags to false for sensors not installed. Light, pH, water level
@@ -186,7 +201,7 @@ docs/architecture/, protocol/, deployment/, development/, superpowers/
 - HTTP and flash operations are bounded but synchronous. DHT reads also take time.
   Sampling may run late during a request; it never tries to backfill imaginary samples.
   Wi-Fi association has no waiting loop. Measure request latency under full queues.
-- Default capacity is 256 readings (about 4h16m at one-minute intervals if every
+- The index holds up to 512 readings (about 8h32m at one-minute intervals if every
   sample fits). Size the partition/interval/capacity for the real offline duration.
   Reaching capacity loses new sampling opportunities explicitly; it preserves older
   pending data. This firmware does not promise unlimited offline retention.
@@ -195,6 +210,12 @@ docs/architecture/, protocol/, deployment/, development/, superpowers/
   update() must execute at least once per millis wrap (~49.7 days), which the loop does.
 - The gateway currently discards node uptimeMs and state on ingestion; sequence still
   provides order. Gateway time must already be synchronized to send time to the node.
+- The physical soil driver uses the median of seven A0 samples spaced 20 ms apart.
+  Four or more readings at or beyond either rail in total yield a sensor error and a null value.
+  The signed sampling interval is unchanged. Check the effective endpoints in the [SOIL] serial log.
+  The published 1.3.0 manifest still suggests 800/350. For managed nodes, set dryAdc=950 and
+  wetAdc=350 in the firmware configuration and wait for the new signed revision to be applied.
+  Flashing the application preserves the saved configuration.
 - Soil calibration is board/sensor/soil dependent. A floating ADC may look plausible;
   rail detection alone cannot prove a disconnected sensor. Battery cannot share the
   one ADC with soil without additional hardware; the battery field stays null.
@@ -226,3 +247,9 @@ Quick Setup now accepts schemaVersion 1 JSON copied from SmartFarm: paste, previ
 Nạp firmware hỗ trợ rebind mà không xóa LittleFS. Portal vẫn khóa định danh. Với cặp thiết bị đã được quản lý, Pi xác thực thiết bị và gửi yêu cầu ký theo định danh cũ và mới qua GET rồi PUT /api/node/rebind. Thử thách có hiệu lực 30 giây. Giữ Wi-Fi hiện tại và dùng hai khóa ESP dẫn xuất riêng cho lần lắp mới. Không cần mở AP setup để chuyển.
 
 Sau khi lưu và khởi động lại, mỗi node mới dùng thư mục /deployment-{nodeId} riêng. Giữ hàng đợi và cấu hình cũ tại chỗ, tiếp tục từ mốc sequence đã đặt trước. Không tự gửi bản ghi cũ sang Farm mới. Chỉ thu mẫu mới khi đã có cấu hình động. Cần kiểm tra còn dung lượng trống trước mỗi lần chuyển. Việc lưu giữ tại chỗ không thay thế sao lưu hoặc đối soát riêng cho Farm cũ.
+
+Nếu chuyển sang Pi khác, giữ nguyên LittleFS. Sau khi kho duyệt từng sê-ri, thực hiện [ghép lại với Pi đích](docs/deployment/LOCAL_DEVICE_SETUP.md#moving-an-approved-returned-board-to-another-pi) bằng cách giữ FLASH khoảng 3 giây rồi thả sau khi khởi động. Chỉ xác nhận khi bảy nhóm đèn khớp. Không dùng firmware thử cảm biến độc lập cho quy trình này.
+
+## Xem Chip ID trên SmartFarm
+
+Khi đăng ký với Pi, firmware gửi thêm `chipId` gồm 6 ký tự hex in hoa, có cả số 0 ở đầu. Trường này dùng để nhận diện board trên màn hình chi tiết Pi. Xác thực vẫn dùng khóa thiết bị. Firmware cũ tiếp tục đăng ký mà không có trường này. Khi nâng cấp giữ nguyên LittleFS, không chạy erase hoặc uploadfs.

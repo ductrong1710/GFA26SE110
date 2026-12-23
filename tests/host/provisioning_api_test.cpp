@@ -97,6 +97,7 @@ int main(int argc, char**) {
                 std::string body; serializeJson(request["body"], body); http.args["plain"] = body;
                 http.headers["Content-Type"] = "application/json";
             }
+            if (request["advanceMs"].is<unsigned long>()) HardwareStub::now += request["advanceMs"].as<unsigned long>();
             if (request["sample"] == true) {
                 Measurement reading; assert(manager.sample(reading));
                 reading.uptimeMs = 1000; reading.timeSynced = true; reading.measuredAt = 1735689600;
@@ -169,6 +170,8 @@ int main(int argc, char**) {
         plan["sensors"][0]["channels"]["TEMPERATURE"] = "mf01_4_air_temperature";
         plan["sensors"][0]["channels"]["HUMIDITY"] = "mf01_4_air_humidity";
         plan["sensors"][1]["channels"]["SOIL_MOISTURE"] = "mf01_5_soil_moisture";
+        plan["sensors"][1]["configuration"]["dryAdc"] = 950;
+        plan["sensors"][1]["configuration"]["wetAdc"] = 350;
         std::string json; serializeJson(plan, json);
         const auto packet = envelope(1, 1, json);
         const auto sig = signature(packet);
@@ -182,6 +185,15 @@ int main(int argc, char**) {
         DriverRegistry restartDrivers;
         ConfigurationManager restart(constrained, restartDrivers);
         assert(restart.begin() && restart.dynamic() && restart.current().id == 1);
+#if !DEMO_MODE
+        Measurement calibrated;
+        HardwareStub::adc = 650;
+        assert(restart.sample(calibrated) && calibrated.measurementCount == 3);
+        assert(!strcmp(calibrated.measurements[2].channelCode, "mf01_5_soil_moisture"));
+        assert(calibrated.measurements[2].value == 50);
+        HardwareStub::adc = 1024;
+        assert(restart.sample(calibrated) && isnan(calibrated.measurements[2].value));
+#endif
         ESP8266WebServer::instance = &http;
         ESP.freeHeap = 40000;
     }
@@ -297,6 +309,67 @@ int main(int argc, char**) {
     dynamic["sensors"][0]["channels"]["UNCOMPILED"] = "another";
     dynamicRaw.clear(); serializeJson(dynamic, dynamicRaw);
     assert(dynamicRestart.apply(envelope(14, 5, dynamicRaw)).status == "ERROR");
+    // Two devices of one driver type must have independent identity and pins.
+    dynamic["sensors"][0]["channels"].remove("UNCOMPILED");
+    auto list = dynamic["sensors"].as<JsonArray>();
+    assert(list.add(list[0]));
+    auto second = list[2].as<JsonObject>();
+    second["channels"]["TEMPERATURE"] = "temp2"; second["channels"]["HUMIDITY"] = "humidity2";
+    second["setupId"] = 21; second["serialId"] = 12;
+    auto applyThree = [&]() {
+        std::string raw; serializeJson(dynamic, raw);
+        return dynamicRestart.apply(envelope(14, 5, raw));
+    };
+    assert(applyThree().status == "ERROR"); // duplicate serial and GPIO
+    second["serial"] = "DHT-002";
+    assert(applyThree().status == "ERROR"); // duplicate GPIO
+    second["configuration"]["pin"] = 4; second["pins"]["data"] = "4";
+    second["serial"] = "DHT-001";
+    assert(applyThree().status == "ERROR");
+    second["serial"] = "DHT-002"; second["channels"]["HUMIDITY"] = "humidity";
+    assert(applyThree().status == "ERROR");
+    second["channels"]["HUMIDITY"] = "humidity2";
+    assert(applyThree().status == "APPLIED");
+    assert(dynamicRestart.begin() && dynamicRestart.sample(fresh));
+    assert(fresh.measurementCount == 5 && dynamicDrivers.size() == 2);
+    assert(!strcmp(fresh.measurements[3].sensorInstanceCode, "DHT-002"));
+    assert(!strcmp(fresh.measurements[4].channelCode, "humidity2"));
+#if !DEMO_MODE
+    HardwareStub::temperature = 26;
+    HardwareStub::failedDhtPin = 4;
+    assert(dynamicRestart.sample(fresh) && fresh.measurements[0].value == 26);
+    assert(isnan(fresh.measurements[3].value) && isnan(fresh.measurements[4].value));
+    assert(!strcmp(dynamicDrivers.reported(0).health().status, "READ_ERROR"));
+    HardwareStub::failedDhtPin = -1;
+#endif
+    MemoryStore testDisk = store;
+    MeasurementQueue directQueue(testDisk); assert(directQueue.begin());
+    ApiServer direct(directQueue, time, dynamicDrivers, &dynamicRestart); direct.begin();
+    auto& endpoint = *ESP8266WebServer::instance;
+    endpoint.headers = http.headers;
+    endpoint.headers["X-Device-Code"] = Config::DEVICE_CODE;
+    endpoint.headers["X-Device-Token"] = Secrets::DEVICE_SECRET;
+    endpoint.headers["Content-Type"] = "application/json";
+    endpoint.headers["X-Provisioning-Nonce"] = nonce;
+    delay(2100);
+    assert(time.synchronize(1796392800, millis()));
+    auto cursor = directQueue.sequenceCursor();
+    const auto proof = ProvisionCrypto::sign(NODE_PROVISIONING_SECRET,
+        std::string("GROUND\n") + Config::DEVICE_CODE + "\n" + nonce + "\n14\n5\n" +
+        dynamicRestart.current().hash + "\n" + std::to_string(cursor) + "\n1796392820");
+    endpoint.args["plain"] = "{\"cursor\":" + std::to_string(cursor) + ",\"expiresAt\":1796392820}";
+    const char* route = "/api/node/installation-sample";
+    endpoint.headers["X-Provisioning-Signature"] = "bad";
+    endpoint.request(route, HTTP_POST); assert(endpoint.status == 401);
+    endpoint.headers["X-Provisioning-Signature"] = proof;
+    const auto baseline = testDisk.files;
+    endpoint.request(route, HTTP_POST);
+    assert(endpoint.status == 200 && directQueue.sequenceCursor() == cursor + 1);
+    assert(directQueue.pendingCount() == 2 && endpoint.response.find("humidity2") != std::string::npos);
+    for (auto& file : testDisk.files) if (file.first.find("/sequence") != 0) assert(file.second == baseline.at(file.first));
+    delay(2100);
+    endpoint.request(route, HTTP_POST);
+    assert(endpoint.response.find("busy") != std::string::npos && directQueue.sequenceCursor() == cursor + 1);
     // Known predecessor configuration restores physical settings, stays v1 and is never rewritten.
     MemoryStore upgradeStore;
     DynamicJsonDocument previous(8192); assert(!deserializeJson(previous, payload(12, 16000)));

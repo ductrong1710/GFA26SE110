@@ -23,6 +23,9 @@ void ApiServer::begin() {
     server_.on("/api/node/health",HTTP_GET,[this]() { if (authenticate()) health(); });
     server_.on("/api/node/time",HTTP_POST,[this]() { if (authenticate() && body()) setTime(); });
     server_.on("/api/node/drivers",HTTP_GET,[this]() { if (authenticate()) drivers(); });
+    server_.on("/api/node/installation-sample",HTTP_POST,[this]() {
+        if (provisioningAuth() && body()) installationSample();
+    });
     server_.on("/api/node/config",HTTP_GET,[this]() { configuration(false); });
     server_.on("/api/node/config",HTTP_PUT,[this]() { configuration(true); });
     if (settings_) {
@@ -90,13 +93,62 @@ void ApiServer::rebind(bool write) {
     doc_.clear(); doc_["success"] = true; doc_["signature"] = receipt.c_str(); send();
 }
 
-void ApiServer::configuration(bool write) {
+bool ApiServer::provisioningAuth() {
     const std::string& key = RuntimeSettings::get().provisioningSecret;
     if (!configuration_ || key.size() < 32 || key.size() > 128 || key == RuntimeSettings::get().deviceSecret.c_str() || key == Secrets::GATEWAY_TOKEN ||
         server_.header("X-Device-Code") != RuntimeSettings::get().deviceCode.c_str() || !strlen(RuntimeSettings::get().deviceSecret.c_str()) ||
         server_.header("X-Device-Token") != RuntimeSettings::get().deviceSecret.c_str() || !authenticate()) {
-        error(401, ErrorCodes::UNAUTHORIZED, "Provisioning credentials required"); return;
+        error(401, ErrorCodes::UNAUTHORIZED, "Provisioning credentials required"); return false;
     }
+    return true;
+}
+
+void ApiServer::installationSample() {
+    const auto& settings = RuntimeSettings::get();
+    const auto current = configuration_->current();
+    const std::string nonce = server_.header("X-Provisioning-Nonce").c_str();
+    if (nonce.size() != 32 || nonce.find_first_not_of("0123456789abcdef") != std::string::npos ||
+        !doc_["cursor"].is<uint32_t>() || !doc_["expiresAt"].is<uint32_t>() || doc_.size() != 2) {
+        error(400, ErrorCodes::INVALID_REQUEST, "Invalid sample request"); return;
+    }
+    const uint32_t cursor = doc_["cursor"], expires = doc_["expiresAt"];
+    const std::string message = "GROUND\n" + settings.deviceCode + "\n" + nonce + "\n" +
+        std::to_string(current.id) + "\n" + std::to_string(current.version) + "\n" + current.hash + "\n" +
+        std::to_string(cursor) + "\n" + std::to_string(expires);
+    const auto signature = ProvisionCrypto::sign(settings.provisioningSecret, message);
+    if (!ProvisionCrypto::equal(server_.header("X-Provisioning-Signature").c_str(), signature)) {
+        error(401, ErrorCodes::UNAUTHORIZED, "Invalid sample signature"); return;
+    }
+    const uint32_t now = millis();
+    time_.update(now);
+    if (!configuration_->ready() || !configuration_->dynamic() || current.status != "APPLIED" ||
+        !time_.synced() || expires <= time_.unixTime() || expires > time_.unixTime() + 30) {
+        error(409, ErrorCodes::INVALID_REQUEST, "Check configuration and clock"); return;
+    }
+    // Cursor is consumed once, including across reboots. A concurrent scheduled
+    // read or cached DHT value requires a new online authorization on the Pi.
+    if (cursor != queue_.sequenceCursor() || !configuration_->freshReadAvailable(now)) {
+        if (cursor == queue_.sequenceCursor()) configuration_->awaitDirectRead(now);
+        doc_.clear(); doc_["busy"] = true; send(); return;
+    }
+    Measurement sample;
+    if (!configuration_->sample(sample) || queue_.assignSequence(sample) != SaveResult::Saved) {
+        error(503, ErrorCodes::STORAGE_ERROR, "Cannot allocate sample identity"); return;
+    }
+    sample.uptimeMs = now; sample.timeSynced = true; sample.measuredAt = time_.unixTime();
+    doc_.clear(); MeasurementCodec::toJson(sample, doc_.to<JsonObject>());
+    if (doc_.overflowed() || measureJson(doc_) >= sizeof(output_)) {
+        error(500, ErrorCodes::INTERNAL_ERROR, "Sample too large"); return;
+    }
+    serializeJson(doc_, output_, sizeof(output_));
+    const std::string raw(output_);
+    const auto proof = ProvisionCrypto::sign(settings.provisioningSecret, "SAMPLE\n" + signature + "\n" + raw);
+    doc_.clear(); doc_["recordJson"] = raw.c_str(); doc_["signature"] = proof.c_str(); send();
+}
+
+void ApiServer::configuration(bool write) {
+    if (!provisioningAuth()) return;
+    const auto& key = RuntimeSettings::get().provisioningSecret;
     const std::string signature = server_.header("X-Provisioning-Signature").c_str();
     const std::string nonce = server_.header("X-Provisioning-Nonce").c_str();
     if (nonce.size() != 32 || nonce.find_first_not_of("0123456789abcdef") != std::string::npos) { error(400, ErrorCodes::INVALID_REQUEST, "Invalid nonce"); return; }
@@ -181,6 +233,7 @@ void ApiServer::info() {
     doc_.clear(); doc_["success"] = true; doc_["deviceCode"] = RuntimeSettings::get().deviceCode.c_str();
     doc_["nodeId"] = RuntimeSettings::get().nodeId; doc_["farmId"] = RuntimeSettings::get().farmId; doc_["zoneId"] = RuntimeSettings::get().zoneId;
     doc_["firmwareVersion"] = Config::FIRMWARE_VERSION; doc_["deviceType"] = Config::DEVICE_TYPE;
+    doc_["installationSampleVersion"] = 1;
     doc_["sequenceCursor"] = queue_.sequenceCursor();
     doc_["pendingRecords"] = queue_.pendingCount(); send();
 }

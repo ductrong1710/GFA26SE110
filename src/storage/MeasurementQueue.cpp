@@ -2,10 +2,11 @@
 #include "storage/MeasurementQueue.h"
 #include "protocol/MeasurementCodec.h"
 #include <algorithm>
+#include <cmath>
 #include <stdlib.h>
 
 namespace {
-// A checksum covers the exact JSON bytes, independent of JSON float reformatting.
+// A checksum covers the exact payload bytes, independent of JSON float reformatting.
 uint32_t crc32(const char* data, size_t size) {
     uint32_t crc = 0xffffffffU;
     for (size_t i = 0; i < size; ++i) {
@@ -23,7 +24,7 @@ bool temporaryRecord(const char* path) {
     const unsigned long long sequence = strtoull(path + 9,nullptr,10);
     return sequence > 0 && sequence <= UINT32_MAX;
 }
-ReadResult readFrame(RecordStore& store, const char* path, JsonDocument& doc, char* buffer) {
+ReadResult readFrame(RecordStore& store, const char* path, JsonDocument& doc, char* buffer, bool compact = false) {
     size_t size = 0;
     const ReadResult result = store.read(path,buffer,Config::MAX_RECORD_BYTES,size);
     if (result != ReadResult::Ok) return result;
@@ -31,23 +32,116 @@ ReadResult readFrame(RecordStore& store, const char* path, JsonDocument& doc, ch
     char hashText[9]; memcpy(hashText,buffer,8); hashText[8] = 0;
     for (size_t i = 0; i < 8; ++i) if (!((hashText[i] >= '0' && hashText[i] <= '9') || (hashText[i] >= 'a' && hashText[i] <= 'f'))) return ReadResult::Error;
     if (crc32(buffer + 9,size - 9) != strtoul(hashText,nullptr,16)) return ReadResult::Error;
+    // Compact records start with a MessagePack fixarray. All old records,
+    // layouts and sequence metadata still use the original JSON envelope.
+    if (compact && (static_cast<unsigned char>(buffer[9]) & 0xf0) == 0x90) {
+        if (deserializeMsgPack(doc, static_cast<const char*>(buffer + 9), size - 9,
+                               DeserializationOption::NestingLimit(1))) return ReadResult::Error;
+        return doc.is<JsonArray>() ? ReadResult::Ok : ReadResult::Error;
+    }
     // const buffer forces ArduinoJson to own strings after this function returns.
     if (deserializeJson(doc,static_cast<const char*>(buffer + 9),size - 9,DeserializationOption::NestingLimit(3))) return ReadResult::Error;
     return doc.is<JsonObject>() ? ReadResult::Ok : ReadResult::Error;
 }
 bool writeFrame(RecordStore& store, const char* path, const JsonDocument& doc, char* buffer) {
-    const size_t length = measureJson(doc);
+    const bool compact = doc.is<JsonArrayConst>();
+    const size_t length = compact ? measureMsgPack(doc) : measureJson(doc);
     if (doc.overflowed() || length + 9 >= Config::MAX_RECORD_BYTES) return false;
-    serializeJson(doc,buffer + 9,Config::MAX_RECORD_BYTES - 9);
+    if (compact) serializeMsgPack(doc, buffer + 9, Config::MAX_RECORD_BYTES - 9);
+    else serializeJson(doc,buffer + 9,Config::MAX_RECORD_BYTES - 9);
     const uint32_t crc = crc32(buffer + 9,length);
     snprintf(buffer,10,"%08lx",static_cast<unsigned long>(crc)); buffer[8] = '\n';
     // snprintf terminates at byte 8; byte 9 still starts the JSON.
     return store.writeAtomic(path,buffer,length + 9);
 }
+void layoutPath(int id, char* path, size_t capacity) {
+    snprintf(path, capacity, "/layouts/%010d.map", id);
+}
+uint32_t frameChecksum(const char* frame) {
+    char text[9]; memcpy(text, frame, 8); text[8] = 0;
+    return static_cast<uint32_t>(strtoul(text, nullptr, 16));
+}
+}
+
+// A layout is immutable, deployment-scoped and committed BEFORE its first sample.
+// The record CRC covers its layout checksum too. Never resolve against live config.
+bool MeasurementQueue::writeCompact(const char* path, const Measurement& r) {
+    char layout[32]; layoutPath(r.configurationId, layout, sizeof(layout));
+    recordDoc_.clear();
+    const auto status = readFrame(store_, layout, recordDoc_, frame_);
+    if (status == ReadResult::Error) return false;
+    if (status == ReadResult::Missing) {
+        recordDoc_["deviceCode"] = RuntimeSettings::get().deviceCode.c_str();
+        recordDoc_["schemaVersion"] = 2;
+        recordDoc_["configurationId"] = r.configurationId;
+        recordDoc_["configurationVersion"] = r.configurationVersion;
+        recordDoc_["configurationHash"] = r.configurationHash;
+        auto points = recordDoc_.createNestedArray("measurements");
+        for (size_t i = 0; i < r.measurementCount; ++i) {
+            auto p = points.createNestedObject();
+            p["sensorInstanceCode"] = r.measurements[i].sensorInstanceCode;
+            p["channelCode"] = r.measurements[i].channelCode;
+        }
+        if (!writeFrame(store_, layout, recordDoc_, frame_)) return false;
+    } else {
+        if (recordDoc_["deviceCode"] != RuntimeSettings::get().deviceCode.c_str() ||
+            recordDoc_["configurationId"] != r.configurationId || recordDoc_["configurationVersion"] != r.configurationVersion ||
+            recordDoc_["configurationHash"] != r.configurationHash || recordDoc_["measurements"].size() != r.measurementCount) return false;
+        for (size_t i = 0; i < r.measurementCount; ++i) {
+            const auto p = recordDoc_["measurements"][i];
+            if (p["sensorInstanceCode"] != r.measurements[i].sensorInstanceCode || p["channelCode"] != r.measurements[i].channelCode) return false;
+        }
+    }
+    latestLayout_ = r.configurationId;
+    recordDoc_.clear();
+    // Fixed prefix: layout ID, layout CRC, sequence, Unix seconds (0 if
+    // unsynced), uptime. Remaining fields are float32 values or nil in layout order.
+    auto values = recordDoc_.to<JsonArray>();
+    values.add(r.configurationId);
+    values.add(frameChecksum(frame_));
+    values.add(r.sequence);
+    values.add(static_cast<uint32_t>(r.measuredAt));
+    values.add(r.uptimeMs);
+    for (size_t i = 0; i < r.measurementCount; ++i) {
+        if (std::isfinite(r.measurements[i].value)) values.add(r.measurements[i].value);
+        else values.add(nullptr);
+    }
+    return writeFrame(store_, path, recordDoc_, frame_);
+}
+bool MeasurementQueue::expandCompact() {
+    auto& d = recordDoc_;
+    constexpr size_t header = 5;
+    if (d.size() <= header || d.size() > header + MAX_MEASUREMENTS ||
+        !d[0].is<int>() || d[0].as<int>() <= 0) return false;
+    for (size_t i = 1; i < header; ++i) if (!d[i].is<uint32_t>()) return false;
+    const int id = d[0];
+    const uint32_t crc = d[1], seq = d[2], t = d[3], ms = d[4];
+    char rid[80]; MeasurementCodec::recordId(seq, rid, sizeof(rid));
+    const size_t count = d.size() - header;
+    float values[MAX_MEASUREMENTS];
+    for (size_t i = 0; i < count; ++i) {
+        const auto v = d[header + i];
+        if (!v.isNull() && !v.is<float>()) return false;
+        values[i] = v.isNull() ? NAN : v.as<float>();
+    }
+    char layout[32]; layoutPath(id, layout, sizeof(layout));
+    d.clear();
+    if (readFrame(store_, layout, d, frame_) != ReadResult::Ok || frameChecksum(frame_) != crc ||
+        d["configurationId"] != id || d["schemaVersion"] != 2 || d["measurements"].size() != count) return false;
+    d["recordId"] = rid; d["state"] = "PENDING"; d["sequence"] = seq;
+    d["measuredAt"] = t; d["timeSynced"] = t != 0; d["uptimeMs"] = ms;
+    for (size_t i = 0; i < count; ++i) {
+        auto p = d["measurements"][i].as<JsonObject>();
+        MeasurementCodec::optional(p, "value", values[i]);
+        p["qualityStatus"] = std::isfinite(values[i]) ? "VALID" : "SENSOR_ERROR";
+    }
+    latestLayout_ = std::max(latestLayout_, id);
+    return !d.overflowed();
 }
 bool MeasurementQueue::load(const char* path, Measurement& record) {
     recordDoc_.clear();
-    return readFrame(store_,path,recordDoc_,frame_) == ReadResult::Ok && MeasurementCodec::fromJson(recordDoc_.as<JsonObjectConst>(),record);
+    return readFrame(store_,path,recordDoc_,frame_,true) == ReadResult::Ok &&
+        (!recordDoc_.is<JsonArray>() || expandCompact()) && MeasurementCodec::fromJson(recordDoc_.as<JsonObjectConst>(),record);
 }
 bool MeasurementQueue::scan(const char* path, void* context) {
     auto& q = *static_cast<MeasurementQueue*>(context);
@@ -60,7 +154,7 @@ bool MeasurementQueue::scan(const char* path, void* context) {
     q.store_.idle(); return true;
 }
 bool MeasurementQueue::begin() {
-    healthy_ = false; count_ = 0; reserved_ = 0; next_ = 0; full_ = false;
+    latestLayout_ = 0; healthy_ = false; count_ = 0; reserved_ = 0; next_ = 0; full_ = false;
     for (const char* p = RuntimeSettings::get().deviceCode.c_str(); *p; ++p)
         if (static_cast<unsigned char>(*p) < 33 || static_cast<unsigned char>(*p) > 126) return false;
     if (RuntimeSettings::get().deviceCode.empty()) return false;
@@ -111,6 +205,13 @@ bool MeasurementQueue::reserve() {
     if (!writeFrame(store_,slot_ ? "/sequence1" : "/sequence0",doc,frame_)) { healthy_ = false; return false; }
     reserved_ = high; slot_ = 1 - slot_; return true;
 }
+SaveResult MeasurementQueue::assignSequence(Measurement& record) {
+    if (!healthy_) return SaveResult::Error;
+    if (next_ == UINT32_MAX) return SaveResult::SequenceExhausted;
+    if (next_ == reserved_ && !reserve()) return SaveResult::Error;
+    record.sequence = ++next_; record.state = MeasurementState::Pending;
+    return SaveResult::Saved;
+}
 SaveResult MeasurementQueue::append(Measurement& record) {
     if (!healthy_) return SaveResult::Error;
     if ((record.schemaVersion != 1 && record.schemaVersion != 2) ||
@@ -118,15 +219,17 @@ SaveResult MeasurementQueue::append(Measurement& record) {
     if (count_ == Config::MAX_LOCAL_RECORDS || store_.freeBytes() < Config::MIN_FREE_STORAGE_BYTES) {
         full_ = true; return SaveResult::Full;
     }
-    if (next_ == UINT32_MAX) return SaveResult::SequenceExhausted;
-    if (next_ == reserved_ && !reserve()) return SaveResult::Error;
-    record.sequence = ++next_; record.state = MeasurementState::Pending;
+    const auto assigned = assignSequence(record);
+    if (assigned != SaveResult::Saved) return assigned;
     recordDoc_.clear();
     MeasurementCodec::toJson(record,recordDoc_.to<JsonObject>());
-    Measurement verified;
-    if (recordDoc_.overflowed() || !MeasurementCodec::fromJson(recordDoc_.as<JsonObjectConst>(), verified)) return SaveResult::Error;
+    {
+        Measurement verified;
+        if (recordDoc_.overflowed() || !MeasurementCodec::fromJson(recordDoc_.as<JsonObjectConst>(), verified)) return SaveResult::Error;
+    }
     char path[32]; pathFor(record.sequence,false,path,sizeof(path));
-    if (!writeFrame(store_,path,recordDoc_,frame_)) { healthy_ = false; return SaveResult::Error; }
+    const bool saved = record.schemaVersion == 2 ? writeCompact(path, record) : writeFrame(store_,path,recordDoc_,frame_);
+    if (!saved) { healthy_ = false; return SaveResult::Error; }
     pending_[count_++] = record.sequence; full_ = false; return SaveResult::Saved;
 }
 size_t MeasurementQueue::firstAfter(uint32_t sequence) const {
@@ -174,6 +277,17 @@ void MeasurementQueue::update() {
             if (!temporaryRecord(path)) return true;
             strcpy(static_cast<char*>(context),path); return false;
         },candidate);
+    }
+    // A layout may still be needed by an older unacknowledged record.
+    if (!count_ && !candidate[0] && latestLayout_) {
+        char keep[32]; layoutPath(latestLayout_, keep, sizeof(keep));
+        struct Cleanup { char* out; const char* keep; } cleanup{candidate, keep};
+        store_.visit("/layouts", [](const char* path, void* context) {
+            auto& c = *static_cast<Cleanup*>(context);
+            if (strlen(path) != 23 || strcmp(path + 19, ".map") || !strcmp(path, c.keep)) return true;
+            for (size_t i = 9; i < 19; ++i) if (path[i] < '0' || path[i] > '9') return true;
+            strcpy(c.out, path); return false;
+        }, &cleanup);
     }
     if (candidate[0] && !store_.remove(candidate)) healthy_ = false;
 }

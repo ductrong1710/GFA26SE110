@@ -28,7 +28,7 @@ Response JSON: `{success:true,configurationId,version,payloadHash,status,errorCo
 
 ## Apply and recovery
 
-Validation checks installed identity, board/firmware, driver version, allowed pin/calibration/channel mapping and bounded intervals. Current v1 output supports one DHT11 and one SOIL_MOISTURE only, using temperature/humidity/soilMoisture. Selected drivers must share interval 2000..86400000 ms; absent drivers are disabled. Arbitrary/multiple-per-type channels are refused until a later measurement protocol phase.
+Validation checks installed identity, board/firmware, driver version, allowed pin/calibration/channel mapping and bounded intervals. Current v1 output supports one DHT11 and one SOIL_MOISTURE only, using temperature/humidity/soilMoisture. Selected drivers must share interval 2000..86400000 ms; absent drivers are disabled. For multiple instances use [measurement v2](DYNAMIC_MEASUREMENTS.md) and assign a distinct serial, GPIO and channel codes to each DHT11.
 
 The node writes `/node-config.staged` with readback, initializes drivers, atomically writes `/node-config.json`, then sends APPLIED. Failure restores in-memory last-known-good settings; measurement files and reserved sequence remain unchanged. Power interruption before commit recovers the old committed file; interruption after commit recovers the new file. Same id/version/hash retries do not rewrite flash or reinitialize. Older ID or changed content at an existing ID is rejected. A newer global configuration ID may have a new job-local version.
 

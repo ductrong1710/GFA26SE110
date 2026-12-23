@@ -2,6 +2,7 @@
 #include "provisioning/ConfigurationManager.h"
 #include "provisioning/Crypto.h"
 #include "protocol/MeasurementCodec.h"
+#include <Arduino.h>
 #include <memory>
 #include <new>
 #include <cstring>
@@ -49,9 +50,9 @@ const char* ConfigurationManager::validate(JsonDocument& doc, Settings& settings
     settings.dynamic = doc["measurementSchemaVersion"] == 2;
     if (legacyRestore && settings.dynamic) return "CAPABILITY_MISMATCH";
     JsonArrayConst sensors = doc["sensors"].as<JsonArrayConst>();
-    if (sensors.isNull() || sensors.size() == 0 || sensors.size() > 2) return "UNSUPPORTED_CONFIGURATION";
+    if (sensors.isNull() || sensors.size() == 0 || sensors.size() > (settings.dynamic ? 3u : 2u)) return "UNSUPPORTED_CONFIGURATION";
     settings.dht = false; settings.soil = false;
-    bool dhtSeen = false, soilSeen = false; uint32_t interval = 0;
+    unsigned dhtCount = 0; bool soilSeen = false; uint32_t interval = 0;
     for (JsonObjectConst sensor : sensors) {
         if (!text(sensor["driverVersion"], "1.0.0")) return "UNSUPPORTED_DRIVER";
         if (!sensor["samplingIntervalMs"].is<uint32_t>()) return "UNSUPPORTED_CONFIGURATION";
@@ -68,6 +69,18 @@ const char* ConfigurationManager::validate(JsonDocument& doc, Settings& settings
         const auto& descriptor = driver->descriptor();
         if (channels.size() != descriptor.measurementCount) return "UNSUPPORTED_CONFIGURATION";
         if (settings.dynamic && !MeasurementCodec::code(sensor["serial"])) return "UNSUPPORTED_CONFIGURATION";
+        const size_t firstBinding = settings.bindingCount;
+        const bool isDht = text(sensor["driverCode"], "DHT11");
+        if (isDht && ++dhtCount > (settings.dynamic ? 2u : 1u)) return "UNSUPPORTED_CONFIGURATION";
+        if (settings.dynamic && sensor["serialId"].is<int>()) {
+            for (JsonObjectConst other : sensors) {
+                if (other == sensor) break;
+                if (other["serialId"] == sensor["serialId"]) return "UNSUPPORTED_CONFIGURATION";
+            }
+        }
+        size_t instance = 0;
+        while (instance < drivers_.size() && drivers_.at(instance) != driver) ++instance;
+        if (isDht && dhtCount == 2) instance = drivers_.size();
         for (size_t m = 0; m < descriptor.measurementCount; ++m) {
             const auto& definition = descriptor.measurements[m];
             const auto channel = channels[definition.measurementCode];
@@ -77,23 +90,23 @@ const char* ConfigurationManager::validate(JsonDocument& doc, Settings& settings
             for (size_t j = 0; j < settings.bindingCount; ++j) {
                 const auto& old = settings.bindings[j];
                 if (!strcmp(old.channel, channel)) return "UNSUPPORTED_CONFIGURATION";
-                if (!strcmp(old.serial, sensor["serial"])) {
-                    if (strcmp(drivers_.at(old.driverIndex)->descriptor().driverCode, descriptor.driverCode) == 0) {
-                        if (!strcmp(old.channel, channel)) return "UNSUPPORTED_CONFIGURATION";
-                    } else return "UNSUPPORTED_CONFIGURATION";
-                }
+                if (j < firstBinding && !strcmp(old.serial, sensor["serial"])) return "UNSUPPORTED_CONFIGURATION";
             }
             auto& binding = settings.bindings[settings.bindingCount++];
-            for (size_t j = 0; j < drivers_.size(); ++j) if (drivers_.at(j) == driver) binding.driverIndex = j;
+            binding.driverIndex = instance;
             binding.measurementCode = definition.measurementCode;
             strcpy(binding.serial, sensor["serial"]); strcpy(binding.channel, channel);
         }
-        if (text(sensor["driverCode"], "DHT11")) {
-            if (dhtSeen ||
-                cfg.size() != 2 || !cfg["pin"].is<int>() || pins.size() != 1) return "UNSUPPORTED_CONFIGURATION";
+        if (isDht) {
+            if (cfg.size() != 2 || !cfg["pin"].is<int>() || pins.size() != 1) return "UNSUPPORTED_CONFIGURATION";
             const int gpio = cfg["pin"];
             if (!(gpio == 4 || gpio == 5 || gpio == 12 || gpio == 13 || gpio == 14) || !pin(pins["data"], gpio)) return "UNSUPPORTED_CONFIGURATION";
-            dhtSeen = true; settings.dht = cfg["enabled"]; settings.pin = static_cast<uint8_t>(gpio);
+            if (dhtCount == 1) {
+                settings.dht = cfg["enabled"]; settings.pin = static_cast<uint8_t>(gpio);
+            } else {
+                if (settings.pin == gpio) return "UNSUPPORTED_CONFIGURATION";
+                settings.secondDht = cfg["enabled"]; settings.secondPin = static_cast<uint8_t>(gpio);
+            }
         } else if (text(sensor["driverCode"], "SOIL_MOISTURE")) {
             if (soilSeen ||
                 cfg.size() != 6 || !text(cfg["pin"], "A0") || pins.size() != 1 || !text(pins["adc"], "A0")) return "UNSUPPORTED_CONFIGURATION";
@@ -109,7 +122,8 @@ const char* ConfigurationManager::validate(JsonDocument& doc, Settings& settings
     return nullptr;
 }
 bool ConfigurationManager::initialize(const Settings& config) {
-    return drivers_.configure(config.dht, config.pin, config.soil, config.dry, config.wet, config.low, config.high);
+    return drivers_.configure(config.dht, config.pin, config.soil, config.dry, config.wet, config.low, config.high,
+                              config.secondDht, config.secondPin);
 }
 bool ConfigurationManager::begin() {
     ready_ = false;
@@ -130,12 +144,12 @@ bool ConfigurationManager::begin() {
 }
 bool ConfigurationManager::sample(Measurement& record) {
     if (!ready_) return false;
-    record = Measurement{};
+    record.reset();
     if (!settings_.dynamic) { record.reading = drivers_.read(); return true; }
     record.schemaVersion = 2; record.configurationId = current_.id; record.configurationVersion = current_.version;
     strcpy(record.configurationHash, current_.hash.c_str());
-    for (size_t d = 0; d < drivers_.size(); ++d) {
-        auto driver = drivers_.at(d);
+    for (size_t d = 0; d < drivers_.instanceCount(); ++d) {
+        auto driver = drivers_.instance(d);
         if (!driver->configured()) continue;
         SensorSamples samples; driver->read(samples);
         for (size_t b = 0; b < settings_.bindingCount; ++b) {
@@ -149,6 +163,7 @@ bool ConfigurationManager::sample(Measurement& record) {
             if (!isfinite(point.value) || fabsf(point.value) > 1e12f) point.value = NAN;
         }
     }
+    lastRead_ = millis(); sampled_ = true; waiting_ = false;
     return record.measurementCount > 0;
 }
 ProvisioningResult ConfigurationManager::apply(const std::string& raw) {

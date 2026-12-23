@@ -22,7 +22,6 @@ public:
 private:
     bool enabled_;
     int dry_, wet_, low_, high_;
-    int lastRaw_ = -1;
     bool initialized_ = false;
     DriverHealth health_{"NOT_INITIALIZED", nullptr};
 };

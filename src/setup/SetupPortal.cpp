@@ -20,13 +20,14 @@ bool text(JsonVariantConst value, std::string& target) {
     target.assign(input.c_str(), input.size());
     return true;
 }
-bool parse(const String& raw, JsonDocument& doc) {
+}
+
+bool SetupPortal::parseBody(const String& raw, JsonDocument& doc) {
     if (!raw.length() || raw.length() > Config::MAX_SETUP_BODY_BYTES) return false;
     JsonSafety::Reader reader{raw.c_str(), raw.length(), 0};
     if (deserializeJson(doc, reader, DeserializationOption::NestingLimit(2)) || !doc.is<JsonObject>() || doc.overflowed()) return false;
     for (int ch = reader.read(); ch >= 0; ch = reader.read()) if (!isspace(static_cast<unsigned char>(ch))) return false;
     return true;
-}
 }
 
 bool SetupPortal::begin() {
@@ -102,6 +103,16 @@ void SetupPortal::read() {
     doc["csrfToken"] = token_;
     String response; serializeJson(doc, response); headers(); server_.send(200, "application/json", response);
 }
+bool SetupPortal::readFields(JsonDocument& doc, DeviceSettingsData& value) {
+    if (!text(doc["deviceCode"], value.deviceCode) || !text(doc["gatewaySsid"], value.gatewaySsid) ||
+        !text(doc["gatewayBaseUrl"], value.gatewayBaseUrl) || !text(doc["gatewayPassword"], value.gatewayPassword) ||
+        !text(doc["deviceSecret"], value.deviceSecret) || !text(doc["provisioningSecret"], value.provisioningSecret) ||
+        !doc["nodeId"].is<int>() || !doc["farmId"].is<int>() || !doc["zoneId"].is<int>()) {
+        return false;
+    }
+    value.nodeId = doc["nodeId"]; value.farmId = doc["farmId"]; value.zoneId = doc["zoneId"];
+    return true;
+}
 void SetupPortal::save(bool preview) {
     const String origin = server_.header("Origin");
     if ((origin != "http://192.168.4.1" && origin != "http://192.168.4.1:80") || !equal(server_.header("X-Setup-Token").c_str(), token_)) { error(403, "INVALID_SETUP_TOKEN"); return; }
@@ -113,7 +124,7 @@ void SetupPortal::save(bool preview) {
     if (server_.header("Content-Type") != "application/json" || server_.hasHeader("Transfer-Encoding")) { error(415, "USE_JSON"); return; }
     if (ESP.getFreeHeap() < 16000 + 3 * raw.length()) { error(503, "LOW_MEMORY"); return; }
     DynamicJsonDocument doc(3072);
-    if (!parse(raw, doc)) { error(400, "INVALID_JSON"); return; }
+    if (!parseBody(raw, doc)) { error(400, "INVALID_JSON"); return; }
     const bool configured = settings_.state() == DeviceSettingsState::Ready;
     std::string currentSecret;
     if (configured && (!text(doc["currentDeviceSecret"], currentSecret) || !equal(currentSecret, settings_.get().deviceSecret))) {
@@ -123,13 +134,7 @@ void SetupPortal::save(bool preview) {
     if ((preview || doc.containsKey("schemaVersion")) && (!doc["schemaVersion"].is<int>() || doc["schemaVersion"].as<int>() != 1)) {
         error(400, "UNSUPPORTED_SCHEMA_VERSION"); return;
     }
-    if (!text(doc["deviceCode"], value.deviceCode) || !text(doc["gatewaySsid"], value.gatewaySsid) ||
-        !text(doc["gatewayBaseUrl"], value.gatewayBaseUrl) || !text(doc["gatewayPassword"], value.gatewayPassword) ||
-        !text(doc["deviceSecret"], value.deviceSecret) || !text(doc["provisioningSecret"], value.provisioningSecret) ||
-        !doc["nodeId"].is<int>() || !doc["farmId"].is<int>() || !doc["zoneId"].is<int>()) {
-        error(400, "INVALID_FIELDS"); return;
-    }
-    value.nodeId = doc["nodeId"]; value.farmId = doc["farmId"]; value.zoneId = doc["zoneId"];
+    if (!readFields(doc, value)) { error(400, "INVALID_FIELDS"); return; }
     if (configured) {
         const auto& prior = settings_.get();
         if (value.deviceCode != prior.deviceCode || value.nodeId != prior.nodeId ||

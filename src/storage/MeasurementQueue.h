@@ -9,6 +9,8 @@ class MeasurementQueue {
 public:
     explicit MeasurementQueue(RecordStore& store) : store_(store) {}
     bool begin();
+    // Reserve a unique ID for direct test reads without enqueueing the sample.
+    SaveResult assignSequence(Measurement& record);
     SaveResult append(Measurement& record);
     bool readAt(size_t index, Measurement& record);
     AckResult acknowledge(const char* recordId);
@@ -33,5 +35,8 @@ private:
     unsigned int slot_ = 0;
     static bool scan(const char* path, void* context);
     bool load(const char* path, Measurement& record);
+    int latestLayout_ = 0;
+    bool writeCompact(const char* path, const Measurement& record);
+    bool expandCompact();
     bool reserve();
 };

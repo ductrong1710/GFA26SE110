@@ -8,6 +8,8 @@
 #include "network/GatewayClient.h"
 #include "settings/DeviceSettings.h"
 #include "setup/SetupPortal.h"
+#include "setup/WirelessSetup.h"
+#include <memory>
 class NodeApp {
 public:
     void begin();
@@ -16,6 +18,7 @@ private:
     StorageManager storage_;
     DeviceSettings settings_{storage_};
     SetupPortal portal_{settings_};
+    std::unique_ptr<WirelessSetup> wireless_;
     DeploymentStore deployment_{storage_};
     MeasurementQueue queue_{deployment_};
     SensorManager sensors_;

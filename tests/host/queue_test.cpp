@@ -96,5 +96,54 @@ int main() {
     assert(backlog.acknowledge("SENSOR-001-4") == AckResult::NotPending);
     assert(backlog.pendingCount() == 5 && backlog.firstAfter(4) == 3);
     assert(backlog.readAt(3, read) && read.sequence == 5);
+    MemoryStore packed;
+    MeasurementQueue compact(packed);
+    assert(compact.begin());
+    Measurement multi;
+    multi.schemaVersion = 2; multi.configurationId = 12; multi.configurationVersion = 5;
+    memset(multi.configurationHash, 'a', 64);
+    multi.measurementCount = 5; multi.measuredAt = 1796392800; multi.timeSynced = true;
+    for (unsigned i = 0; i < 5; ++i) {
+        auto& p = multi.measurements[i];
+        snprintf(p.sensorInstanceCode, 65, "SENSOR-%u", i/2);
+        snprintf(p.channelCode, 65, "channel%u", i);
+        p.value = i == 3 ? NAN : 25.3f + i;
+    }
+    for (size_t i = 0; i < Config::MAX_LOCAL_RECORDS; ++i) {
+        multi.uptimeMs = i * 60000;
+        assert(compact.append(multi) == SaveResult::Saved);
+    }
+    assert(compact.append(multi) == SaveResult::Full);
+    auto bytes = packed.files.at("/pending/0000000001.rec").size();
+    assert(bytes <= 64);
+    for (const auto& file : packed.files)
+        if (file.first.find("/pending/") == 0) assert(file.second.size() <= 64);
+    printf("Compact five-channel frame: %u bytes; shared layout: %u bytes\n",
+        unsigned(bytes), unsigned(packed.files.at("/layouts/0000000012.map").size()));
+    MeasurementQueue restored(packed);
+    assert(restored.begin() && restored.pendingCount() == Config::MAX_LOCAL_RECORDS);
+    assert(restored.readAt(Config::MAX_LOCAL_RECORDS-1, read) && read.measurementCount == 5);
+    assert(isnan(read.measurements[3].value) && read.measurements[4].value == multi.measurements[4].value);
+    assert(restored.assignSequence(read) == SaveResult::Saved && restored.pendingCount() == Config::MAX_LOCAL_RECORDS);
+    assert(restored.acknowledge("SENSOR-001-1") == AckResult::Acked);
+    restored.update();
+    assert(restored.readAt(0,read) && read.sequence == 2);
+    auto torn = packed;
+    torn.files.at("/pending/0000000002.rec")[10] ^= 1;
+    MeasurementQueue damaged(torn); assert(!damaged.begin());
+    packed.files.at("/layouts/0000000012.map")[12] ^= 1;
+    MeasurementQueue badLayout(packed);
+    assert(!badLayout.begin() && packed.files.count("/pending/0000000002.rec"));
+    // Exact pre-compaction JSON + CRC, followed by new v2 storage in the same queue.
+    MemoryStore legacy;
+    MeasurementQueue old(legacy); assert(old.begin() && old.append(first) == SaveResult::Saved);
+    legacy.files["/pending/0000000001.rec"] = "bca16162\n" R"({"recordId":"SENSOR-001-1","deviceCode":"SENSOR-001","sequence":1,"measuredAt":1796392800,"timeSynced":true,"uptimeMs":120,"state":"PENDING","schemaVersion":2,"configurationId":7,"configurationVersion":1,"configurationHash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","measurements":[{"sensorInstanceCode":"OLD","channelCode":"old","value":42,"qualityStatus":"VALID"}]})";
+    auto previous = legacy.files.at("/pending/0000000001.rec");
+    MeasurementQueue mixed(legacy); assert(mixed.begin());
+    assert(mixed.append(multi) == SaveResult::Saved);
+    MeasurementQueue mixedBoot(legacy); assert(mixedBoot.begin() && mixedBoot.pendingCount() == 2);
+    assert(mixedBoot.readAt(0,read) && read.configurationId == 7 && !strcmp(read.measurements[0].sensorInstanceCode, "OLD"));
+    assert(mixedBoot.readAt(1,read) && read.configurationId == 12 && read.measurementCount == 5);
+    assert(legacy.files.at("/pending/0000000001.rec") == previous);
     puts("queue_test: passed");
 }

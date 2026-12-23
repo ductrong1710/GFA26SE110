@@ -9,6 +9,9 @@
 int main() {
     SensorManager manager;
     assert(manager.begin());
+#if !DEMO_MODE
+    HardwareStub::adc = 650;
+#endif
     auto reading = manager.readSensors();
 #if DEMO_MODE
     assert(reading.temperature >= 25 && reading.temperature <= 35);
@@ -20,6 +23,19 @@ int main() {
     assert(HardwareStub::dhtPin == 4 && HardwareStub::dhtType == 11);
     assert(HardwareStub::lastAnalogPin == A0);
     assert(reading.temperature == 28.5f && reading.humidity == 65 && reading.soilMoisture == 50);
+    assert(HardwareStub::adcReads == 7);
+    const int spikes[] = {1024, 664, 660, 2, 664, 665, 680};
+    HardwareStub::adcSequence = spikes;
+    reading = manager.readSensors();
+    assert(HardwareStub::adcReads == 14 && fabsf(reading.soilMoisture - 47.66667f) < 0.001f);
+    const int mixed[] = {0, 1024, 2, 1021, 600, 601, 602};
+    HardwareStub::adcSequence = mixed;
+    reading = manager.readSensors();
+    HardwareStub::adcSequence = nullptr;
+    assert(isnan(reading.soilMoisture));
+    assert(strcmp(manager.drivers().find("SOIL_MOISTURE")->health().errorCode, "ADC_INVALID") == 0);
+    HardwareStub::adc = 980;
+    assert(manager.readSensors().soilMoisture == 0);
     HardwareStub::temperature = NAN;
     HardwareStub::humidity = 101;
     HardwareStub::adc = 0;

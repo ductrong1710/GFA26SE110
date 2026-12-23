@@ -67,7 +67,7 @@ inline bool hash(JsonVariantConst value) {
     return true;
 }
 inline bool fromJson(JsonObjectConst o, Measurement& r) {
-    r = Measurement{};
+    r.reset();
     if (o.containsKey("schemaVersion") && (!o["schemaVersion"].is<int>() ||
         (o["schemaVersion"] != 1 && o["schemaVersion"] != 2))) return false;
     r.schemaVersion = o["schemaVersion"] | 1;

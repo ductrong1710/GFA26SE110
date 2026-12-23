@@ -10,7 +10,7 @@ bool DriverManifest::build(JsonDocument& doc, const DriverRegistry& registry) {
     auto drivers = doc.createNestedArray("drivers");
     DynamicJsonDocument schema(2048);
     for (size_t i = 0; i < registry.size(); ++i) {
-        const auto& driver = *registry.at(i);
+        const auto& driver = registry.reported(i);
         const auto& d = driver.descriptor();
         auto item = drivers.createNestedObject();
         item["driverCode"] = d.driverCode;

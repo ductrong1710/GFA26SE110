@@ -61,7 +61,7 @@ bool GatewayClient::registerNode() {
     Serial.printf("[GATEWAY] Registering %s\n",RuntimeSettings::get().deviceCode.c_str());
     StaticJsonDocument<768> doc;
     const String ip = WiFi.localIP().toString();
-    GatewayProtocol::registration(doc,ip.c_str());
+    GatewayProtocol::registration(doc,ip.c_str(),ESP.getChipId());
     char body[512];
     if (doc.overflowed() || measureJson(doc) >= sizeof(body)) return false;
     const size_t bodySize = serializeJson(doc,body,sizeof(body));

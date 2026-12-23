@@ -23,6 +23,7 @@ public:
     static const char* validate(const DeviceSettingsData& data);
 private:
     friend class ApiServer;
+    friend class WirelessSetup;
     const char* persist(const DeviceSettingsData& next);
     const char* reassign(const DeviceSettingsData& next);
     RecordStore& store_;

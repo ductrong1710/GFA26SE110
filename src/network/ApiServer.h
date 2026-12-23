@@ -36,6 +36,8 @@ private:
     void health();
     void setTime();
     void drivers();
+    bool provisioningAuth();
+    void installationSample();
     void configuration(bool write);
     void send(int status = 200);
     void error(int status, const char* code, const char* message);
