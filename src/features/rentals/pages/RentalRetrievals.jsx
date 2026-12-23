@@ -260,7 +260,7 @@ function WorkDialog({ row, action, item, close, reload }) {
     <form className="management-form" onSubmit={send}>
       {item && <p>{item.device.name} · <strong>{item.device.serial}</strong></p>}
       {action === 'approve-redeployment' && <p>Kiểm tra đúng số sê-ri và đối soát dữ liệu cũ trước khi xác nhận.
-        Kho có thể cấp lại bộ thu cho công việc mới. Giữ nguyên khóa Pi và dùng lại đúng cặp Pi – ESP8266.
+        Kho có thể cấp lại riêng từng bộ thu. ESP8266 có thể ghép với Pi khác sau khi xác minh thiết bị. Giữ nguyên khóa Pi.
         Dữ liệu cũ vẫn thuộc nông trại trước.</p>}
       {action === 'record' && <label>Tình trạng tại nông trại<select value={outcome} onChange={e => setOutcome(e.target.value)} required disabled={!!item.removedAt}>
         <option value="">Chọn kết quả</option>{Object.entries(outcomes).filter(([key]) => key !== 'Pending')

@@ -1,0 +1,17 @@
+.management-dialog.pi-detail { width: min(720px, calc(100vw - 32px)); overflow-wrap: anywhere; }
+.pi-detail-views, .pi-esp-list header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.pi-detail-views { padding: 16px 20px; border-bottom: 1px solid var(--ui-border); }
+.pi-detail > dl, .pi-detail > details { margin: 16px 20px; }
+.pi-esp-list { display: grid; gap: 12px; padding: 16px 20px 20px; }
+.pi-esp-list header { justify-content: space-between; }
+.pi-esp-list h3, .pi-esp-list p { margin: 0; }
+.pi-esp-list p, .pi-esp-card dt { color: var(--ui-muted); font-size: 13px; }
+.pi-esp-card { min-width: 0; padding: 16px; border: 1px solid var(--ui-border); border-radius: 12px; }
+.pi-esp-card dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 12px; }
+.pi-esp-card dd { margin: 0; font-weight: 600; }
+.pi-esp-card summary { color: var(--ui-primary); font-weight: 600; cursor: pointer; }
+.pi-esp-card ul { padding-left: 18px; margin-bottom: 0; }
+@media (max-width: 540px) {
+  .pi-detail-views, .pi-esp-list, .pi-esp-card { padding: 12px; }
+  .pi-detail-views button { flex-grow: 1; }
+}

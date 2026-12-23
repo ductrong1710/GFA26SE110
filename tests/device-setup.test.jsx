@@ -106,3 +106,18 @@ test('a managed move keeps the technician on SmartFarm and waits for a real ackn
   expect(screen.getByRole('button', { name: 'Hoàn tất thiết lập' }).disabled).toBe(true)
   expect(get).not.toHaveBeenCalled()
 })
+
+test('an approved transfer offers wireless pairing for this serial without manual bootstrap', async () => {
+  const view = { ...base, configuration: { version: 5, configuration: { setupSensors: [{ serialId: 25 }], sensors: [] } },
+    checks: [...base.checks, { code: 'wirelessTransfer', status: 'WAITING', label: 'Tái cấp phát sang Raspberry Pi khác', message: 'Giữ FLASH 3 giây.' }] }
+  const request = vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('hardware-catalog') ? hardware :
+    path.endsWith('/wireless') ? { status: 'FOUND', sessionId: 'abc', candidates: ['ABC123'] } : view)
+  render(<DeviceSetupWizard jobId={42} gateway={{ serialId: 11 }} onClose={() => {}} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Ghép ESP8266 với Pi mới' }))
+  await screen.findByRole('button', { name: 'Chọn ESP8266 ABC123' })
+  expect(request).toHaveBeenCalledWith('/api/installation-jobs/42/device-setup/11/wireless',
+    expect.objectContaining({ method: 'POST', body: { action: 'start' } }))
+  expect(screen.queryByText(/Quick Setup/)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Copy cấu hình ESP8266' })).toBeNull()
+  expect(request.mock.calls.some(([path]) => path.endsWith('/bootstrap'))).toBe(false)
+})

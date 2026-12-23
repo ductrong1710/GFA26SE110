@@ -6,7 +6,6 @@
 .ground-tests fieldset label { display: flex; gap: 8px; align-items: center; padding: 9px 12px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); cursor: pointer; }
 .ground-tests fieldset label:has(:checked) { background: var(--ui-success-bg); border-color: var(--ui-primary); }
 .ground-tests fieldset input { accent-color: var(--ui-primary); width: 17px; height: 17px; flex: none; margin: 0; }
-.ground-tests select { display: block; max-width: 100%; margin-top: 4px; }
 .ground-tests [role=alert] { color: var(--ui-danger); }
 .ground-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; }
 .ground-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr)); gap: 10px; }

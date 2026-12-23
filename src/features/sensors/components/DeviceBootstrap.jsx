@@ -43,7 +43,7 @@ function BootstrapDialog({ path, context, jobId, showMaintenance, embedded, onCl
     {context && <p>{context}</p>}
     <p>Cấu hình do Pi cung cấp cho thiết bị đã được cấp quyền. Sao chép không thay đổi credential.</p>
     <p>JSON chứa secret. Chỉ dán vào ESP8266 tương ứng và xóa clipboard sau khi thiết lập.</p>
-    <ol><li>Kết nối Wi-Fi setup của ESP8266.</li><li>Truy cập http://192.168.4.1.</li>
+    <ol><li>Với firmware hỗ trợ ghép không dây, giữ FLASH 5 giây sau khi board khởi động. Kết nối Wi-Fi setup của ESP8266.</li><li>Truy cập http://192.168.4.1.</li>
       <li>Mở Quick Setup.</li><li>Dán JSON cấu hình và kiểm tra Preview.</li>
       <li>Lưu cấu hình và thực hiện theo hướng dẫn của ESP8266.</li><li>Quay lại SmartFarm để kiểm thử kết nối.</li></ol>
     {jobId != null && showMaintenance && <p>Nếu Pi chưa publish hoặc bootstrap hết hạn, người vận hành Pi cần chạy:

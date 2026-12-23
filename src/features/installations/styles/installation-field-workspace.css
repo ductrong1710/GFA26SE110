@@ -438,6 +438,9 @@
 }
 .automatic-setup-row p { margin: 3px 0 0; color: #53685e; }
 .automatic-setup-row button { flex-shrink: 0; }
+.wireless-pairing { flex-wrap: wrap; margin-block: 10px; }
+.wireless-pairing > div { min-width: 0; flex: 1 1 280px; }
+.wireless-pairing button { margin: 4px 4px 0 0; max-width: 100%; white-space: normal; }
 .zone-device-groups { padding: 12px; }
 .zone-gateway { border: 1px solid var(--ui-border); border-radius: 10px; background: white; min-width: 0; }
 .zone-gateway > header {

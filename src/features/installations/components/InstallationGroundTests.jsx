@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
-import { displayVietnameseTime as time } from '../../../shared/utils/display'
 import { SectionCard } from '../../../shared/ui'
 import { button, primary, setupStatusTimeout, setupWriteTimeout } from '../constants/fieldWork'
 import { groundError, groundReason, isOpen, selectedIds, sessionLabels } from '../constants/groundTests'
@@ -76,18 +75,17 @@ function Prepare({ path, view, previous, submit, pending, reload, onDevices, cho
 }
 
 export default function InstallationGroundTests({ path, view, canPrepare, onDevices }) {
-  const [selected, setSelected] = useState('')
   const [chosen, setChosen] = useState(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState('')
   const operation = useRef(null)
-  // Navigation metadata only. Actions and evidence always come from the selected detail.
+  // The index is newest first. Only the detail response authorizes actions on the current attempt.
   const indexUrl = path + '/history'
   const history = useApiQuery(indexUrl, signal => api.request(indexUrl, { signal, timeout: setupWriteTimeout }))
   const sessions = history.data ?? []
   const active = sessions.find(isOpen)
-  const current = sessions.find(row => row.sessionId === selected) ?? active ?? sessions[0]
+  const current = active ?? sessions[0]
   const url = current && path + '/' + current.sessionId
   const detail = useApiQuery(url, signal => api.request(url, { signal, timeout: setupWriteTimeout }), Boolean(current),
     isOpen(current) ? 4000 : 0, { keepDataOnReload: true })
@@ -110,11 +108,10 @@ export default function InstallationGroundTests({ path, view, canPrepare, onDevi
     setPending(true)
     setError('')
     try {
-      const result = await api.request(endpoint, { method: 'POST', retry: false, toast: false, timeout: setupWriteTimeout,
+      await api.request(endpoint, { method: 'POST', retry: false, toast: false, timeout: setupWriteTimeout,
         body: { expectedRevision, executionId, ...(sensorGatewaySerialIds && { sensorGatewaySerialIds }) } })
       operation.current = null
       setChosen(null)
-      setSelected(result.sessionId)
     } catch (failure) {
       operation.current.pending = false
       setError(groundError(failure))
@@ -128,21 +125,7 @@ export default function InstallationGroundTests({ path, view, canPrepare, onDevi
   return <SectionCard title="Kiểm thử IoT mặt đất" className="ground-tests"
     description="Kiểm tra cảm biến trước khi ghép Raspberry Pi với UAV. Kết quả này không thay thế kiểm thử bay.">
     {error && <p role="alert">{error}</p>}
-    <QueryState query={history} step="Không tải được lịch sử kiểm thử." />
-    {sessions.length > 1 && <label>Lịch sử kiểm thử mặt đất
-      <select value={current.sessionId} disabled={pending} onChange={event => {
-        setChosen(null)
-        setSelected(event.target.value)
-        setError('')
-        setConfirm('')
-      }}>
-        {sessions.map((s, index) => <option key={s.sessionId} value={s.sessionId}>
-          Lần {sessions.length - index} · {time(s.createdAt)} · {s.sessionId === session?.sessionId
-            ? sessionLabels[session.state] : s.state === 'VERIFIED' ? 'Đã từng đạt' : sessionLabels[s.state]}
-        </option>)}
-      </select>
-    </label>}
-    {active && active !== current && <button type="button" className={button} onClick={() => setSelected(active.sessionId)}>Về phiên đang mở</button>}
+    <QueryState query={history} step="Không xác định được phiên kiểm thử hiện tại." />
     <QueryState query={detail} step="Không tải được chi tiết lượt kiểm thử." />
     {stale && <p role="status">Đang chờ cập nhật. Trạng thái gần nhất của phiên này là {sessionLabels[session?.state ?? current.state]}.</p>}
     {session && <>

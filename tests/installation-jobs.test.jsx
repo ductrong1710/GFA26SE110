@@ -605,13 +605,13 @@ it('distinguishes a history timeout from a detail timeout and reloads just the i
   const request = vi.spyOn(api, 'request').mockRejectedValueOnce(Object.assign(new Error(timeoutMessage), { status: 0 }))
     .mockResolvedValueOnce([])
   render(<InstallationGroundTests path={groundPath} view={groundView} canPrepare={false} />)
-  expect(await screen.findByText('Không tải được lịch sử kiểm thử.')).toBeTruthy()
+  expect(await screen.findByText('Không xác định được phiên kiểm thử hiện tại.')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Tải lại' }))
   expect(await screen.findByText('Chưa có phiên kiểm thử mặt đất.')).toBeTruthy()
   expect(request.mock.calls.map(([path]) => path)).toEqual([groundPath + '/history', groundPath + '/history'])
 })
 
-it('fetches only the selected attempt after loading the ground history index', async () => {
+it('shows only the latest closed attempt and does not offer history navigation', async () => {
   const rows = [{ sessionId: 'old', state: 'FAILED', sealedAt: failed.sealedAt, createdAt: failed.createdAt },
     { sessionId: 'prior', state: 'VERIFIED', sealedAt: failed.sealedAt, createdAt: failed.createdAt }]
   const request = vi.spyOn(api, 'request').mockImplementation(async path => {
@@ -622,14 +622,25 @@ it('fetches only the selected attempt after loading the ground history index', a
   render(<InstallationGroundTests path={groundPath} view={groundView} canPrepare />)
   expect(await screen.findByText('Thiếu kênh đo')).toBeTruthy()
   expect(request.mock.calls.map(([path]) => path)).toEqual([groundPath + '/history', groundPath + '/old'])
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'prior' } })
+  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(screen.queryByText('Lịch sử kiểm thử mặt đất')).toBeNull()
+  expect(screen.getByText('Chuẩn bị lượt tiếp theo')).toBeTruthy()
+})
+
+it('prioritizes an open attempt and never falls back to old evidence on access denial', async () => {
+  const request = vi.spyOn(api, 'request').mockImplementation(async path => {
+    if (path === groundPath + '/history') return [failed, prepared]
+    if (path === groundPath + '/old') return failed
+    throw Object.assign(new Error(), { status: 403 })
+  })
+  render(<InstallationGroundTests path={groundPath} view={groundView} canPrepare />)
   expect(await screen.findByText(/không còn quyền kiểm thử/)).toBeTruthy()
   expect(screen.queryByText('Thiếu kênh đo')).toBeNull()
   expect(screen.queryByText('Chuẩn bị lượt tiếp theo')).toBeNull()
-  expect(request.mock.calls.at(-1)[0]).toBe(groundPath + '/prior')
+  expect(request.mock.calls.map(([path]) => path)).toEqual([groundPath + '/history', groundPath + '/session'])
 })
 
-it('shows partial data, retries the same set with a new execution and lets the technician revisit history', async () => {
+it('shows partial data, retries the same set with a new execution and displays only the open attempt', async () => {
   let sessions = [failed]
   const writes = []
   vi.spyOn(api, 'request').mockImplementation(async (path, options) => {
@@ -654,11 +665,10 @@ it('shows partial data, retries the same set with a new execution and lets the t
   expect(await screen.findByText('Chờ Raspberry Pi bắt đầu')).toBeTruthy()
   expect(screen.getByText(/Chưa nhận tín hiệu gần đây/)).toBeTruthy()
   expect(writes).toEqual([[groundPath + '/old/retry', { expectedRevision: 9, executionId: expect.stringMatching(/^[a-f0-9-]{36}$/), sensorGatewaySerialIds: [7] }]])
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'old' } })
-  expect(await screen.findByText('Thiếu kênh đo')).toBeTruthy()
+  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(screen.queryByText('Thiếu kênh đo')).toBeNull()
   expect(screen.queryByText('Kiểm thử lại')).toBeNull()
-  fireEvent.click(screen.getByText('Về phiên đang mở'))
-  expect(await screen.findByText('Chờ Raspberry Pi bắt đầu')).toBeTruthy()
+  expect(screen.getByText('Hủy phiên')).toBeTruthy()
 })
 
 it('requires confirmation and sends only the current execution and revision on cancellation', async () => {

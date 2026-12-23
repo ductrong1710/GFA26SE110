@@ -152,7 +152,10 @@ test('a missing DHT channel stays distinct from a historical pass after revocati
   await expect(channel('Nhiệt độ không khí').getByText('Chưa có mẫu', { exact: true })).toBeVisible()
   await expect(channel('Độ ẩm không khí').getByText('64', { exact: true })).toBeVisible()
   await panel.screenshot({ path: testInfo.outputPath('partial-dht.png') })
-  await panel.getByRole('combobox').selectOption(historical.sessionId)
+  await expect(panel.getByRole('combobox')).toHaveCount(0)
+  // In a separate snapshot the revoked pass is the latest and only attempt.
+  rows.shift()
+  await page.reload({ waitUntil: 'domcontentloaded' })
   await expect(panel.getByText('Kết quả lịch sử · Phạm vi không còn hiệu lực.')).toBeVisible()
   await expect(panel.getByText('1 đạt · 0 chưa đạt')).toBeVisible()
   const article = panel.getByRole('article', { name: historical.evaluation.sensors[0].serial })

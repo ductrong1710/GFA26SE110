@@ -71,11 +71,18 @@ try {
   for (const width of [1440, 768, 390]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] })
     const page = await context.newPage(); const calls = []; const errors = []; let prepared
-    let failOverview = false
+    let failOverview = false, transferring = false
     page.on('pageerror', e => errors.push(e.message))
     await context.route('**/*', route => {
       const url = new URL(route.request().url())
       if (url.pathname.startsWith('/api/')) {
+        if (transferring && url.pathname === '/api/installation-jobs/42/device-setup/22/wireless') {
+          assert.equal(route.request().method(), 'POST')
+          const { action } = route.request().postDataJSON()
+          const data = action === 'start' ? { status:'FOUND', candidates:['ABC123'] } :
+            { status:'FAILED', error:'TRANSFER' }
+          return route.fulfill({ json: { success:true, data:{ ...data, sessionId:'fixture' } } })
+        }
         if (url.pathname === '/api/installation-jobs/42/device-setup/11/prepare') {
           assert.equal(route.request().method(), 'POST')
           prepared = route.request().postDataJSON()
@@ -101,6 +108,10 @@ try {
             return route.fulfill({ status: 503, json: { success: false, message: 'Service unavailable' } })
           }
           const serial = Number(url.pathname.split('/').at(-1))
+          if (transferring) return ok({ jobId:42, serialId:serial, canEdit:true,
+            configuration:{ version:5, configuration:{ commissioningScope:'GROUND_COMMISSIONING', setupSensors:[{ serialId:30 }] } },
+            checks:[{ code:'wirelessTransfer', label:'Tái cấp phát sang Raspberry Pi khác', status:'WAITING',
+              message:'Đối chiếu sê-ri. Khi ESP8266 đã khởi động, giữ FLASH khoảng 3 giây rồi thả để mở ghép nối. Không nhấn RST.' }] })
           return ok({ jobId:42,serialId:serial,revision:1,farmName:'Nông trại thử nghiệm',zoneName:serial===11?'Zone A':'Zone B',
             serial:'SG-'+serial,name:'ESP-'+serial,canEdit:serial!==55,blockedReason:serial===55?'Chưa liên kết Sensor Node':null,
             boardCode:'BOARD',bootstrapReady:serial!==55 && (serial!==11 || Boolean(prepared)),
@@ -169,7 +180,8 @@ try {
     await page.screenshot({ path: `test-results/bootstrap/overview-error-${width}.png`, fullPage: true })
     await page.getByRole('button', { name: 'Tải lại trạng thái' }).click()
     await expect(page.getByText('SG-22', { exact:true })).toBeVisible()
-    await expect(page.getByText(/Cấu hình v3/)).toBeVisible()
+    await expect(page.getByText('Chờ Raspberry Pi xác nhận đã nhận cấu hình.')).toBeVisible()
+    await expect(page.getByText(/Cấu hình v\d+/)).toHaveCount(0)
     const copy = page.getByRole('button', { name:'Copy cấu hình ESP8266' })
     await expect(copy).toBeEnabled()
     assert.equal(calls.length, 2)
@@ -186,6 +198,18 @@ try {
     await page.keyboard.press('Escape')
     await expect(setup).toHaveCount(0)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    transferring = true
+    await page.reload()
+    const transferButton = page.getByRole('button', { name:'Ghép ESP8266 với Pi mới' })
+    await transferButton.click()
+    await expect(page.getByRole('button', { name:'Copy cấu hình ESP8266' })).toHaveCount(0)
+    await expect(page.getByText(/giữ FLASH khoảng 3 giây/)).toBeVisible()
+    await page.getByRole('button', { name:'Chọn ESP8266 ABC123' }).click()
+    await expect(page.getByRole('alert')).toContainText('Chưa xác minh được ESP8266')
+    await expect(transferButton).toBeEnabled()
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    assert.equal(calls.length, 3)
+    await page.screenshot({ path:'test-results/bootstrap/transfer-' + width + '.png', fullPage:true })
     assert.deepEqual(errors, [])
     await context.close()
   }

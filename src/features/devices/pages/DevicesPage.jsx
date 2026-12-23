@@ -86,7 +86,7 @@ export default function DevicesPage() {
     {manage && pairingOwner === credentialOwner && <PiPairingDialog gateways={operations.gateways} onClose={() => setPairingOwner(null)} />}
     {manage && credential?.owner === credentialOwner && <GatewayCredentialDialog gateway={credential.gateway} onClose={() => setCredential(null)} />}
     {manage && history && <AssetHistoryDialog {...history} onClose={() => setHistory(null)} />}
-    {detail?.owner === credentialOwner && <GatewayDetailDialog id={detail.id} uavs={operations.uavs} farms={farmWorkspace.farms} onClose={() => setDetail(null)} />}
+    {detail?.owner === credentialOwner && <GatewayDetailDialog key={detail.id} id={detail.id} canManage={manage} uavs={operations.uavs} farms={farmWorkspace.farms} onClose={() => setDetail(null)} />}
   </div>
 }
 
