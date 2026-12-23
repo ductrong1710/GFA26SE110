@@ -8,7 +8,7 @@ import time
 
 from gateway.backend.delivery import encode, _failure
 from gateway.network.http import _decode
-from gateway.sensors.collection import SensorClient
+from gateway.sensors.collection import SensorClient, _validate_record
 
 ERRORS = frozenset(('INVALID_PAYLOAD', 'HASH_MISMATCH', 'WRONG_TARGET', 'STALE_CONFIGURATION',
     'UNSUPPORTED_DRIVER', 'UNSUPPORTED_CONFIGURATION', 'PAYLOAD_TOO_LARGE', 'STORAGE_FAILURE',
@@ -23,6 +23,34 @@ class ProvisioningClient:
     def __init__(self, client):
         self.client = client
         self.key = client.node['provisioningSecret']
+
+    def installation_sample(self, target, cursor, expires):
+        """One fresh, authenticated RAM read. It is never part of /data or /ack."""
+        client = self.client
+        nonce = secrets.token_hex(16)
+        message = '\n'.join(('GROUND', client.node['deviceCode'], nonce,
+                             str(target['sensorConfigurationId']), str(target['sensorVersion']),
+                             target['payloadHash'], str(cursor), str(expires)))
+        signature = sign(self.key, message)
+        headers = dict(client.headers)
+        headers.update({'X-Provisioning-Nonce': nonce, 'X-Provisioning-Signature': signature})
+        if client.address_check:
+            client.address_check()
+        result = client.http.request('POST', client.url + '/installation-sample', headers=headers,
+                                     body=dict(cursor=cursor, expiresAt=expires))
+        if client.address_check:
+            client.address_check()
+        if result == {'busy': True}:
+            return None
+        if (not isinstance(result, dict) or not isinstance(result.get('recordJson'), str)
+                or not isinstance(result.get('signature'), str) or len(result['recordJson']) > 2048
+                or not hmac.compare_digest(result['signature'], sign(self.key, 'SAMPLE\n' + signature + '\n' + result['recordJson']))):
+            raise ValueError('Invalid installation sample proof')
+        record = _decode(result['recordJson'].encode())
+        _validate_record(record, client.node['deviceCode'])
+        if record['sequence'] != cursor + 1 or record['measuredAt'] >= expires:
+            raise ValueError('Unexpected installation sample cursor or time')
+        return record
 
     def exchange(self, offer=None):
         client = self.client

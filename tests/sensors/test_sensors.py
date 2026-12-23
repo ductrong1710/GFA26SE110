@@ -49,6 +49,25 @@ def register(registry):
     return registry.register(HEADERS, BODY, "192.168.4.2")
 
 
+def test_esp_presence_is_scoped_recent_and_excludes_credentials(registry, store):
+    import datetime
+    entry = registry.trusted["SENSOR-001"]
+    entry.update(sourceGatewayId=5, boardType="ESP8266", provisioningSecret="private")
+    register(registry)
+    assert registry.esp_presence()[0]["chipId"] is None
+    registry.register(HEADERS, dict(BODY, chipId="00ab12"), "192.168.4.2")
+    item, = registry.esp_presence()
+    assert datetime.datetime.fromisoformat(item.pop("seenAt")).timestamp() == pytest.approx(
+        store.query("SELECT last_seen FROM nodes")[0]["last_seen"], abs=0.001)
+    assert item == dict(sensorGatewayId=5, deviceCode="SENSOR-001", farmId=1, zoneId=2,
+                        firmwareVersion="1.0.0", chipId="00AB12")
+    assert registry.esp_presence(time.time() + 31) == []
+    entry["farmId"] = 8
+    assert not registry.esp_presence()
+    entry.update(farmId=1, _managedUntil=0)
+    assert not registry.esp_presence()
+
+
 def test_registration_uses_peer_and_expires(registry, store):
     assert register(registry) == {"success": True, "authenticated": True, "deviceCode": "SENSOR-001",
                                   "message": "Node registered"}

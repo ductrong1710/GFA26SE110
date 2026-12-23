@@ -100,7 +100,7 @@ def test_version_one_upgrade_preserves_pending_telemetry(tmp_path):
         db.execute("INSERT INTO telemetry(mission_id,payload) VALUES (1,'{\"missionId\":1}')")
     store = Store(path,min_free_bytes=0)
     try:
-        assert store.query('PRAGMA user_version')[0][0] == 6
+        assert store.query('PRAGMA user_version')[0][0] == 7
         row = store.query('SELECT * FROM telemetry')[0]
         assert row['payload'] == '{"missionId":1}' and row['state'] == 'PENDING'
         assert row['attempts'] == row['next_attempt'] == 0
@@ -120,7 +120,7 @@ def test_version_two_upgrade_preserves_pending_outbox_bytes(tmp_path):
         original = db.execute('SELECT * FROM outbox').fetchone()
     store = Store(path, min_free_bytes=0)
     try:
-        assert store.query('PRAGMA user_version')[0][0] == 6
+        assert store.query('PRAGMA user_version')[0][0] == 7
         assert tuple(store.query('SELECT * FROM outbox')[0]) == original
         assert not store.query('SELECT * FROM offline_grants')
         assert not store.query('SELECT * FROM measurement_evidence')
@@ -141,7 +141,7 @@ def test_ground_schema_upgrade_preserves_existing_mission_and_pending_records(tm
         before = db.execute('SELECT * FROM measurements').fetchone()
     store = Store(path, min_free_bytes=0)
     try:
-        assert store.query('PRAGMA user_version')[0][0] == 6
+        assert store.query('PRAGMA user_version')[0][0] == 7
         assert tuple(store.query('SELECT * FROM measurements')[0]) == before
         assert store.query('SELECT state FROM missions')[0][0] == 'RECOVERY_REQUIRED'
         assert not store.query('SELECT * FROM ground_attempt_intents')
@@ -167,6 +167,6 @@ def test_version_four_upgrade_keeps_operational_outbox_and_measurement(tmp_path)
         for table, rows in before.items():
             assert [tuple(r) for r in store.query(f'SELECT * FROM {table}')] == rows
         assert not store.query('SELECT 1 FROM installation_commands')
-        assert store.query('PRAGMA user_version')[0][0] == 6
+        assert store.query('PRAGMA user_version')[0][0] == 7
     finally:
         store.close()

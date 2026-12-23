@@ -271,7 +271,8 @@ r.worker.step()
         r.store.close()
 
 
-def test_v5_upgrade_keeps_pending_delivery_and_confirmed_start(rig, tmp_path):
+@pytest.mark.parametrize('previous', [5, 6])
+def test_upgrade_keeps_pending_delivery_and_confirmed_start(rig, tmp_path, previous):
     from pathlib import Path
     from gateway.storage import Store
     from gateway.backend.installation_outbox import InstallationOutbox
@@ -284,9 +285,9 @@ def test_v5_upgrade_keeps_pending_delivery_and_confirmed_start(rig, tmp_path):
     db_path = tmp_path / 'upgrade.db'
     migrations = Path(__file__).parents[2] / 'gateway/storage/migrations'
     with sqlite3.connect(db_path) as db:
-        for version in range(1, 6):
+        for version in range(1, previous + 1):
             db.executescript(next(migrations.glob(f'{version:03}_*.sql')).read_text())
-        db.execute('PRAGMA user_version=5')
+        db.execute(f'PRAGMA user_version={previous}')
         for table in ('installation_sessions', 'installation_commands', 'installation_samples'):
             fields = ','.join(r[1] for r in db.execute(f'PRAGMA table_info({table})'))
             rows = rig.store.query(f'SELECT {fields} FROM {table}')
@@ -294,12 +295,16 @@ def test_v5_upgrade_keeps_pending_delivery_and_confirmed_start(rig, tmp_path):
             db.executemany(f"INSERT INTO {table} VALUES ({','.join('?' for _ in rows[0])})", rows)
     upgraded = Store(db_path, min_free_bytes=1)
     try:
-        assert upgraded.query('PRAGMA user_version')[0][0] == 6
+        assert upgraded.query('PRAGMA user_version')[0][0] == 7
+        assert upgraded.query('SELECT node_ack_required FROM installation_samples')[0][0] == 1
         assert not upgraded.query('PRAGMA foreign_key_check')
         outbox = InstallationOutbox(upgraded, rig.clock)
         assert outbox.confirmed(rig.view) == (set(), set(), True)
         cmd = outbox.pending(rig.view)
-        assert cmd['delivery_state'] == 'PENDING' and cmd['request_id'] == saved['request_id']
+        assert cmd['request_id'] == saved['request_id']
+        assert cmd['delivery_state'] == ('PENDING' if previous == 5 else saved['delivery_state'])
+        if previous == 6:
+            assert cmd['next_attempt'] == saved['next_attempt'] and cmd['attempts'] == saved['attempts']
         body, keys = outbox.prepare(cmd, rig.view)
         assert encode(body) == saved['payload'] and keys == {'r8:s2'}
         assert upgraded.query('SELECT node_acked FROM installation_samples')[0][0] == 1

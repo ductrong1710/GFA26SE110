@@ -50,7 +50,7 @@ class InstallationOutbox:
         self.store = store
         self.clock = clock
 
-    def enqueue(self, view, action, sources, fields):
+    def enqueue(self, view, action, sources, fields, *, direct=False):
         sid = view['sessionId']
         request = str(uuid.uuid4())
         body = dict(executionId=view['executionId'], requestId=request, **fields)
@@ -62,9 +62,9 @@ class InstallationOutbox:
                           VALUES(?,?,?,?,?,?)""", (request, sid, action, payload, command_hash(action, body), int(self.clock())))
             for raw, source in sources:
                 require(not db.execute('SELECT 1 FROM measurements WHERE record_id=?', (raw['recordId'],)).fetchone())
-                db.execute("""INSERT INTO installation_samples(session_id,request_id,sample_key,device_code,record_id,source)
-                              VALUES(?,?,?,?,?,?)""", (sid, request, sample_key(source), raw['deviceCode'],
-                                                       raw['recordId'], encode(raw)))
+                db.execute("""INSERT INTO installation_samples(session_id,request_id,sample_key,device_code,record_id,source,node_ack_required)
+                              VALUES(?,?,?,?,?,?,?)""", (sid, request, sample_key(source), raw['deviceCode'],
+                                                       raw['recordId'], encode(raw), int(not direct)))
             rows = db.execute('SELECT * FROM installation_samples WHERE request_id=?', (request,)).fetchall()
             _verify_sources(view, body, rows)
             return db.execute('SELECT * FROM installation_commands WHERE request_id=?', (request,)).fetchone()
@@ -95,7 +95,7 @@ class InstallationOutbox:
             rows = sources.get(cmd['request_id'], ())
             _verify_sources(view, body, rows)
             for row in rows:
-                require(row['node_acked'] == 1 and row['sample_key'] not in keys)
+                require((row['node_ack_required'] == 0 or row['node_acked'] == 1) and row['sample_key'] not in keys)
                 keys.add(row['sample_key'])
                 devices.add(row['device_code'])
         return keys, devices, started
@@ -129,7 +129,7 @@ class InstallationOutbox:
         action = cmd['action']
         if action == 'records':
             # Never contact the ESP on a closed session, even for an ambiguous ACK.
-            return (not self.store.query('SELECT 1 FROM installation_samples WHERE request_id=? AND node_acked=0',
+            return (not self.store.query('SELECT 1 FROM installation_samples WHERE request_id=? AND node_acked=0 AND node_ack_required=1',
                                          (cmd['request_id'],))
                     and set(_keys(_command(cmd, view))) <= set(view['receiptKeys']))
         return (action == 'complete' and view['sealedAt'] is not None
@@ -153,7 +153,7 @@ class InstallationOutbox:
             batch = set(_keys(body))
             require(keys.isdisjoint(batch) and server in (keys, keys | batch))
             if server != keys:
-                require(all(row['node_acked'] == 1 for row in rows))
+                require(all((row['node_ack_required'] == 0 or row['node_acked'] == 1) for row in rows))
             if view['state'] == 'SYNCING':
                 require(server == keys | batch and body['endCollection'] is True)
             keys.update(batch)

@@ -113,7 +113,7 @@ def measurement(code):
 
 
 def _check_hardware(physical, dynamic, driver):
-    # ConfigurationManager supports one DHT11 and one analog probe per board.
+    # ConfigurationManager supports up to two DHT11s and one analog probe per board.
     # Reconcile the field wiring separately from the signed firmware intent.
     code = driver['driverCode']
     inventory = physical['driverCode']
@@ -157,7 +157,9 @@ def check_configuration(view, target, cluster, offer, manifest):
             sensorGatewayId=t['sensorGatewayId'], sensorNodeCode=t['deviceCode'], manifestHash=t['manifestHash'],
             boardType=t['boardType'], firmwareVersion=t['firmwareVersion'])
     require(len(payload['sensors']) == len(config['sensors']) == len(t['sensors']))
-    require(len({s['driverCode'] for s in t['sensors']}) == len(t['sensors']))
+    codes = [s['driverCode'] for s in t['sensors']]
+    require(codes.count('DHT11') <= 2 and codes.count('SOIL_MOISTURE') <= 1)
+    require(len({s['signalPin'] for s in config['sensors']}) == len(codes))
     require(len({s['samplingIntervalMs'] for s in t['sensors']}) == 1)
     for s in t['sensors']:
         physical, = [item for item in config['sensors'] if item['serialId'] == s['serialId']]
@@ -189,7 +191,7 @@ def project(record, t, collected):
     points = record['measurements']
     require(all(set(p) == {'sensorInstanceCode', 'channelCode', 'qualityStatus', 'value'} for p in points))
     actual = {(p['sensorInstanceCode'], p['channelCode']) for p in points}
-    require(actual <= wanted)
+    require(len(actual) == len(points) and actual <= wanted)
     # Do not ACK an entire record for a valid soil value if a DHT channel is absent.
     if actual != wanted:
         return None

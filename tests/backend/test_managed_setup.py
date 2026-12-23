@@ -68,6 +68,19 @@ def test_installation_refresh_does_not_require_publication_or_extend_stale_acces
     assert all(method == 'GET' for method, *_ in rig.backend.calls)
 
 
+def test_wireless_requires_recent_setup_snapshot_for_this_serial(rig):
+    setup = rig.create()
+    assert not setup.current_target(rig.target)
+    setup.refresh_targets()
+    assert setup.current_target(rig.target.copy())
+    assert not setup.current_target(rig.target | dict(serialId=12))
+    rig.clock[0] += 60
+    assert not setup.current_target(rig.target)
+    rig.backend.targets = []
+    setup.refresh_targets()
+    assert not setup.current_target(rig.target)
+
+
 def test_lost_publication_ack_reuses_persisted_keys(rig, monkeypatch):
     worker = rig.create()
     original = rig.backend.request
@@ -266,3 +279,25 @@ def test_previous_enrollment_requires_the_same_pi_board_and_old_scope(rig):
         with pytest.raises(ValueError):
             worker.refresh_targets()
         assert worker.path.read_bytes() == before
+
+
+def test_independent_transfer_back_to_a_previous_pi_is_scoped_and_durable(rig):
+    worker = rig.create()
+    worker.poll_once()
+    prior = dict(worker.nodes['ESP-A'])
+    rig.backend.targets = []
+    worker.poll_once()
+    assert 'ESP-A' not in rig.registry.trusted
+    new = dict(rig.target, serialId=25, sensorNodeId=10, farmId=7, zoneId=8,
+               sensorNodeCode='MF01-SG-2-R25', requiresWirelessTransfer=True)
+    rig.backend.targets = [new]
+    worker.poll_once()
+    code = new['sensorNodeCode']
+    assert list(rig.registry.trusted) == [code]
+    assert worker.nodes[code]['token'] != prior['token']
+    assert worker.nodes[code]['provisioningSecret'] != prior['provisioningSecret']
+    assert rig.create().nodes == worker.nodes
+    assert (rig.settings.data_dir / 'retired-2-3.json').is_file()
+    rig.backend.targets = [new | {'previousEnrollment': rig.target}]
+    with pytest.raises(ValueError, match='REDEPLOYMENT_CONFLICT'):
+        worker.refresh_targets()

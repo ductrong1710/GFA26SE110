@@ -157,7 +157,7 @@ SQLite migration 006 retains installation requests, delivery attempts and per-re
 
 Giữ nguyên gateway ID, API key, managed-setup.json, SQLite và mạng Wi-Fi của Pi. Bật managed_setup_enabled, provisioning_enabled và driver_catalog_enabled. Sau khi kho duyệt và KTV lưu thiết lập mới, Pi chỉ nhận chuyển đúng thiết bị có previousEnrollment khớp trên HTTPS. Hai địa chỉ đăng ký tạm không cấp quyền thu thập. Pi xác minh cấu hình có chữ ký sau khi ESP khởi động lại rồi mới thay bản ghi managed. Khi mất phản hồi, Pi có thể tính lại khóa ESP từ phạm vi chuyển và khóa cũ. Bản ghi SQLite cũ không đổi mã hoặc chuyển Farm.
 
-Cần cập nhật dịch vụ và firmware hỗ trợ /api/node/rebind trước lần chuyển đầu tiên. Thiết bị khai báo thủ công, thay Pi hoặc mất trạng thái managed cần bảo trì riêng. Khi khóa đã lộ, xử lý sự cố và cấp lại khóa riêng trước khi đưa vào sử dụng.
+Cần cập nhật dịch vụ và firmware hỗ trợ /api/node/rebind trước lần chuyển đầu tiên. Thiết bị khai báo thủ công hoặc mất trạng thái managed cần bảo trì riêng. Khi khóa đã lộ, xử lý sự cố và cấp lại khóa riêng trước khi đưa vào sử dụng.
 
 ## Ghép nối Pi lần đầu, không nhập API Key
 
@@ -198,3 +198,46 @@ Nếu màn hình báo hết hạn hoặc đã hủy, chuẩn bị tệp mới ch
 **Ghép lại sau khi cài hệ điều hành hoặc thay thẻ nhớ**
 
 Nếu bộ thu đã có lịch sử cấp khóa, dùng image sạch có Auto Discovery và đèn ACT, không chép vé ghép lần đầu. Admin chọn đúng bộ thu trong kho, chọn **Ghép nối lại Raspberry Pi** và xác nhận bốn nhóm nháy trên cùng bo. Pi dùng giao thức hiện tại. Khóa cũ còn hoạt động được thay khi Backend nhận xác nhận lưu khóa mới. Không xóa trạng thái Pi đang hoạt động chỉ để chuyển Farm. Ghép lại không khôi phục dữ liệu SQLite hoặc khóa ESP đã bị xóa.
+
+## Ghép ESP8266 không dây theo yêu cầu MF01
+
+Tính năng mặc định tắt. Cài trên image Pi một lần trong lúc bảo trì. KTV sau đó chỉ cần dùng web và nút FLASH của ESP. Pi đã ghép Backend qua HTTPS. Giữ nguyên khóa Pi và mật khẩu AP đang hoạt động. Cần chip hỗ trợ AP + client đồng kênh, NetworkManager, iw, iproute2, nftables và udev. Kiểm tra wlan0 đang phát mạng cảm biến 2,4 GHz ở kênh 6, wlan1 ra Internet, không trùng mạng 192.168.8.0/24. Không đổi interface đang giữ SSH. Ví dụ mặc định của dự án dùng thứ tự WLAN khác.
+
+Cài từ bản source đã rà soát, với tài khoản hệ thống pi-gateway hiện có. Thư mục chứa helper và các file dịch vụ phải do root quản lý. Chỉ chạy trong cửa sổ bảo trì hoặc khi chuẩn bị image.
+
+```sh
+sudo /opt/pi-gateway/venv/bin/python -m pip install '.[discovery]'
+sudo install -D -o root -g root -m 0755 scripts/esp-radio.py /usr/local/libexec/smartfarm-esp-radio.py
+sudo install -D -m 0644 systemd/90-smartfarm-radio.conf /etc/NetworkManager/conf.d/90-smartfarm-radio.conf
+sudo install -m 0644 systemd/smartfarm-radio.socket systemd/smartfarm-radio@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo nmcli general reload conf
+sudo systemctl enable --now smartfarm-radio.socket
+```
+
+Trong /etc/pi-gateway/gateway.env giữ các giá trị thật của ESP_SETUP_GATEWAY_SSID và ESP_SETUP_GATEWAY_PASSWORD. Dùng cấu hình sau khi phần cứng và đấu mạng đã đúng. Với Pi chưa gắn UAV dùng profile kiểm thử lắp đặt đã hướng dẫn ở trên. Cài source mới tại WorkingDirectory của gateway.service trước khi khởi động lại dịch vụ trong lúc bảo trì.
+
+```env
+NETWORK_PROFILE=full_online
+SENSOR_INTERFACE=wlan0
+WAN_INTERFACE=wlan1
+WAN_IP=auto
+DRIVER_CATALOG_ENABLED=true
+PROVISIONING_ENABLED=true
+MANAGED_SETUP_ENABLED=true
+ESP_WIRELESS_PAIRING=true
+```
+
+Worker hỏi Backend mỗi 10 giây khi rảnh. Sau khi KTV bấm **Ghép nối ESP8266 không dây**, helper tạo sfesp0 trên cùng phy, giới hạn kênh 6, chỉ định tuyến 192.168.8.1/32 qua IP nguồn 192.168.8.2. nftables chặn chuyển tiếp và truy cập dịch vụ khác qua interface này. Helper tự gỡ interface và bảng riêng khi đóng socket. Không chạy gateway bằng root. Tránh ghép khi có tác vụ đang chạy. Worker chặn nếu thấy nhiệm vụ, trạng thái bay có thể đang hoạt động hoặc phiên kiểm thử chưa đóng.
+
+Chọn Chip ID, so đèn trên ESP và bấm FLASH theo hướng dẫn web. Thông tin đăng nhập chỉ lấy từ managed setup đã lưu và được kiểm tra lại với Backend. Không có cấu hình hợp lệ, trùng Chip ID, khóa không còn hiệu lực hoặc hủy phiên thì không cấp cấu hình. Khi bắt đầu truyền, Pi lưu wireless-<sensorNodeId>.json trong data_dir riêng để ngăn gửi lại sau mất phản hồi. Nếu UNKNOWN_SAVE, kiểm tra đăng ký và trạng thái của chính board đó. Không xóa dấu hoặc gửi khóa cho board khác. Khi mất biên nhận cần người vận hành đối soát. Tắt ESP_WIRELESS_PAIRING để ngừng worker ở lần khởi động dịch vụ sau.
+
+**Checklist phần cứng (UNVERIFIED)**. Dùng board mới, một mạng tách biệt và KTV thử nghiệm. Theo dõi kênh wlan0, SSH và default route wlan1 trước, trong, sau khi quét. Kiểm tra sai đèn, không bấm FLASH, hủy, mất WAN và mất phản hồi khi lưu. Kiểm tra sfesp0 và bảng nft tạm đã được gỡ, không có đường chuyển tiếp hoặc log khóa. Xác nhận đăng ký, capability, ACK đúng phiên bản, rồi chạy phiên kiểm thử mặt đất riêng và đối chiếu mẫu thật. Chưa xác nhận độ ổn định khi có client khác trên AP.
+
+### Nhận một ESP8266 đã thu hồi từ Pi khác
+
+Cần Backend có kho bootstrap được bảo vệ của lần cấp cũ và cấu hình ghép không dây ở Pi đích. Không cần Pi cũ trực tuyến. Chỉ khi Backend cấp requiresWirelessTransfer cho đúng nhiệm vụ, Pi đích chuẩn bị khóa ESP mới, công bố bootstrap, chuyển chứng minh từ ESP sau khi KTV so đèn và nhấn FLASH, rồi gửi giấy phép một lần trong gói mã hóa. Không nhập khóa từ Pi cũ. Nếu thiết bị quay lại Pi từng dùng trước đó, lưu riêng hồ sơ managed cũ của cùng Gateway tại retired-{gatewayId}-{nodeId}.json với quyền riêng tư, không đưa hồ sơ đó vào danh sách tin cậy. Không sửa SQLite, khóa API Pi hoặc các ESP khác. Nếu không xác định được lần lưu, giữ wireless-{nodeId}.json và đối soát trước khi xử lý. Không dùng thao tác ghép để cấp quyền vận hành.
+
+## Báo cáo liên lạc ESP8266
+
+Mỗi 30 giây, khi dịch vụ hoạt động, Pi gửi `POST /api/device/gateways/{gatewayId}/sensor-presence` theo lô tối đa 20 nút. Chỉ lấy ESP8266 có mã bộ thu nguồn, đúng phạm vi tin cậy còn hạn và đã xác thực trong 30 giây gần nhất. Đồng bộ giờ Pi trước khi kiểm tra. Không gửi token, IP hoặc mật khẩu. Không phát lại báo cáo cũ. Chức năng này không thay thế cấp quyền thu thập. Cập nhật Backend và migration trước Pi để tránh lỗi endpoint chưa tồn tại.

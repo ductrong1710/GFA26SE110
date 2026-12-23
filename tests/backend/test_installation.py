@@ -10,6 +10,7 @@ from uuid import uuid4
 import pytest
 
 from gateway.backend.delivery import encode
+from gateway.backend.provisioning import sign
 from gateway.backend.installation import EnrollmentExpired, InstallationGroundTest
 from gateway.backend.installation_contract import command_hash, sample_key, CLUSTERS
 from gateway.core.runtime import Runtime
@@ -342,7 +343,8 @@ def test_active_managed_session_prioritizes_sync_over_setup_and_keeps_heartbeat(
         runtime._every.reset_mock()
         runtime._every.side_effect = lambda *_: runtime._setup_stop.set()
         runtime._heartbeat_loop()
-        runtime._every.assert_called_once_with('heartbeat', 30, runtime.backend.heartbeat)
+        assert [call.args for call in runtime._every.call_args_list] == [
+            ('heartbeat', 30, runtime.backend.heartbeat), ('ESP presence', 30, runtime._esp_presence)]
     finally:
         runtime.close()
 
@@ -769,3 +771,69 @@ def test_restart_before_storage_requires_a_fresh_sequence(rig):
     assert rig.worker.step()
     assert rig.acked == ['node-4']
     assert rig.view['receiptKeys'] == ['r8:s4']
+
+
+@pytest.mark.parametrize('tamper', [False, True])
+def test_direct_test_sample_does_not_touch_pending_esp_data(rig, tamper):
+    rig.start()
+    rig.queue.pop()  # Only the pre-session record exists on the ESP.
+    original = deepcopy(rig.queue)
+    requests = []
+
+    def direct(method, url, headers, body=None):
+        assert '/data?' not in url and not url.endswith('/ack')
+        if url.endswith('/info'):
+            return dict(rig.sensor(method, url, headers, body), installationSampleVersion=1)
+        if not url.endswith('/installation-sample'):
+            return rig.sensor(method, url, headers, body)
+        requests.append(body)
+        assert method == 'POST' and body['cursor'] == 1
+        assert rig.now < body['expiresAt'] <= rig.now + 30
+        proof = headers['X-Provisioning-Signature']
+        if len(requests) == 1:
+            return {'busy': True}
+        raw = encode(rig.record(2, rig.now))
+        signature = sign('p' * 32, 'SAMPLE\n' + proof + '\n' + raw)
+        return dict(recordJson=raw + (' ' if tamper else ''), signature=signature)
+
+    rig.collector.http.request.side_effect = direct
+    assert not rig.worker.step()
+    if tamper:
+        rig.worker.step()
+        assert rig.view['state'] == 'FAILED' and not rig.store.query('SELECT * FROM installation_samples')
+    else:
+        rig.lost = 'records'
+        with pytest.raises(TimeoutError):
+            rig.worker.step()
+        assert tuple(rig.store.query('SELECT node_ack_required,node_acked,ack_requested FROM installation_samples')[0]) == (0, 0, 0)
+        rig.restart()
+        for _ in range(5):
+            rig.now += 5
+            rig.worker.step()
+            if rig.view['sealedAt']:
+                break
+        assert rig.view['sealedAt'] and rig.view['receiptKeys'] == ['r8:s2']
+        first, second = [b for action, b in rig.posts if action == 'records']
+        assert first == second
+    assert len(requests) == 2 and not rig.acked and rig.queue == original
+    assert not rig.store.query('SELECT 1 FROM measurements')
+
+
+def test_shared_dht_driver_still_rejects_pin_conflicts(rig):
+    t = rig.view['scope']['targets'][0]
+    cfg = rig.cluster['configuration']
+    payload = json.loads(rig.offer['payloadJson'])
+    channels = [dict(channelCode='T2', measurementCode='AIR_TEMPERATURE', channelId=201),
+                dict(channelCode='H2', measurementCode='AIR_HUMIDITY', channelId=202)]
+    physical = dict(serialId=61, setupId=62, serial='S2', channels=channels)
+    t['sensors'].append(dict(t['sensors'][0], **physical))
+    cfg['sensors'].append(dict(cfg['sensors'][0], **physical))
+    intent = dict(cfg['setupSensors'][0], serialId=61, channels=dict(TEMPERATURE='T2', HUMIDITY='H2'))
+    cfg['setupSensors'].append(intent)
+    payload['sensors'].append(dict(payload['sensors'][0], **intent, setupId=62, serial='S2'))
+    raw = encode(payload)
+    t['payloadHash'] = hashlib.sha256(raw.encode()).hexdigest()
+    rig.offer.update(payloadJson=raw, payloadHash=t['payloadHash'])
+    with pytest.raises(ValueError):
+        rig.worker.step()
+    assert not rig.posts and not rig.acked

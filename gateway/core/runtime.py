@@ -89,12 +89,22 @@ class Runtime:
         self._gps_logger = None
         self._setup_thread = None
         self._heartbeat_thread = None
+        self._wireless_thread = None
         self._setup_stop = threading.Event()
 
     def listen(self):
         self.server = make_server(self.registry,self.cfg.sensor_ip,80)
         self._listener = threading.Thread(target=self.server.serve_forever,name="registration",daemon=True)
         self._listener.start()
+        if self.managed_setup and self.cfg.esp_wireless_pairing:
+            try:
+                from gateway.backend.wireless import Worker
+            except ImportError:
+                logging.error("Wireless setup requires the discovery dependencies")
+            else:
+                self._wireless_thread = threading.Thread(target=Worker(self.managed_setup, self._radio_busy).run,
+                    args=(self._setup_stop,), name="wireless-setup", daemon=True)
+                self._wireless_thread.start()
         if self.managed_setup and self.installation is not None:
             # Keep online enrollment current even when a ground test spans several WAN calls.
             self._setup_thread = threading.Thread(target=self._refresh_setup, name="setup-targets", daemon=True)
@@ -105,7 +115,13 @@ class Runtime:
     def _heartbeat_loop(self):
         while not self._setup_stop.is_set():
             self._every("heartbeat", 30, self.backend.heartbeat)
+            self._every("ESP presence", 30, self._esp_presence)
             self._setup_stop.wait(1)
+
+    def _esp_presence(self):
+        reports = self.registry.esp_presence()
+        for start in range(0, len(reports), 20):
+            self.backend.request("POST", self.backend.root + "/sensor-presence", reports[start:start + 20])
 
     def _refresh_setup(self):
         while not self._setup_stop.is_set():
@@ -169,6 +185,12 @@ class Runtime:
         mission = self._offline_mission()
         if mission is not None:
             self.offline.prepare(mission['id'])
+
+    def _radio_busy(self):
+        return bool(self.safety.airborne_possible or
+                    self.store.query("SELECT 1 FROM installation_sessions WHERE closed=0 LIMIT 1") or
+                    self.store.query("SELECT 1 FROM missions WHERE state NOT IN "
+                                     "('REPORTED','RETIRED','CANCELLED','COMPLETED','FAILED') LIMIT 1"))
 
     def _download(self):
         # Only unconsumed plans can be polled for cancellations or revisions.
@@ -238,6 +260,8 @@ class Runtime:
             self._every('driver manifest',30,self.catalog.poll_once)
             self._every('driver report',5,self.catalog.run_once)
         self._provision()
+        if not self._heartbeat_thread:
+            self._every("ESP presence", 30, self._esp_presence)
 
     def _provision(self):
         if self.cfg.provisioning_enabled:
@@ -246,6 +270,8 @@ class Runtime:
 
     def close(self):
         self._setup_stop.set()
+        if self._wireless_thread:
+            self._wireless_thread.join(timeout=16)
         if self._setup_thread:
             self._setup_thread.join()
         if self._heartbeat_thread:

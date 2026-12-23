@@ -1,0 +1,16 @@
+[Unit]
+Description=Temporary same-channel ESP8266 radio
+[Service]
+Environment=LC_ALL=C
+Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/smartfarm-esp-radio.py
+StandardInput=socket
+StandardOutput=socket
+RuntimeMaxSec=260
+TimeoutStopSec=12
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+CapabilityBoundingSet=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

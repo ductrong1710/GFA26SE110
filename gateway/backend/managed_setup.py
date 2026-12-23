@@ -67,6 +67,10 @@ class ManagedSetup:
             code = target.get('sensorNodeCode')
             if not isinstance(code, str) or not 1 <= len(code) <= 64 or not all(33 <= ord(c) <= 126 for c in code) or code in codes or target['sensorGatewayId'] in ids or target['gatewayId'] != self.backend.gateway_id or target['sensorGatewayId'] == self.backend.gateway_id:
                 raise ValueError('SETUP_TARGET_SCOPE')
+            if type(target.get('requiresWirelessTransfer', False)) is not bool or (
+                    target.get('requiresWirelessTransfer') and (target.get('previousEnrollment') is not None or
+                    code != f"MF01-SG-{target['sensorGatewayId']}-R{target['serialId']}" or code in self.manual)):
+                raise ValueError('REDEPLOYMENT_CONFLICT')
             codes.add(code); ids.add(target['sensorGatewayId'])
         active = dict(self.manual)
         transfers, ready = {}, []
@@ -92,22 +96,41 @@ class ManagedSetup:
                 except Exception:
                     self.nodes = before
                     raise
-            if any(other != code and node.get('sourceGatewayId') == target['sensorGatewayId']
-                   for other, node in (self.nodes | self.manual).items()):
+            # A board can return to a Pi after an intervening assignment. Archive only
+            # its older managed identity, never a manual entry or a different board.
+            stale = [other for other, prior in (self.nodes | self.manual).items()
+                     if other != code and prior.get('sourceGatewayId') == target['sensorGatewayId']]
+            if stale and (not target.get('requiresWirelessTransfer') or len(stale) != 1 or
+                          stale[0] in self.manual or stale[0] in codes or code in self.nodes or
+                          not 0 < self.nodes[stale[0]].get('sensorNodeId', 0) < target['sensorNodeId']):
                 raise ValueError('SOURCE_GATEWAY_ALREADY_ENROLLED')
             node = self.manual.get(code) or self.nodes.get(code)
             if node is None:
-                if len(set(self.manual) | set(self.nodes) | {code}) > 20:
+                if len(set(self.manual) | set(self.nodes) | {code}) - len(stale) > 20:
                     raise ValueError('MANAGED_NODE_LIMIT')
                 # Never replace a previously authenticated physical node whose credentials are unknown.
                 if self.registry.store.query('SELECT 1 FROM nodes WHERE device_code=?', (code,)):
                     raise ValueError('EXISTING_NODE_REQUIRES_CREDENTIAL_IMPORT')
                 node = dict(deviceCode=code, sensorNodeId=target['sensorNodeId'], sourceGatewayId=target['sensorGatewayId'], farmId=target['farmId'],
                     zoneId=target['zoneId'], boardType='ESP8266', token=secrets.token_hex(32), provisioningSecret=secrets.token_hex(32))
+                before = self.nodes
+                if stale:
+                    retired = before[stale[0]]
+                    archive = self.path.with_name(f"retired-{target['sensorGatewayId']}-{retired['sensorNodeId']}.json")
+                    snapshot = dict(scope=self.scope, node=retired)
+                    if archive.is_symlink():
+                        raise ValueError('MANAGED_STORE_SYMLINK')
+                    if archive.exists():
+                        if json.loads(archive.read_text(encoding='utf-8')) != snapshot:
+                            raise ValueError('REDEPLOYMENT_CONFLICT')
+                    else:
+                        write_private_json(archive, snapshot, lambda p: json.loads(p.read_text(encoding='utf-8')),
+                                           'MANAGED_STORE_READBACK')
+                self.nodes = {k: v for k, v in before.items() if k not in stale}
                 self.nodes[code] = node
                 try: self._save()
                 except Exception:
-                    self.nodes.pop(code, None)
+                    self.nodes = before
                     raise
             if not self._matches(node, target) or node.get('boardType') != 'ESP8266' or not node.get('provisioningSecret'):
                 raise ValueError('EXISTING_NODE_SCOPE_REQUIRES_REENROLLMENT')
@@ -127,6 +150,14 @@ class ManagedSetup:
         self.registry.trusted = active
         self.authorization.trusted = {k: dict(v) for k, v in active.items()}
         self._snapshot = now, ready, active
+
+    def current_target(self, target):
+        snapshot = self._snapshot
+        if snapshot is None:
+            return False
+        received, targets, active = snapshot
+        return (self.registry.trusted is active and 0 <= self.clock() - received < 60
+                and target in targets)
 
     def publish_current(self):
         snapshot = self._snapshot

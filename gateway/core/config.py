@@ -115,6 +115,7 @@ class Settings:
     camera_fps: int = 24
     camera_bitrate: int = 4000000
     collection_targets_refresh_seconds: int = 30
+    esp_wireless_pairing: bool = False
 
     @classmethod
     def load(cls,path, *, preparing=False):
@@ -132,6 +133,7 @@ class Settings:
             'DRIVER_CATALOG_ENABLED': ('driver_catalog_enabled', _boolean),
             'PROVISIONING_ENABLED': ('provisioning_enabled', _boolean),
             'MANAGED_SETUP_ENABLED': ('managed_setup_enabled', _boolean),
+            'ESP_WIRELESS_PAIRING': ('esp_wireless_pairing', _boolean),
             'INSTALLATION_GROUND_TEST_ENABLED': ('installation_ground_test_enabled', _boolean),
             'GROUND_COLLECTION_ENABLED': ('ground_collection_enabled', _boolean),
             'OFFLINE_COLLECTION_ENABLED': ('offline_collection_enabled', _boolean),
@@ -228,6 +230,7 @@ class Settings:
         values.setdefault('driver_catalog_enabled', False)
         values.setdefault('provisioning_enabled', False)
         values.setdefault('managed_setup_enabled', False)
+        values.setdefault('esp_wireless_pairing', False)
         values['setup_gateway_ssid'] = env.get('ESP_SETUP_GATEWAY_SSID', values.get('setup_gateway_ssid'))
         values['setup_gateway_password'] = env.get('ESP_SETUP_GATEWAY_PASSWORD')
         values.setdefault('offline_collection_enabled', False)
@@ -240,7 +243,7 @@ class Settings:
         refresh = values.setdefault('collection_targets_refresh_seconds', 30)
         if type(refresh) is not int or not 1 <= refresh <= 300:
             raise ValueError('collection_targets_refresh_seconds must be 1..300')
-        for key in ("installation_ground_test_enabled","managed_setup_enabled","media_contract_enabled","ground_test", "dry_run", "driver_catalog_enabled", "provisioning_enabled", "offline_collection_enabled", "ground_collection_enabled"):
+        for key in ("esp_wireless_pairing","installation_ground_test_enabled","managed_setup_enabled","media_contract_enabled","ground_test", "dry_run", "driver_catalog_enabled", "provisioning_enabled", "offline_collection_enabled", "ground_collection_enabled"):
             if type(values[key]) is not bool:
                 raise ValueError("invalid boolean " + key)
         def secret(key):
@@ -248,6 +251,10 @@ class Settings:
             if not value or not value.isascii() or any(ord(c)<33 or ord(c)>126 for c in value):
                 raise ValueError("missing or invalid secret environment variable " + key)
             return value
+        if values['esp_wireless_pairing'] and (not values['managed_setup_enabled'] or
+                profile != 'full_online' or interfaces != ['wlan0', 'wlan1'] or
+                sensor_net.overlaps(IPv4Network('192.168.8.0/24'))):
+            raise ValueError('wireless ESP setup requires managed setup, wlan0 AP, wlan1 WAN and a free link subnet')
         if values['managed_setup_enabled'] and not (values['provisioning_enabled'] and values['driver_catalog_enabled']):
             raise ValueError('managed setup requires signed provisioning and driver catalog')
         trusted = []

@@ -21,16 +21,41 @@ def config(tmp_path, monkeypatch, **changes):
     path.write_text(json.dumps(values))
     return Settings.load(path)
 
+def test_esp_presence_batches_only_recent_observations():
+    runtime = Mock()
+    runtime.backend.root = "/api/device/gateways/7"
+    runtime.registry.esp_presence.return_value = []
+    Runtime._esp_presence(runtime)
+    runtime.backend.request.assert_not_called()
+    reports = [{"sensorGatewayId": i} for i in range(1, 22)]
+    runtime.registry.esp_presence.return_value = reports
+    Runtime._esp_presence(runtime)
+    assert [call.args for call in runtime.backend.request.call_args_list] == [
+        ("POST", "/api/device/gateways/7/sensor-presence", reports[:20]),
+        ("POST", "/api/device/gateways/7/sensor-presence", reports[20:])]
+
+
 def test_safe_defaults_and_secrets_not_in_repr(tmp_path, monkeypatch):
     cfg = config(tmp_path,monkeypatch)
     assert cfg.ground_test and cfg.dry_run
     assert not cfg.offline_collection_enabled
     assert not cfg.camera_enabled
+    assert not cfg.esp_wireless_pairing
     assert "fake-device-key" not in repr(cfg)
     assert "dummy-node" not in repr(cfg)
     monkeypatch.setenv("GROUND_TEST_MODE","maybe")
     with pytest.raises(ValueError):
         Settings.load(tmp_path/"config.json")
+
+
+def test_wireless_pairing_requires_managed_setup_and_matching_radios(tmp_path, monkeypatch):
+    monkeypatch.setenv("ESP_WIRELESS_PAIRING", "true")
+    with pytest.raises(ValueError, match="wireless"):
+        config(tmp_path, monkeypatch)
+    cfg = config(tmp_path, monkeypatch, managed_setup_enabled=True, provisioning_enabled=True,
+                 driver_catalog_enabled=True, trusted_nodes=[], network_profile="full_online",
+                 sensor_interface="wlan0", wan_interface="wlan1", wan_ip="auto")
+    assert cfg.esp_wireless_pairing
 
 
 def test_mission_poll_uses_one_query_and_preserves_eligibility(tmp_path, monkeypatch):
@@ -46,6 +71,7 @@ def test_mission_poll_uses_one_query_and_preserves_eligibility(tmp_path, monkeyp
             runtime._download()
             assert query.call_count == 1
             assert runtime.engine.download.call_count == int(eligible)
+            assert runtime._radio_busy() == (state not in (None, "REPORTED"))
             query.reset_mock()
             runtime.engine.download.reset_mock()
     finally:

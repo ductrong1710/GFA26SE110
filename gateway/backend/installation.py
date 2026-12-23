@@ -284,6 +284,26 @@ class InstallationGroundTest:
         code = t['deviceCode']
         current = info.get('sequenceCursor')
         live = self._permit(view)
+        if 'installationSampleVersion' in info:
+            require(type(info['installationSampleVersion']) is int and info['installationSampleVersion'] == 1
+                    and current is not None)
+            expires = min(int(instant(live['expiresAt'])), int(self.clock()) + 20)
+            sample = self._sensor(ProvisioningClient(client).installation_sample, t, current, expires)
+            if sample is None:
+                return False
+            collected = int(self.clock())
+            if not sample['timeSynced'] or sample['measuredAt'] > collected:
+                raise SensorFailure('CLOCK_UNSYNCED')
+            if sample['measuredAt'] < instant(live['startedAt']):
+                return False  # First partial second cannot count as session evidence.
+            try:
+                source = project(sample, t, collected)
+                require(source is not None)
+            except ValueError as exc:
+                raise SensorFailure('CONFIGURATION_CHANGED') from exc
+            return self._submit(live, 'records', sources=[(sample, source)], direct=True,
+                                records=[source], endCollection=last)
+        # Legacy boards without the signed direct-read capability.
         if code not in self.cursors:
             # Start strictly after this online RUNNING observation, even if an
             # older queued record has a skewed clock. On restart without a saved
@@ -323,13 +343,13 @@ class InstallationGroundTest:
             raise SensorFailure('STORAGE_FAILURE')
         return False
 
-    def _submit(self, view, action, sources=(), **fields):
+    def _submit(self, view, action, sources=(), *, direct=False, **fields):
         self._window(view)
-        cmd = self.outbox.enqueue(view, action, sources, fields)
+        cmd = self.outbox.enqueue(view, action, sources, fields, direct=direct)
         return self._deliver(cmd, view)
 
     def _ack_sensor(self, view, cmd):
-        rows = self.store.query('SELECT * FROM installation_samples WHERE request_id=? AND node_acked=0',
+        rows = self.store.query('SELECT * FROM installation_samples WHERE request_id=? AND node_acked=0 AND node_ack_required=1',
                                 (cmd['request_id'],))
         if not rows:
             return
@@ -362,10 +382,10 @@ class InstallationGroundTest:
             self._permit(view)
             # A crash after sending ACK is ambiguous. Persist intent first so
             # a missing ID before any attempt cannot be mistaken for success.
-            self.store.execute('UPDATE installation_samples SET ack_requested=1 WHERE request_id=? AND node_acked=0',
+            self.store.execute('UPDATE installation_samples SET ack_requested=1 WHERE request_id=? AND node_acked=0 AND node_ack_required=1',
                                (cmd['request_id'],))
             matches(client.ack(ids), ackedCount=len(ids))
-        self.store.execute('UPDATE installation_samples SET node_acked=1 WHERE request_id=?', (cmd['request_id'],))
+        self.store.execute('UPDATE installation_samples SET node_acked=1 WHERE request_id=? AND node_ack_required=1', (cmd['request_id'],))
 
     def _deliver(self, cmd, view):
         if cmd['delivery_state'] == 'HELD' or cmd['next_attempt'] > self.clock():

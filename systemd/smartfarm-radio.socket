@@ -1,0 +1,11 @@
+[Unit]
+Description=ESP8266 commissioning socket
+[Socket]
+ListenStream=/run/smartfarm-radio.sock
+SocketUser=pi-gateway
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+[Install]
+WantedBy=sockets.target

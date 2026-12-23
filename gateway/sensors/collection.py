@@ -131,7 +131,12 @@ class RegistrationRegistry:
             transfer['peer'] = (peer, time.monotonic())
             raise RegistrationError(409, "REDEPLOYMENT_PENDING")
 
-        metadata = json.dumps({key: body[key] for key in ("firmwareVersion", "deviceType")}, separators=(",", ":"))
+        metadata = {key: body[key] for key in ("firmwareVersion", "deviceType")}
+        # Chip ID is optional display metadata, never an authentication factor.
+        chip = body.get("chipId")
+        if isinstance(chip, str) and re.fullmatch(r"[0-9a-fA-F]{6}", chip):
+            metadata["chipId"] = chip.upper()
+        metadata = json.dumps(metadata, separators=(",", ":"))
         self.store.check_space()
         self.store.execute("""INSERT INTO nodes(device_code,farm_id,zone_id,ip,metadata,last_seen)
             VALUES(?,?,?,?,?,?) ON CONFLICT(device_code) DO UPDATE SET
@@ -140,14 +145,27 @@ class RegistrationRegistry:
             (code, body["farmId"], body["zoneId"], peer, metadata, time.time()))
         return {"success": True, "authenticated": True, "deviceCode": code, "message": "Node registered"}
 
-    def online(self, now=None):
+    def esp_presence(self, now=None):
+        # Only a recently authenticated entry with a matching, unexpired trust scope.
+        # Do not serialize the full trusted entry (credentials and network details).
+        return [dict(sensorGatewayId=n["sourceGatewayId"], deviceCode=n["deviceCode"],
+                     farmId=n["farmId"], zoneId=n["zoneId"], firmwareVersion=n["firmwareVersion"],
+                     chipId=n.get("chipId"), seenAt=datetime.fromtimestamp(n["_seen"], timezone.utc).isoformat())
+                for n in self.online(now, include_seen=True)
+                if n.get("boardType") == "ESP8266" and n.get("sourceGatewayId") and
+                n.get("deviceType") == "ESP8266_SENSOR"]
+
+    def online(self, now=None, *, include_seen=False):
         now = time.time() if now is None else now
         nodes = []
         for row in self.store.query("SELECT * FROM nodes WHERE last_seen >= ? AND last_seen <= ? ORDER BY device_code", (now - 30, now)):
             trusted = self.trusted.get(row["device_code"])
             if trusted and trusted.get("_managedUntil", float("inf")) > now and (row["farm_id"], row["zone_id"]) == (trusted["farmId"], trusted["zoneId"]):
                 self._peer(row["ip"])
-                nodes.append({**json.loads(row["metadata"]), **trusted, "ip": row["ip"]})
+                node = {**json.loads(row["metadata"]), **trusted, "ip": row["ip"]}
+                if include_seen:
+                    node["_seen"] = row["last_seen"]
+                nodes.append(node)
         return nodes
 
 
