@@ -21,8 +21,19 @@ public sealed record GatewaySensorRegistrationContext(int Id, int UavGatewayId, 
     DateTimeOffset RegisteredAt, DateTimeOffset? RevokedAt, int RegisteredByUserId, int? RevokedByUserId,
     decimal? NodeLatitude = null, decimal? NodeLongitude = null, IReadOnlyList<CollectionChannelResponse>? Channels = null);
 
+public sealed record EspObservation(int SensorGatewayId, string DeviceCode, int FarmId, int ZoneId,
+    DateTimeOffset SeenAt, string FirmwareVersion, string? ChipId);
+public sealed record EspSensor(string Serial, string? Driver, string? Pin);
+public sealed record EspRegistration(int Id, int UavGatewayId, int SensorGatewayId, string SensorGatewayCode,
+    string SensorGatewayName, string? SerialNumber, int SensorNodeId, string SensorNodeCode, string FarmName, string ZoneName,
+    DateTimeOffset RegisteredAt, DateTimeOffset? RevokedAt, string Status, DateTimeOffset? LastSeenAt,
+    string? ChipId, string? FirmwareVersion, DateTimeOffset? LastDataAt, DateTimeOffset? LastGroundTestAt,
+    EspSensor[] Sensors);
+
 public interface IGatewaySensorRegistrationRepository
 {
+    Task<IReadOnlyList<EspRegistration>> ListEspAsync(int gatewayId, bool history, DateTimeOffset now, CancellationToken ct);
+    Task<int> ObserveEspAsync(int gatewayId, EspObservation[] reports, CancellationToken ct);
     Task<T> InTransactionAsync<T>(Func<Task<T>> action, CancellationToken ct);
     Task<GatewaySensorRegistrationContext?> ResolveAsync(int uavGatewayId, int sensorGatewayId, int sensorNodeId, CancellationToken ct);
     Task<GatewaySensorRegistrationContext?> FindActiveAsync(int uavGatewayId, int sensorGatewayId, CancellationToken ct);
@@ -83,6 +94,23 @@ public sealed class GatewaySensorRegistrationService(IGatewaySensorRegistrationR
     {
         var links = await repository.ListForGatewayAsync(uavGatewayId, !includeHistory, ct);
         return links.Select(ToResponse).ToArray();
+    }
+
+    public Task<IReadOnlyList<EspRegistration>> ListEspAsync(int gatewayId, bool history, CancellationToken ct)
+        => repository.ListEspAsync(gatewayId, history, clock.GetUtcNow(), ct);
+
+    public Task<int> ObserveEspAsync(int gatewayId, int authenticatedGateway, EspObservation[] reports, CancellationToken ct)
+    {
+        if (gatewayId != authenticatedGateway) throw AccessDeniedException.OutsideScope();
+        var now = clock.GetUtcNow();
+        if (reports.Length is < 1 or > 20 || reports.Any(x => x is null || x.SensorGatewayId <= 0 ||
+            x.FarmId <= 0 || x.ZoneId <= 0 || x.DeviceCode is not { Length: > 0 and <= 64 } ||
+            x.FirmwareVersion is not { Length: > 0 and <= 32 } || x.FirmwareVersion.Any(c => c < ' ' || c > '~') ||
+            x.ChipId is not null && (x.ChipId.Length != 6 || !x.ChipId.All(char.IsAsciiHexDigitUpper)) ||
+            x.SeenAt.Offset != TimeSpan.Zero || x.SeenAt < now.AddSeconds(-45) || x.SeenAt > now.AddSeconds(5)) ||
+            reports.DistinctBy(x => x.SensorGatewayId).Count() != reports.Length)
+            throw new BusinessRuleException("Báo cáo kết nối ESP8266 không hợp lệ hoặc đã quá hạn.");
+        return repository.ObserveEspAsync(gatewayId, reports, ct);
     }
 
     public async Task<IReadOnlyList<CollectionTargetResponse>> AuthorizedTargetsAsync(int gatewayId, int authenticatedGateway, CancellationToken ct)

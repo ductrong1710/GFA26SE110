@@ -74,8 +74,14 @@ public sealed partial class InstallationFieldRepository
             snapshot.SensorGatewaySerialId != serialId || snapshot.UavGatewaySerialId != piSetup.StockSerialId ||
             snapshot.Latitude != setup.Latitude || snapshot.Longitude != setup.Longitude)
             throw new ConflictException("Mapping hoặc vị trí đã đổi. Cần lưu lại Cấu hình cảm biến trước khi thiết lập ESP8266.");
-        return new(scope.Job.Id, serialId, registration.UavGatewayId, registration.SensorGatewayId,
+        var target = new InstallationBootstrapTarget(scope.Job.Id, serialId, registration.UavGatewayId, registration.SensorGatewayId,
             registration.SensorNodeId, registration.SensorNode.DeviceCode, scope.Request.FarmId, zoneId);
+        if (target.SensorNodeCode != $"MF01-SG-{target.SensorGatewayId}-R{serialId}") return target;
+        var old = await GatewayRedeployment.PreviousEnrollmentAsync(db, setup.Id, target.SensorGatewayId, target.GatewayId, ct)
+            ?? throw new ConflictException("Không xác định được lần thu hồi của ESP8266.");
+        return old.GatewayId == target.GatewayId
+            ? target with { PreviousEnrollment = old }
+            : target with { TransferSource = old };
     }
 
     public async Task<InstallationBootstrapTarget> InstallationBootstrapTargetAsync(int jobId, int serialId, int actor, DateTimeOffset now, CancellationToken ct)
@@ -118,7 +124,11 @@ public sealed partial class InstallationFieldRepository
             string? blocked = !scope.Technician ? "Chỉ kỹ thuật viên đang được phân công công việc được sao chép cấu hình tại đây." : null;
             if (blocked is null)
             {
-                try { await BootstrapTargetAsync(scope, candidate.Id, now, ct); }
+                try
+                {
+                    if ((await BootstrapTargetAsync(scope, candidate.Id, now, ct)).RequiresWirelessTransfer)
+                        blocked = "Chuyển ESP8266 sang Pi khác bằng ghép nối không dây trong bước thiết lập.";
+                }
                 catch (ConflictException error) { blocked = error.Message; }
                 catch (AccessDeniedException) { blocked = "Mapping Farm/Zone/Gateway không hợp lệ hoặc quyền đã thay đổi."; }
             }

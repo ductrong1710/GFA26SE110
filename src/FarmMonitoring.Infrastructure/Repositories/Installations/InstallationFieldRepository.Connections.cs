@@ -327,7 +327,7 @@ public sealed partial class InstallationFieldRepository
         var prior = existing is null ? await GatewayRedeployment.PreviousEnrollmentAsync(db, sensorGateway.Setup.Id,
             sensorGatewayId, uavGatewayId, ct) : null;
         if (prior != null && input.SetupSensors is null)
-            throw new ConflictException("Tái cấp phát ESP8266 cần cấu hình cảm biến có chữ ký qua Raspberry Pi cũ.");
+            throw new ConflictException("Tái cấp phát ESP8266 cần cấu hình cảm biến có chữ ký qua Raspberry Pi.");
         var node = existing?.SensorNode ?? new SensorNode
         {
             DeviceCode = prior is null ? $"MF01-SG-{sensorGatewayId}" : $"MF01-SG-{sensorGatewayId}-R{serialId}", Name = sensorGateway.View.Name, ZoneId = zoneId, IsActive = true,

@@ -19,8 +19,6 @@ public sealed class RefreshTokenConfiguration : IEntityTypeConfiguration<Refresh
         b.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone");
         b.Property(x => x.RevokedAt).HasColumnName("revoked_at").HasColumnType("timestamp with time zone");
         b.Property(x => x.ReplacedByTokenId).HasColumnName("replaced_by_token_id");
-        b.Property(x => x.CreatedByIp).HasColumnName("created_by_ip").HasMaxLength(64);
-        b.Property(x => x.RevokedByIp).HasColumnName("revoked_by_ip").HasMaxLength(64);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<RefreshToken>().WithMany().HasForeignKey(x => x.ReplacedByTokenId).OnDelete(DeleteBehavior.Restrict);
     }

@@ -97,13 +97,15 @@ public sealed class InstallationBootstrapService(DeviceBootstrapService bootstra
     public async Task<DeviceBootstrap> ReadAsync(int jobId, int serialId, int actor, CancellationToken ct)
     {
         var target = await field.InstallationBootstrapTargetAsync(jobId, serialId, actor, clock.GetUtcNow(), ct);
+        if (target.RequiresWirelessTransfer)
+            throw new ConflictException("ESP8266 chuyển sang Pi khác cần ghép nối không dây với xác nhận trên thiết bị.");
         return await ReadTargetAsync(target, ct);
     }
 
     public async Task<DeviceSetupView> SetupAsync(int jobId, int serialId, int actor, CancellationToken ct)
     {
         var (view, target) = await field.DeviceSetupAsync(jobId, serialId, actor, clock.GetUtcNow(), ct);
-        if (!view.CanEdit || target is null) return view;
+        if (!view.CanEdit || target is null || target.RequiresWirelessTransfer) return view;
         try
         {
             await ReadTargetAsync(target, ct);

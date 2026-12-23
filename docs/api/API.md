@@ -2360,8 +2360,8 @@ GET /api/electronic-rentals/{id} có sampleBasis để hiển thị cảnh báo.
 ## Tái cấp phát bộ thu
 
 - POST /api/rental-retrievals/{id}/items/{item}/approve-redeployment dành cho Admin. Body mẫu {"revision":3,"note":"Đã kiểm tra cặp thiết bị"}. Dùng revision của hồ sơ đang xem. Thành công trả 204, gửi lại cùng mục đã duyệt không ghi thêm lịch sử. Khi gặp 409, tải lại và kiểm tra ràng buộc trước khi duyệt. Chi tiết từng mục có canApproveRedeployment và redeploymentApprovedAt.
-- GET /api/device/gateways/{gatewayId}/installation-setup-targets dùng khóa Pi hiện tại. Khi cấp lại, previousEnrollment chứa sensorNodeCode, sensorNodeId, farmId và zoneId của lần lắp đã thu hồi. Chỉ Pi quản lý cũ trong phạm vi lắp đặt hợp lệ nhận thông tin này. Trường vắng hoặc null với thiết bị mới. Không dùng dữ liệu này làm quyền đọc cảm biến.
-- Trạng thái thiết lập có thêm kiểm tra redeployment với WAITING hoặc SUCCESS. ACK cấu hình mới không phải kết quả đo.
+- GET /api/device/gateways/{gatewayId}/installation-setup-targets dùng khóa Pi hiện tại. Khi cấp lại với cùng Pi, previousEnrollment chứa sensorNodeCode, sensorNodeId, farmId và zoneId của lần lắp đã thu hồi. Chỉ Pi quản lý cũ trong phạm vi lắp đặt hợp lệ nhận thông tin này. Trường vắng hoặc null với thiết bị mới. Không dùng dữ liệu này làm quyền đọc cảm biến.
+- Trạng thái thiết lập có kiểm tra redeployment khi dùng lại Pi và wirelessTransfer khi đổi Pi, với WAITING hoặc SUCCESS. Đổi Pi chặn đọc bootstrap cài đặt thủ công. Target của Pi mới có requiresWirelessTransfer=true, không trả định danh hoặc khóa cũ. ACK cấu hình mới không phải kết quả đo.
 
 ## Ghép nối Pi lần đầu
 
@@ -2396,3 +2396,22 @@ Cùng quyền ManageDevices và các đường dẫn Auto Discovery. Không thay
 2. POST `/api/gateways/{gatewayId}/discoveries/{fingerprint}/identify` gửi `gatewayCode`, `serialNumber`, `rePair: true`. POST cùng đường dẫn kết thúc bằng `/confirm` gửi lại ba trường này cùng `boardSerial`, `verificationId` và `pattern` do Admin quan sát. Trả 204. Bỏ qua trường rePair hoặc gửi false chỉ phù hợp với ghép lần đầu. Vé tệp không dùng để thay khóa.
 3. GET `/api/gateways/pairings` trả thêm `rePair` cho phiên đang mở. Có thể DELETE phiên trước khi Pi xác nhận. Quyền sai trả 403. Trạng thái khóa, bo hoặc phiên không phù hợp trả 409. Nếu xác thực phiên thiết bị thất bại hoặc phiên đã hủy, Pi không nhận được khóa.
 4. POST `/api/device/pi-pairings/{id}/poll` tiếp tục dùng proof và receivedKey qua HTTPS. DELIVER chỉ trả khóa dự kiến cho Pi. PAIRED xác nhận giao dịch đã hoàn tất. Không chuyển khóa cho trình duyệt. Các yêu cầu lặp với khóa đã lưu không tạo khóa thứ hai.
+
+## MF01 – Ghép ESP8266 mới qua Pi
+
+Hai endpoint POST dùng ApiResponse, NoStore, thân JSON tối đa 1024 byte. SessionId là mã ngẫu nhiên 32 ký tự hex. Phiên nằm trong bộ nhớ **một tiến trình** Backend và hết hạn sau bốn phút. Khởi động lại làm mất phiên. Mọi bước sau start trừ poll gửi sessionId. Khi đã chọn, Pi gửi chip trong mọi bước trừ poll. Không gửi khóa hoặc mật khẩu vào các endpoint này.
+
+- `/api/installation-jobs/{jobId}/device-setup/{serialId}/wireless` dùng OperationalUser và kiểm tra KTV được phân công theo job, serial kho, Farm, Zone, registration và cấu hình. `{"action":"start"}` tạo hoặc nối lại phiên. Pi phải poll trong 45 giây qua. `status` đọc trạng thái. `select` gửi chip trong danh sách tìm thấy. `confirm` gửi chip và pattern bảy chữ số 1–5 vừa so sánh trên ESP. `cancel` được phép trước khi cấp quyền truyền.
+- `/api/device/gateways/{gatewayId}/wireless-setup` dùng xác thực gateway chính xác. `poll` trả IDLE hoặc trạng thái kèm target theo InstallationBootstrapTarget. `found` nhận candidates gồm 1–16 Chip ID khác nhau, sáu ký tự hex viết hoa. `compare` gửi pattern. Sau xác nhận vật lý, `authorize` đối chiếu lại KTV, managed targets, serial, version, hash và trạng thái hiện hành trước khi cấp DELIVER một lần. `saved` chỉ gửi khi Pi đã kiểm chứng biên nhận. `fail` dùng mã lỗi giới hạn, không chứa payload.
+- Trình tự SCANNING → FOUND → CONNECTING → COMPARE → BUTTON → DELIVER → SAVED. Có thể kết thúc bằng FAILED, CANCELLED hoặc hết hạn. Sai phạm vi bị từ chối. Phiên hết hạn, sai bước hoặc đã đổi cấu hình trả xung đột. UNKNOWN_SAVE yêu cầu đối soát. SAVED không cập nhật đăng ký, ACK cấu hình, dữ liệu đo, nghiệm thu hay quyền vận hành.
+
+Khi requiresWirelessTransfer=true, authorize bắt buộc gửi thêm linkSalt và boardProof (64 ký tự hex thường mỗi trường). Backend xác minh mã phiên, chip, phiên trao đổi, định danh cũ và chứng minh từ board. Chỉ phản hồi DELIVER cho Pi xác thực mới có transferPermit gắn đủ định danh, Wi-Fi và khóa đích. Không trả giấy phép qua status hoặc poll. Mã lỗi TRANSFER yêu cầu đối soát. Hồ sơ mã hóa cũ chỉ phục vụ xác minh nội bộ cho lần thu hồi đã duyệt. Giữ hạn 24 giờ cho đọc bootstrap và cho cấu hình đích. Không ghi log các trường chứng minh hoặc giấy phép.
+
+Endpoint bootstrap và quy trình tái cấp phát cũ vẫn hoạt động riêng. Khi mở rộng nhiều instance cần điều phối phiên chung cho cả web và Pi trước khi bật tính năng.
+
+## Xem ESP8266 theo Raspberry Pi
+
+- `GET /api/gateways/{uavGatewayId}/sensor-gateways/esp8266` yêu cầu `ManageDevices` như danh sách đăng ký hiện có. Phản hồi `no-store`. Mặc định chỉ trả các đăng ký chưa thu hồi của Pi được chọn. Thêm `?history=true` để chỉ lấy những lượt đã thu hồi, mới nhất trước.
+- Mỗi dòng trong `data` có `id` đăng ký, `uavGatewayId`, `sensorGatewayId`, `sensorGatewayCode`, `sensorGatewayName`, `serialNumber`, `sensorNodeId`, `sensorNodeCode`, `farmName`, `zoneName`, `registeredAt`, `revokedAt`, `status`, `lastSeenAt`, `chipId`, `firmwareVersion`, `lastDataAt`, `lastGroundTestAt`, `sensors` (serial, driver, pin). Trường chưa ghi nhận có thể null. Không trả bí mật, IP hay cấu hình gốc.
+- `POST /api/device/gateways/{gatewayId}/sensor-presence` dùng xác thực thiết bị của chính Pi. Body là mảng 1–20 quan sát khác nhau theo `sensorGatewayId`, tối đa 12 KiB. Mỗi phần tử gồm `sensorGatewayId`, `deviceCode` của nút, `farmId`, `zoneId`, `firmwareVersion`, `chipId` tùy chọn (6 ký tự hex in hoa), `seenAt` UTC trong khoảng từ 45 giây trước đến 5 giây sau giờ máy chủ.
+- `data` trả số đăng ký thực sự cập nhật. Bỏ qua mẫu trùng, cũ, sai phạm vi, khác Chip ID đã biết hoặc đã thu hồi. Thiếu xác thực bị từ chối, sai Pi bị cấm, lô sai định dạng hoặc quá hạn bị từ chối. Endpoint không thay đổi heartbeat, ACK, quyền thu mẫu hay trạng thái nghiệm thu.

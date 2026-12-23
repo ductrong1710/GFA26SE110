@@ -1025,3 +1025,15 @@ Cập nhật firmware và dịch vụ Pi trước khi duyệt cấp lại. Pi ki
 Web dùng pairedAt trong trạng thái khóa để hiển thị kết quả ghép đã được Backend xác nhận. Pi giữ nguyên giao thức xác nhận lưu khóa. Khi kiểm tra thực tế, đối chiếu thông báo với mã bộ thu, sau đó kiểm tra heartbeat riêng.
 
 Kiểm tra trên bo thật khi triển khai thông báo ghép Pi (**UNVERIFIED**). Đối chiếu bốn nhóm ACT với đồng hồ web, kiểm tra nhận diện lại sau mã sai hoặc hết hạn, sau đó ngắt và khôi phục mạng trong môi trường thử riêng. Xác minh Thử lại chỉ đọc trạng thái và chỉ thấy kết quả thành công cho lượt mới sau khi Pi xác nhận lưu khóa. Không cần cập nhật phần mềm Pi cho thay đổi hiển thị này.
+
+### MF01 → MF02 – Ghép ESP không dây
+
+IMPLEMENTED trong source. Hai [API ghép nối](../api/API.md#mf01--ghép-esp8266-mới-qua-pi) dùng phiên tạm, không thêm bảng, quyền collection hoặc thay đổi schema đo. Worker nhánh pi cần ESP_WIRELESS_PAIRING, managed setup, radio helper và profile hai WLAN. ESP6288 dùng SmartFarm-Link khi chưa cấp phát, lưu cùng schemaVersion 1. Registration, capability, signed provisioning, ACK và kiểm thử vẫn diễn ra độc lập. TESTED giao thức trên host. UNVERIFIED với sóng thật. Kỹ thuật viên cần đối soát biên nhận, đăng ký, ACK và một phiên đo thật trước khi triển khai rộng.
+
+### MF01 → MF02 – Chuyển ESP sang Pi khác
+
+IMPLEMENTED. Thay yêu cầu tái sử dụng cùng Pi bằng hai luồng. Cùng Pi giữ previousEnrollment và rebind. Khác Pi dùng requiresWirelessTransfer tại installation-setup-targets và xác minh hai chiều qua wireless-setup. Giữ kho bootstrap mã hóa và khóa Data Protection qua các đợt triển khai. Không chuyển dữ liệu, quyền thu thập, khóa API Pi hoặc chứng cứ nghiệm thu. TESTED giao thức trên host, PostgreSQL tạm và giao diện với API mô phỏng. UNVERIFIED với phần cứng. KTV kiểm tra hai Pi, ESP phần cứng, đăng ký, ACK và đối soát mẫu mới theo DEVICE_SETUP_WORKFLOW trước khi vận hành.
+
+## Theo dõi liên lạc ESP8266
+
+Pi gửi riêng `sensor-presence` cho từng lô ESP đã xác thực gần đây. Không chuyển báo cáo thành số đo. `lastDataAt` là thời điểm máy chủ nhận số đo vận hành của Pi và nút trong phạm vi đăng ký. `lastGroundTestAt` là thời điểm nhận bản ghi kiểm thử mặt đất theo ID đăng ký. Cả hai đều có thể trống khi thiết bị trực tuyến. Chip ID chỉ phục vụ đối chiếu, không thay thế credential.

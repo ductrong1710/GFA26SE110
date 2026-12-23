@@ -264,13 +264,32 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
         await transaction.CommitAsync(ct);
     }
 
+    // The overview needs the plan for every trip, but only the technician edits the latest draft.
+    internal static IQueryable<InstallationTrip> OverviewTrips(AppDbContext context, int jobId, bool technician)
+    {
+        var trips = context.Set<InstallationTrip>().AsNoTracking().Where(x => x.JobId == jobId);
+        return trips.OrderBy(x => x.Number).Select(t => new InstallationTrip
+        {
+            Id = t.Id, Number = t.Number, PlanJson = t.PlanJson,
+            DepartedAt = t.DepartedAt, ArrivedAt = t.ArrivedAt, InstallationStartedAt = t.InstallationStartedAt,
+            InstallationCompletedAt = t.InstallationCompletedAt, ReturnStartedAt = t.ReturnStartedAt, ReturnedAt = t.ReturnedAt,
+            ReportDraftJson = technician && t.Number == trips.Max(x => x.Number) ? t.ReportDraftJson : null
+        });
+    }
+
     public async Task<FieldWorkView> GetAsync(int jobId, int actor, DateTimeOffset now, CancellationToken ct)
     {
         var scope = await ScopeAsync(jobId, actor, false, ct);
         var layout = await LayoutAsync(scope, ct);
-        var trips = await Trips.AsNoTracking().Where(x => x.JobId == jobId).OrderBy(x => x.Number).ToArrayAsync(ct);
+        var trips = await OverviewTrips(db, jobId, scope.Technician).ToArrayAsync(ct);
         var reports = await db.InstallationReports.AsNoTracking().Where(x => x.JobId == jobId && x.FieldTripId != null)
-            .OrderByDescending(x => x.Revision).ToArrayAsync(ct);
+            .OrderByDescending(x => x.Revision).Select(r => new InstallationReport
+            {
+                Id = r.Id, FieldTripId = r.FieldTripId, Revision = r.Revision, FieldComplete = r.FieldComplete,
+                Notes = r.Notes, Issues = r.Issues, ProposedReturnVisitAt = r.ProposedReturnVisitAt, Approved = r.Approved,
+                ReviewNote = r.ReviewNote, CreatedAt = r.CreatedAt, TechnicianId = r.TechnicianId, ReviewedAt = r.ReviewedAt,
+                FieldSnapshotJson = r.FieldSnapshotJson
+            }).ToArrayAsync(ct);
         var draft = scope.Technician ? Draft(trips.LastOrDefault()?.ReportDraftJson) : null;
         var latestReport = reports.FirstOrDefault();
         var stored = Snapshot(latestReport?.FieldSnapshotJson);
@@ -292,7 +311,8 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             cropActions: draft?.Report.CropActions ?? stored?.CropActions);
         if (scope.Crop is null && scope.Expansion is null && scope.Request.RentalSupplementId is null)
             devices = await EvaluateFieldResultsAsync(devices, attempt, ct);
-        var attempts = attempt is null ? [] : await TestAttempts.AsNoTracking().Where(row => row.InstallationJobId == jobId).ToArrayAsync(ct);
+        var attempts = attempt is null ? [] : await TestAttempts.AsNoTracking().Where(row => row.InstallationJobId == jobId)
+            .Select(row => new InstallationTestAttempt { ResultsJson = row.ResultsJson }).ToArrayAsync(ct);
         var result = attempt is null ? null : Evidence(attempt).Results;
         var entries = attempts.SelectMany(row => Evidence(row).Remediations ?? []).ToArray();
         var reporting = attempt?.State is not (InstallationTestState.Prepared or InstallationTestState.Flying or InstallationTestState.Syncing);

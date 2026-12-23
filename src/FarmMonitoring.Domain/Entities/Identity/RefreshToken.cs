@@ -10,6 +10,4 @@ public sealed class RefreshToken
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? RevokedAt { get; set; }
     public int? ReplacedByTokenId { get; set; }
-    public string? CreatedByIp { get; set; }
-    public string? RevokedByIp { get; set; }
 }

@@ -2572,6 +2572,17 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("EspChipId")
+                        .HasMaxLength(6)
+                        .HasColumnType("character varying(6)");
+
+                    b.Property<string>("EspFirmwareVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset?>("EspLastSeenAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset>("RegisteredAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -2827,9 +2838,6 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     b.Property<int?>("ProposalLineId")
                         .HasColumnType("integer");
-
-                    b.Property<Guid?>("ProposedPointKey")
-                        .HasColumnType("uuid");
 
                     b.Property<string>("Reason")
                         .IsRequired()
@@ -5328,11 +5336,6 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<string>("CreatedByIp")
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("created_by_ip");
-
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
@@ -5350,11 +5353,6 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("RevokedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("revoked_at");
-
-                    b.Property<string>("RevokedByIp")
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("revoked_by_ip");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
@@ -6706,11 +6704,6 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnName("id");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<string>("Description")
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
-                        .HasColumnName("description");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -8832,10 +8825,6 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<int>("DuplicateCount")
                         .HasColumnType("integer")
                         .HasColumnName("duplicate_count");
-
-                    b.Property<string>("ErrorMessage")
-                        .HasColumnType("text")
-                        .HasColumnName("error_message");
 
                     b.Property<int>("GatewayId")
                         .HasColumnType("integer")
@@ -11580,10 +11569,12 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.PublicContent", b =>
                 {
-                    b.HasOne("FarmMonitoring.Domain.Entities.InventoryDeviceType", null)
+                    b.HasOne("FarmMonitoring.Domain.Entities.InventoryDeviceType", "InventoryDeviceType")
                         .WithMany()
                         .HasForeignKey("InventoryDeviceTypeId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("InventoryDeviceType");
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.PublicPriceVersion", b =>

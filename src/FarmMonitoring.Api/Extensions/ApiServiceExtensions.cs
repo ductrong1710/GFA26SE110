@@ -41,6 +41,8 @@ public static class ApiServiceExtensions
     public static IServiceCollection AddApiServices(this IServiceCollection services)
     {
         services.AddDataProtection();
+        services.AddSingleton<EspPairingSessions>();
+        services.AddScoped<EspPairingService>();
         services.AddScoped<FarmMonitoring.Application.Features.Sensors.DeviceBootstrapService>();
         services.AddScoped<FarmMonitoring.Application.Features.Sensors.InstallationBootstrapService>();
         services.AddScoped<FarmMonitoring.Application.Features.Sensors.IDeviceBootstrapStore,

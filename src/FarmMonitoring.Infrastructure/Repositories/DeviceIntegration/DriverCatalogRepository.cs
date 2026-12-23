@@ -73,7 +73,15 @@ public sealed class DriverCatalogRepository(AppDbContext db) : IDriverCatalogRep
             if (links.Count != 1 || !await db.SensorNodes.AnyAsync(x => x.Id == links[0].SensorNodeId && x.IsActive, ct))
                 throw new AccessDeniedException("Bộ thu cảm biến nguồn chưa đăng ký với bộ thu này.");
         }
-        var row = await db.GatewayDriverReports.SingleOrDefaultAsync(x => x.GatewayId == gatewayId && x.SourceGatewayId == sourceGatewayId && x.BoardType == m.BoardType, ct);
+        // Repeated reports need only version and presence metadata, never the stored JSON.
+        var row = await db.GatewayDriverReports.AsNoTracking()
+            .Where(x => x.GatewayId == gatewayId && x.SourceGatewayId == sourceGatewayId && x.BoardType == m.BoardType)
+            .Select(x => new GatewayDriverReport
+            {
+                Id = x.Id, GatewayId = x.GatewayId, SourceGatewayId = x.SourceGatewayId, BoardType = x.BoardType,
+                FirmwareVersion = x.FirmwareVersion, ManifestHash = x.ManifestHash,
+                DemoMode = x.DemoMode, LastReportedAt = x.LastReportedAt
+            }).SingleOrDefaultAsync(ct);
         if (row is not null)
         {
             if (DriverManifestRules.Version(row.FirmwareVersion) > DriverManifestRules.Version(m.FirmwareVersion))
@@ -82,8 +90,19 @@ public sealed class DriverCatalogRepository(AppDbContext db) : IDriverCatalogRep
                 throw new ConflictException("Cùng phiên bản phần mềm thiết bị nhưng thông tin khả năng khác nhau.");
         }
         var changed = row is null || row.ManifestHash != m.Hash || row.DemoMode != m.DemoMode;
-        if (row is null) { row = new() { GatewayId = gatewayId, SourceGatewayId = sourceGatewayId, BoardType = m.BoardType }; db.GatewayDriverReports.Add(row); }
-        row.FirmwareVersion = m.FirmwareVersion; row.ManifestHash = m.Hash; row.ManifestJson = m.Json;
+        if (row is null)
+        {
+            row = new() { GatewayId = gatewayId, SourceGatewayId = sourceGatewayId, BoardType = m.BoardType, ManifestJson = m.Json };
+            db.GatewayDriverReports.Add(row);
+        }
+        else
+        {
+            var tracked = db.GatewayDriverReports.Local.FindEntry(row.Id);
+            if (tracked is null) db.GatewayDriverReports.Attach(row);
+            else row = tracked.Entity;
+            if (row.ManifestHash != m.Hash) row.ManifestJson = m.Json;
+        }
+        row.FirmwareVersion = m.FirmwareVersion; row.ManifestHash = m.Hash;
         row.DemoMode = m.DemoMode; if (now > row.LastReportedAt) row.LastReportedAt = now;
         if (changed) db.DriverCatalogAudits.Add(new() { Action = "REPORTED", GatewayId = gatewayId, SourceGatewayId = sourceGatewayId,
             BoardType = m.BoardType, FirmwareVersion = m.FirmwareVersion, ManifestHash = m.Hash,

@@ -10,6 +10,10 @@ public sealed class GatewaySensorRegistration
     public Gateway SensorGateway { get; set; } = null!;
     public int SensorNodeId { get; set; }
     public SensorNode SensorNode { get; set; } = null!;
+    // Display-only observations bound to this registration, never collection or pairing authority.
+    public DateTimeOffset? EspLastSeenAt { get; set; }
+    public string? EspChipId { get; set; }
+    public string? EspFirmwareVersion { get; set; }
     public DateTimeOffset RegisteredAt { get; set; }
     public int RegisteredByUserId { get; set; }
     public DateTimeOffset? RevokedAt { get; set; }

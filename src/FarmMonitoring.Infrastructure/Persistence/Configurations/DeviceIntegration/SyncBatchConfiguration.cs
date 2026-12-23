@@ -21,7 +21,6 @@ public sealed class SyncBatchConfiguration : IEntityTypeConfiguration<SyncBatch>
         b.Property(x => x.Status).HasColumnName("status").HasMaxLength(50).IsRequired();
         b.Property(x => x.StartedAt).HasColumnName("started_at");
         b.Property(x => x.CompletedAt).HasColumnName("completed_at");
-        b.Property(x => x.ErrorMessage).HasColumnName("error_message").HasColumnType("text");
         b.Property(x => x.PayloadHash).HasColumnName("payload_hash").HasMaxLength(64).IsRequired();
         b.Property(x => x.ResponseJson).HasColumnName("response_json").HasColumnType("jsonb").IsRequired();
         b.HasOne(x => x.Gateway).WithMany().HasForeignKey(x => x.GatewayId).OnDelete(DeleteBehavior.Restrict);

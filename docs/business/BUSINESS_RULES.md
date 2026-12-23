@@ -1409,7 +1409,7 @@ Chỉ lượt Simulated được bật riêng cho công việc Development mới
 
 ## Tái cấp phát bộ thu
 
-Chỉ Admin được xác nhận từng bộ thu đã tháo, kiểm định khả dụng và trả kho trong hồ sơ đã hoàn tất. Lần xác nhận chỉ áp dụng cho lần lắp gần nhất của cùng thiết bị. Không cấp nếu còn liên kết, phân bổ, quyền ngoại tuyến, phiên kiểm thử hoặc nhiệm vụ xung đột. Giữ danh tính và khóa API còn hiệu lực của Pi. ESP đã được Pi quản lý cần đúng Pi cũ và một SensorNode mới. Lịch sử và số đo cũ vẫn thuộc Farm cũ. Việc xác nhận tại kho không cấp quyền thu thập, bay hoặc nghiệm thu.
+Chỉ Admin được xác nhận từng bộ thu đã tháo, kiểm định khả dụng và trả kho trong hồ sơ đã hoàn tất. Lần xác nhận chỉ áp dụng cho lần lắp gần nhất của cùng thiết bị. Không cấp nếu còn liên kết, phân bổ, quyền ngoại tuyến, phiên kiểm thử hoặc nhiệm vụ xung đột. Giữ danh tính và khóa API còn hiệu lực của Pi. Thay điều kiện bắt buộc dùng lại Pi cũ bằng phê duyệt riêng theo từng sê-ri ESP. Mỗi lần cấp lại tạo SensorNode mới. Nếu khác Pi, bắt buộc đối chiếu hồ sơ bảo mật cũ, ghép với Pi đích thuộc công việc, xác nhận đèn và FLASH trên đúng ESP. Không cho sao chép bootstrap cài đặt để chuyển định danh. Lịch sử và số đo cũ vẫn thuộc Farm cũ. Việc xác nhận tại kho không cấp quyền thu thập, bay hoặc nghiệm thu.
 
 ## Điều kiện ghép nối Pi
 
@@ -1422,3 +1422,11 @@ Quyền ManageDevices của FarmAdministrator áp dụng khi xem, tạo, hủy v
 **Hiển thị kết quả ghép Pi.** Chỉ báo thành công khi khóa đang hoạt động gắn với phiên đã hoàn tất của đúng bộ thu và sê-ri kho. Khi còn chờ xác nhận hoặc đang nhận diện lại cùng bo, không báo thành công cho lượt mới. Thời điểm dùng khóa gần nhất và tình trạng trực tuyến là thông tin riêng.
 
 **Phản hồi khi ghép Pi.** Thời hạn do máy chủ quyết định. Đồng hồ và kiểm tra định dạng trên web chỉ hỗ trợ nhập liệu. Nhận diện lại yêu cầu một lượt ACT mới. Thử lại khi có lỗi đường truyền chỉ đọc trạng thái, không tự duyệt, gửi lại mã, hủy phiên hay đổi khóa. Khi theo dõi phiên mới, không dùng xác nhận cũ để kết luận đã ghép lại.
+
+### MF01 – Quyền chuyển cấu hình không dây
+
+Chỉ KTV phụ trách công việc đang lắp đặt được chọn board mới và xác nhận so sánh đèn cho đúng serial ESP8266, Farm, Zone và Pi đã phân công. Mã chip chỉ giúp chọn board. Pi cần xác thực, target hiện hành và quyền chuyển một lần từ Backend. Cấu hình đã thay đổi, thiếu quyền, có dấu tái cấp phát hoặc đã đăng ký phần cứng đều chặn truyền lần đầu. Chuyển Pi dùng phiên có xác minh bổ sung theo quy tắc trên. Không đổi quyền quản lý thiết bị, khóa, hợp đồng, điều kiện thu thập hoặc điều kiện bay. Biên nhận lưu không được sử dụng làm kết quả kiểm thử.
+
+## Trạng thái ESP8266 trên từng Pi
+
+Danh sách dựa vào đăng ký, có bằng chứng loại ESP8266 từ hồ sơ phần cứng, cấu hình, báo cáo driver hoặc báo cáo của Pi. `UNKNOWN` khi chưa nhận báo cáo liên lạc. `ONLINE` khi các thiết bị còn hoạt động và lần liên lạc với Pi nằm trong 90 giây vừa qua, nếu đã có báo cáo nhưng không đủ điều kiện thì `OFFLINE`. `REVOKED` chỉ xuất hiện trong lịch sử. Tên thiết bị và địa điểm lấy từ hồ sơ liên quan. Trạng thái không cấp quyền thu dữ liệu, ghép lại, điều khiển UAV hoặc vận hành thương mại.

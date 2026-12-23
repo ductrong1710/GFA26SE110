@@ -135,7 +135,10 @@ public sealed class DriverCatalogApiTests(ApiFactory factory)
         (await client.PutAsJsonAsync(path, new { sourceGatewayId = gateway.Id, manifest = Manifest(board, "1.10.0") })).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Conflict, (await client.PutAsJsonAsync(path, new { sourceGatewayId = gateway.Id, manifest = Manifest(board, "1.9.0") })).StatusCode);
         Assert.Equal(1, await db.GatewayDriverReports.CountAsync(x => x.BoardType == board));
-        Assert.Equal("1.10.0", await db.GatewayDriverReports.Where(x => x.BoardType == board).Select(x => x.FirmwareVersion).SingleAsync());
+        var latest = await db.GatewayDriverReports.AsNoTracking().SingleAsync(x => x.BoardType == board);
+        Assert.Equal("1.10.0", latest.FirmwareVersion);
+        using var stored = JsonDocument.Parse(latest.ManifestJson);
+        Assert.Equal(latest.FirmwareVersion, stored.RootElement.GetProperty("firmwareVersion").GetString());
         Assert.Equal(3, await db.DriverCatalogAudits.CountAsync(x => x.BoardType == board));
         Assert.Single((await Data(await admin.GetAsync(AdminPath + "/reports/latest?search=" + board))).EnumerateArray());
         Assert.Equal(3, (await Data(await admin.GetAsync(AdminPath + "/audit/events?search=" + board))).GetArrayLength());
@@ -164,7 +167,11 @@ public sealed class DriverCatalogApiTests(ApiFactory factory)
     [Fact]
     public async Task Invalid_payloads_leave_no_publication_or_audit_and_real_esp_manifest_is_accepted()
     {
-        using var admin = await Login(); var board = Board();
+        // A second host on the shared fixture can auto-publish 1.3.0. Exercise first
+        // publication of the historical C++ fixture in its own empty catalog.
+        await using var isolated = new ApiFactory();
+        await isolated.InitializeAsync();
+        using var admin = await Login(host: isolated); var board = Board();
         foreach (var malformed in new[] { Manifest(board).ToJsonString().Replace("\"schemaVersion\":1", "\"schemaVersion\":\"1\""),
             Manifest(board).ToJsonString().Replace("\"type\":\"integer\"", "\"type\":\"script\""),
             Manifest(board).ToJsonString().Replace("\"default\":4", "\"$ref\":\"http://example.com/schema\""),
@@ -174,9 +181,10 @@ public sealed class DriverCatalogApiTests(ApiFactory factory)
             var result = await admin.PostAsync(AdminPath + "/manifests", content);
             Assert.Contains(result.StatusCode, new[] { HttpStatusCode.BadRequest, HttpStatusCode.RequestEntityTooLarge });
         }
-        await using var scope = factory.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var scope = isolated.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.False(await db.DriverManifestReleases.AnyAsync(x => x.BoardType == board));
         Assert.False(await db.DriverCatalogAudits.AnyAsync(x => x.BoardType == board));
+        Assert.False(await db.DriverManifestReleases.AnyAsync(x => x.BoardType == "ESP8266"));
         var actual = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures/esp8266-driver-manifest.json")));
         var published = await Data(await admin.PostAsJsonAsync(AdminPath + "/manifests", new { manifest = actual, source = "Phase4 real serializer; hardware mocked" }));
         Assert.Equal("ESP8266", published.GetProperty("boardType").GetString());
@@ -252,9 +260,9 @@ public sealed class DriverCatalogApiTests(ApiFactory factory)
         Assert.Contains(indexes, x => x.Contains("UNIQUE") && x.Contains("board_type, firmware_version"));
         Assert.Contains(indexes, x => x.Contains("UNIQUE") && x.Contains("gateway_id, source_gateway_id, board_type"));
     }
-    private async Task<HttpClient> Login(string email = "admin@example.com")
+    private async Task<HttpClient> Login(string email = "admin@example.com", ApiFactory? host = null)
     {
-        var client = factory.CreateApiClient(); var response = await Data(await client.PostAsJsonAsync("/api/auth/login", new { email, password = "Test-password-123!" }));
+        var client = (host ?? factory).CreateApiClient(); var response = await Data(await client.PostAsJsonAsync("/api/auth/login", new { email, password = "Test-password-123!" }));
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", response.GetProperty("accessToken").GetString()); return client;
     }
     private async Task<(Gateway, HttpClient)> Device(HttpClient admin, string type = "SENSOR_GATEWAY")

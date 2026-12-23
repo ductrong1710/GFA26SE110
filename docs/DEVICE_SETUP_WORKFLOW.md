@@ -19,7 +19,7 @@ IMPLEMENTED trong source local: Wizard ba bước, chuẩn bị identity trong t
 
 1. Công việc được phân công → Lắp đặt → Thiết bị → Kết nối thiết bị → card ESP → **Thiết lập thiết bị**.
 2. Bước Cấu hình tự hiển thị Farm/Zone/serial/board, Pi và cảm biến đã xác nhận vị trí. Một Pi hợp lệ được chọn sẵn. Chọn cảm biến, GPIO đúng thực tế, xác nhận serial/đấu nối, bấm **Lưu và chuẩn bị cấu hình**. Không nhập ID hoặc chọn lại driver. GPIO đã lưu được gợi lại. Driver nhiều chân hoặc cấu hình tùy biến không đủ default được giữ ở luồng nâng cao, không bỏ validation.
-3. Bước Kết nối chờ Pi tự nhận target, tạo hoặc dùng lại trusted credential, publish bootstrap. Bấm Copy, nối AP ESP, mở http://192.168.4.1, Quick Setup → Preview → Save. Quay lại mạng truy cập SmartFarm.
+3. Bước Kết nối chờ Pi tự nhận target, tạo hoặc dùng lại trusted credential, publish bootstrap. Với board mới chọn Ghép nối ESP8266 không dây theo hướng dẫn cuối trang. Nếu dùng Quick Setup dự phòng, giữ FLASH năm giây sau khi khởi động, bấm Copy, nối AP ESP, mở http://192.168.4.1, Quick Setup → Preview → Save. Quay lại mạng truy cập SmartFarm.
 4. Bước Kiểm tra hiển thị heartbeat/capability/ACK/kết quả kiểm thử hiện hành. Sau ACK thật có thể hoàn tất thiết lập và chuyển sang tab Kiểm thử. Thao tác này không hoàn tất công việc/nghiệm thu.
 
 ## Backend tự động xử lý
@@ -49,7 +49,7 @@ IMPLEMENTED trong source local: Wizard ba bước, chuẩn bị identity trong t
 - **TESTED:** luồng HTTP mặt đất trong Testing với PostgreSQL 18 dùng một lần. Xem [phạm vi kiểm chứng](devices/HANDOVER_MF02_BACKEND_DELTA.md). **UNVERIFIED:** toàn bộ wizard qua trình duyệt với Backend và thiết bị thật.
 - **UNVERIFIED:** Pi/ESP thật, mất nguồn thực tế, AP/STA, firmware capability và ACK qua mạng thật.
 - **IMPLEMENTED trong Development và Testing** cho [phiên kiểm thử mặt đất](api/API.md#mf01-installation-ground-test) trước nghiệm thu. Pi cần được xác nhận riêng, chưa ghép UAV, có credential và registration đúng hồ sơ, chuyến, Farm và Zone. Kiểm tra heartbeat, manifest thật, ACK cụm của Pi, ACK APPLIED đúng cấu hình ESP. Chỉ thu trong phiên RUNNING có quyền online. Khi bị thu hồi, dừng thu và kiểm tra lại hồ sơ. Không dùng quyền setup cho thu vận hành.
-- KTV đọc **GET chi tiết phiên** để xem `evaluation.sensors`. Khi chưa có dữ liệu, kiểm tra kết nối và thời điểm bắt đầu. Với MISSING_CHANNELS hoặc INVALID_DATA, kiểm tra driver, ánh xạ kênh và đấu nối theo serial. Khi CONFIGURATION_INVALIDATED, kiểm tra lại phạm vi và phiên bản trước khi thử lại. Chỉ VERIFIED khi tất cả cảm biến đạt sau khi đối soát. Thử lại mở phiên mới. **IMPLEMENTED Giai đoạn 7** tại tab Kiểm thử của công việc lắp đặt. KTV chọn bộ thu theo khu vực, bắt đầu, xem lịch sử, hủy phiên đang mở hoặc thử lại sau khi xử lý lỗi. Web chỉ gọi API theo công việc. Chỉ Development và Testing cho phép kiểm thử này và cấp cấu hình theo hồ sơ lắp mới khi Farm chưa kích hoạt. Nếu API trả 404 sau xác thực, kiểm tra môi trường, phiên bản Backend và đường dẫn. Nếu bị từ chối quyền, kiểm tra KTV, hồ sơ, chuyến, serial, registration và credential của Pi.
+- KTV đọc **GET chi tiết phiên** để xem `evaluation.sensors`. Khi chưa có dữ liệu, kiểm tra kết nối và thời điểm bắt đầu. Với MISSING_CHANNELS hoặc INVALID_DATA, kiểm tra driver, ánh xạ kênh và đấu nối theo serial. Khi CONFIGURATION_INVALIDATED, kiểm tra lại phạm vi và phiên bản trước khi thử lại. Chỉ VERIFIED khi tất cả cảm biến đạt sau khi đối soát. Thử lại mở phiên mới. **IMPLEMENTED Giai đoạn 7** tại tab Kiểm thử của công việc lắp đặt. KTV chọn bộ thu theo khu vực, bắt đầu, xem phiên đang mở hoặc kết quả gần nhất, hủy phiên đang mở hoặc thử lại sau khi xử lý lỗi. Web chỉ gọi API theo công việc. Chỉ Development và Testing cho phép kiểm thử này và cấp cấu hình theo hồ sơ lắp mới khi Farm chưa kích hoạt. Nếu API trả 404 sau xác thực, kiểm tra môi trường, phiên bản Backend và đường dẫn. Nếu bị từ chối quyền, kiểm tra KTV, hồ sơ, chuyến, serial, registration và credential của Pi.
 - Kiểm thử bay và nghiệm thu UAV vẫn cần xác nhận liên kết UAV và bằng chứng riêng. Không suy từ kết quả mặt đất ra trạng thái bay.
 - Physical wiring cũ và intent mới được đối chiếu qua GPIO khi nhập; không migrate/xóa báo cáo đấu nối lịch sử. Firmware dùng GPIO từ intent mới đã xác nhận. Kiểm tra tính nhất quán của báo cáo/acceptance trên PostgreSQL vẫn UNVERIFIED.
 
@@ -62,7 +62,17 @@ Bằng chứng: xem logs local setup-wizard ở Backend/Frontend và setup-isola
 
 Áp dụng migration ApproveGatewayRedeployment và cập nhật Backend, web, dịch vụ Pi và firmware ESP8266 hỗ trợ rebind. Giữ nguyên LittleFS, thư mục trạng thái Pi, khóa API và mạng cảm biến. Dùng đúng Pi có managed_setup_enabled, driver_catalog_enabled và provisioning_enabled, có kết nối HTTPS đến Backend. Đảm bảo đường Internet của Pi vẫn hoạt động tại địa điểm mới.
 
-Sau khi đóng thu hồi, Admin duyệt riêng hai bộ thu trong hồ sơ. Khi công việc mới đã nhận đúng thiết bị, KTV xác nhận Pi, vị trí và đấu nối như bình thường. Với thiết bị được cấp lại, theo dõi trạng thái tái cấp phát thay cho dán Quick Setup. Nếu chờ lâu, kiểm tra đúng cặp serial, còn khóa managed, dung lượng flash, phiên bản firmware và kết nối. Không xóa dữ liệu hay đổi khóa để ép chạy. Nếu mất khóa hoặc đổi Pi, cần xử lý bảo trì riêng trước khi tiếp tục.
+Sau khi đóng thu hồi, Admin duyệt riêng hai bộ thu trong hồ sơ. Khi công việc mới đã nhận đúng thiết bị, KTV xác nhận Pi, vị trí và đấu nối như bình thường. Với thiết bị được cấp lại, theo dõi trạng thái tái cấp phát thay cho dán Quick Setup. Nếu chờ lâu, kiểm tra đúng cặp serial, còn khóa managed, dung lượng flash, phiên bản firmware và kết nối. Không xóa dữ liệu hay đổi khóa để ép chạy. Khi mất khóa, cần xử lý bảo trì riêng trước khi tiếp tục.
+
+## Chuyển riêng ESP8266 sang Pi khác
+
+1. Hoàn tất thu hồi, kiểm định và đóng hồ sơ theo phạm vi hợp đồng. Admin chọn **Xác nhận sẵn sàng tái cấp phát** trên từng sê-ri cần dùng lại. Không cần thu hồi Pi nếu công việc chỉ thu thiết bị Zone. Không xóa LittleFS, thư mục bootstrap bảo mật, khóa Data Protection hoặc dữ liệu Pi.
+2. Cập nhật đồng bộ Backend, web, firmware SmartFarm và dịch vụ Pi đích có hỗ trợ ghép không dây. Pi cũ không cần trực tuyến. Sau cấp kho và nhận thiết bị, KTV phụ trách xác nhận Pi đích, vị trí và đấu nối tại Zone mới. Pi đích chuẩn bị khóa ESP mới và gửi cấu hình qua HTTPS. Khóa API các Pi không đổi.
+3. Đợi ESP khởi động xong, giữ FLASH khoảng 3 giây rồi thả. Tại **Lắp đặt → Thiết bị** dưới đúng sê-ri, chọn **Ghép ESP8266 với Pi mới**, chọn mã chip, đối chiếu đủ 7 nhóm đèn. Chỉ khi trùng mới bấm **Đèn nháy đúng**, đợi hết một lượt rồi nhấn thả FLASH khoảng 1 giây. Không dùng RST, dán JSON hoặc xóa bộ nhớ.
+4. Kiểm tra đăng ký, khả năng phần cứng, phiên bản và ACK sau khởi động lại. KTV mở kiểm thử mặt đất riêng và kiểm tra dữ liệu mới đúng Farm, Zone và serial. Lịch sử cũ ở nguyên Farm cũ. Không tự phát lại mẫu tồn sang lần cấp mới.
+5. Khi sai đèn, hủy phiên. Thiếu hồ sơ mã hóa, sai khóa, thay đổi phân công hoặc sai board thì dừng và đối soát với Admin. Khi mất phản hồi lưu, kiểm tra board và dấu truyền trên Pi trước khi xử lý tiếp. Không tự thử lại với board khác. Không có cơ chế khôi phục dữ liệu đã bị xóa.
+
+TESTED bằng PostgreSQL tạm, mô phỏng trình duyệt và giao thức Pi với firmware biên dịch trên máy tính. UNVERIFIED với hai Pi thật, mất điện lúc ghi và đo thực địa.
 
 ## Ghép nối từ thẻ nhớ Pi mới
 
@@ -71,3 +81,20 @@ Dùng image có dịch vụ pi-gateway đã cập nhật, kết nối Internet, 
 ## Cài lại cùng Raspberry Pi đã có lịch sử khóa
 
 Dùng image sạch có Auto Discovery và đèn ACT. Admin giữ nguyên bộ thu đã đăng ký trong kho và chọn **Ghép nối lại Raspberry Pi** trên bo được phát hiện. Xác nhận bốn nhóm nháy theo mục Ghép nối lại Raspberry Pi trong MF01. Không tải tệp mới hoặc cấp khóa thủ công trước khi ghép. Thao tác chỉ khôi phục kết nối Gateway với Backend. Kiểm tra riêng trạng thái ESP và hàng đợi nếu thẻ đã bị xóa.
+
+## Ghép nối không dây qua Pi cho ESP8266 mới
+
+**KTV được phân công** có thể chọn cách này thay cho bước sao chép JSON. Pi đã xác nhận tại Farm, có khóa, HTTPS và worker ghép nối đang chạy. Xác nhận vị trí rồi lưu đấu nối của đúng serial và Zone như trước. Thiết bị cũ đi theo luồng tái cấp phát hiện hành.
+
+1. Cấp nguồn cho một board mới đã chuẩn bị LittleFS và firmware vật lý hỗ trợ SmartFarm-Link. Giữ điện thoại hoặc máy tính trên mạng đang truy cập SmartFarm.
+2. Mở công việc → Lắp đặt → Thiết bị. Tại dòng serial ESP dưới bản đồ hoặc bước Kết nối trong trình thiết lập, chọn **Ghép nối ESP8266 không dây**. Chọn đúng Chip ID mà Pi phát hiện. Nếu không phân biệt được các board, hủy và chỉ cấp nguồn cho một board mới.
+3. Nhìn đèn tích hợp trên **ESP8266**. Sau khoảng nghỉ dài, đếm đủ bảy nhóm nháy. Chỉ khi mọi nhóm trùng với số hiển thị mới bấm **Đèn nháy đúng**. Chờ hết một lượt nháy, nhấn và thả **FLASH** khoảng một giây. Không bấm RST. Nếu đèn không khớp, hủy và không nhấn FLASH.
+4. Chờ xác nhận lưu và ESP tự khởi động lại. Kiểm tra đăng ký, capability thật và ACK firmware của đúng phiên bản. Mở Kiểm thử IoT mặt đất riêng để đối soát mẫu đo.
+
+Mỗi Pi xử lý một phiên tối đa bốn phút. Nếu Pi chưa bật tính năng, kiểm tra dịch vụ và cấu hình theo README nhánh pi. Nếu không thấy board, kiểm tra kênh 6 và cửa sổ mười phút kể từ khi bật nguồn. Sau khi hủy, khởi động lại riêng board chưa lưu để mở lại cửa sổ. Nếu mất biên nhận, kiểm tra đăng ký và trạng thái thực trước khi làm gì thêm. Không gửi sang board khác, xóa file hoặc đổi khóa để thử lại. Với firmware mới, chỉ dùng Quick Setup dự phòng tại nơi tin cậy bằng cách giữ FLASH năm giây sau khi khởi động. Wi-Fi thủ công là mạng mở.
+
+Đã kiểm thử ở mức ứng dụng, giao diện dùng API mô phỏng và trao đổi Python–C++ trên máy. Ghép qua sóng và xác nhận trên thiết bị thật còn UNVERIFIED.
+
+## Kiểm tra danh sách sau ghép nối
+
+Sau khi áp dụng migration `EspRegistrationPresence`, cập nhật Backend, Frontend và dịch vụ Pi. Nạp firmware mới để bổ sung Chip ID, giữ LittleFS và khóa đang dùng. Không cần thu hồi hoặc ghép lại. Vào Quản lý thiết bị → Bộ thu dữ liệu → Chi tiết của Pi → ESP8266 đã ghép bằng tài khoản quản trị. Danh sách làm mới mỗi 30 giây khi đang xem. Nếu chưa có báo cáo, kiểm tra phiên bản dịch vụ Pi, đồng hồ UTC và đăng ký ESP. Mở Cảm biến đã cấu hình để xem sơ đồ đã lưu. Kiểm tra thực tế bằng cách đối chiếu mỗi Pi với board của nó, theo dõi lần liên lạc khi board ngừng gửi và kiểm tra lịch sử khi có lượt thu hồi hợp lệ.

@@ -208,7 +208,18 @@ public sealed partial class InstallationFieldRepository
                 ? "Chưa có đối soát mẫu đo mặt đất. ACK cấu hình không xác nhận số liệu hoặc kiểm thử bay."
                 : "Chuyển sang Kiểm thử lắp đặt để chạy kiểm thử và xem kết quả đo có xác thực; lưu cấu hình không phải kết quả đo.")
         };
-        if (transferring)
+        InstallationBootstrapTarget? target = null;
+        if (blocked is null && reg is not null && config is not null)
+        {
+            try { target = await BootstrapTargetAsync(scope, serialId, now, ct); }
+            catch (Exception e) when (e is ConflictException or AccessDeniedException) { /* Readiness only. */ }
+        }
+        if (target?.RequiresWirelessTransfer == true)
+            checks.Add(new("wirelessTransfer", "Tái cấp phát sang Raspberry Pi khác", currentApplied ? "SUCCESS" : "WAITING",
+                currentApplied ? "Đã áp dụng cấu hình mới. Dữ liệu cũ được giữ riêng." : report is not null
+                    ? "Đã nhận thông tin phần cứng. Chờ xác nhận cấu hình mới."
+                    : "Đối chiếu sê-ri. Khi ESP8266 đã khởi động, giữ FLASH khoảng 3 giây rồi thả để mở ghép nối. Không nhấn RST."));
+        else if (transferring)
             checks.Add(new("redeployment", "Tái cấp phát qua Raspberry Pi", currentApplied ? "SUCCESS" : "WAITING",
                 currentApplied ? "ESP8266 đã xác nhận cấu hình mới. Dữ liệu cũ được giữ riêng." :
                 "Bật đúng Pi và ESP8266 đã ghép trước đây, giữ nguyên Wi-Fi. Chờ Pi xác thực và ESP khởi động lại. Nếu vẫn chờ, kiểm tra firmware hỗ trợ tái cấp phát và khóa đã lưu trên Pi."));
@@ -237,12 +248,6 @@ public sealed partial class InstallationFieldRepository
         }
         var view = new DeviceSetupView(jobId, serialId, scope.Job.Revision, scope.Request.Farm.Name, zoneName, serial, product.Title,
             BoardCode(product), blocked is null, blocked, pi, sensors, version, checks.ToArray());
-        InstallationBootstrapTarget? target = null;
-        if (view.CanEdit && reg is not null && config is not null)
-        {
-            try { target = await BootstrapTargetAsync(scope, serialId, now, ct); }
-            catch (Exception e) when (e is ConflictException or AccessDeniedException) { /* Readiness only. */ }
-        }
         return (view, target);
     }
 
@@ -264,20 +269,12 @@ public sealed partial class InstallationFieldRepository
             var serials = targets.Select(x => x.SerialId).ToArray();
             var rows = await Configurations.AsNoTracking()
                 .Where(x => x.JobId == job && serials.Contains(x.SensorGatewaySetup.StockSerialId) && x.SupersededAt == null)
-                .Select(x => new { x.SensorGatewaySetup.StockSerialId, x.SensorGatewaySetupId, x.PayloadJson, x.SavedByUserId, x.Job!.TechnicianId })
+                .Select(x => new { x.SensorGatewaySetup.StockSerialId, x.PayloadJson, x.SavedByUserId, x.Job!.TechnicianId })
                 .ToDictionaryAsync(x => x.StockSerialId, ct);
             foreach (var target in targets)
                 if (rows.TryGetValue(target.SerialId, out var row) && row.SavedByUserId == row.TechnicianId &&
                     Read<FieldClusterConfiguration>(row.PayloadJson).SetupSensors is not null)
-                {
-                    if (target.SensorNodeCode == $"MF01-SG-{target.SensorGatewayId}-R{target.SerialId}")
-                    {
-                        var old = await GatewayRedeployment.PreviousEnrollmentAsync(db, row.SensorGatewaySetupId, target.SensorGatewayId, gatewayId, ct);
-                        if (old is null) continue;
-                        result.Add(target with { PreviousEnrollment = old });
-                    }
-                    else result.Add(target);
-                }
+                    result.Add(target);
         }
         return result.ToArray();
     }

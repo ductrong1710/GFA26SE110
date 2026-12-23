@@ -35,7 +35,7 @@ public sealed class PublicContentConfiguration : IEntityTypeConfiguration<Public
         b.HasIndex(x => new { x.Published, x.Id });
         b.Property(x => x.InventoryDeviceTypeId).HasColumnName("inventory_device_type_id");
         b.HasIndex(x => x.InventoryDeviceTypeId).IsUnique();
-        b.HasOne<InventoryDeviceType>().WithMany().HasForeignKey(x => x.InventoryDeviceTypeId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.InventoryDeviceType).WithMany().HasForeignKey(x => x.InventoryDeviceTypeId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.Sku).IsUnique().HasFilter("kind = 'DEVICE' AND sku IS NOT NULL");
     }
 }

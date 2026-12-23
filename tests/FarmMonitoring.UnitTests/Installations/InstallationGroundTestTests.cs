@@ -110,6 +110,24 @@ public sealed class InstallationGroundTestTests
             records.Select(InstallationGroundEvidence.SampleKey).ToArray());
 
     [Fact]
+    public void One_node_preserves_both_DHT_pairs_and_soil_in_one_record()
+    {
+        var second = Air with { Serial = "DHT-B", SerialId = 31, SetupId = 30,
+            Channels = [new(32, "T2", "air_temperature"), new(33, "H2", "air_humidity")] };
+        var scope = Scope(Air, second, Soil);
+        var sample = Sample(2, new("DHT-A", "T", "VALID", 21), new("DHT-A", "H", "VALID", 60),
+            new("DHT-B", "T2", "VALID", 25), new("DHT-B", "H2", "VALID", 70), new("SOIL", "S", "VALID", 45));
+        var result = Grade(scope, sample);
+        Assert.Equal(3, result.Passed);
+        Assert.All(result.Sensors, s => Assert.Equal("r9:s2", s.SampleKey));
+        Assert.Equal(25m, result.Sensors.Single(s => s.SerialId == 31).Channels[0].Value);
+        var partial = Grade(scope, Sample(3, new("DHT-A", "T", "VALID", 21), new("DHT-A", "H", "VALID", 60),
+            new("DHT-B", "T2", "VALID", 25), new("SOIL", "S", "VALID", 45)));
+        Assert.Equal(2, partial.Passed);
+        Assert.Equal(GroundSensorStatus.MISSING_CHANNELS, partial.Sensors.Single(s => s.SerialId == 31).Status);
+    }
+
+    [Fact]
     public void Live_scope_requires_both_DHT_channels_and_recognizes_firmware_aliases()
     {
         Assert.False(InstallationGroundEvaluation.CoversDriver(Air.DriverCode, [Air.Channels[0]]));

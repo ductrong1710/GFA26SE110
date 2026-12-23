@@ -45,7 +45,7 @@ internal static class GatewayRedeployment
                select item;
     }
 
-    // Only the same Pi can prove possession of the old board's signing key.
+    // Only the last released, approved assignment of this physical inventory item can be the source.
     internal static async Task<PreviousEnrollment?> PreviousEnrollmentAsync(AppDbContext db, int currentSetup, int board, int pi, CancellationToken ct)
     {
         var prior = await db.Set<InstallationGatewayConfiguration>().AsNoTracking().Where(c => c.Registration.SensorGatewayId == board &&
@@ -56,13 +56,19 @@ internal static class GatewayRedeployment
                 Old = new PreviousEnrollment(c.Registration.SensorNodeId, c.Registration.SensorNode.DeviceCode,
                     c.Registration.SensorNode.Zone.FarmId, c.Registration.SensorNode.ZoneId),
                 Approved = db.Set<RentalRetrievalItem>().Any(item => item.SetupId == c.SensorGatewaySetupId &&
-                    item.RedeploymentApprovedAt != null && db.Set<InstallationDeviceSetup>().Any(s =>
+                    item.RedeploymentApprovedAt != null && !item.Open && item.Outcome == RentalRetrievalOutcome.Removed &&
+                    item.Inspection == RentalRetrievalInspection.Available && item.InspectedAt != null &&
+                    item.ReceivedAt != null && item.RemovedAt != null && item.StockMovementId != null &&
+                    item.Setup.GatewayId == board && item.Setup.StockSerial.ReleasedAt != null &&
+                    db.Set<RentalZoneRetrieval>().Any(work => work.Id == item.RetrievalId && work.Status == RentalRetrievalStatus.Completed) &&
+                    db.Set<InstallationDeviceSetup>().Any(s =>
                         s.Id == currentSetup && s.GatewayId == board && s.ReleasedAt == null &&
                         s.StockSerial.InventoryDeviceId == item.Setup.StockSerial.InventoryDeviceId))
             }).FirstOrDefaultAsync(ct);
         if (prior is null) return null;
-        if (!prior.Approved || prior.IsActive || prior.RevokedAt is null || prior.UavGatewayId != pi)
-            throw new ConflictException("Cần xác nhận tái cấp phát tại kho và dùng đúng Raspberry Pi đã quản lý ESP8266.");
-        return prior.Old;
+        if (!prior.Approved || prior.IsActive || prior.RevokedAt is null || pi == board ||
+            !await db.Gateways.AnyAsync(g => g.Id == pi && g.IsActive && g.GatewayType == GatewayTypes.Uav, ct))
+            throw new ConflictException("Cần xác nhận tái cấp phát tại kho và chọn Raspberry Pi hợp lệ.");
+        return prior.Old with { GatewayId = prior.UavGatewayId };
     }
 }

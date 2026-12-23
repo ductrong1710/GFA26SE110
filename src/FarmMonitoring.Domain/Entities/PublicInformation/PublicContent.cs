@@ -4,6 +4,7 @@ public enum PublicContentKind { SERVICE, DEVICE, INSTALLATION, WARRANTY, MAINTEN
 
 public sealed class PublicContent
 {
+    public InventoryDeviceType? InventoryDeviceType { get; set; }
     public int? InventoryDeviceTypeId { get; set; }
     public int Id { get; set; }
     public PublicContentKind Kind { get; set; }

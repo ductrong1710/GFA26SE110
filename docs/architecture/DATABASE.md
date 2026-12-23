@@ -239,7 +239,6 @@ Columns:
 ```text
 id                  int PK identity
 name                varchar(100) UNIQUE NOT NULL
-description         varchar(255) NULL
 ```
 
 ---
@@ -282,8 +281,6 @@ expires_at          timestamptz NOT NULL
 created_at          timestamptz NOT NULL
 revoked_at          timestamptz NULL
 replaced_by_token_id int FK refresh_tokens(id) NULL
-created_by_ip       varchar(64) NULL
-revoked_by_ip       varchar(64) NULL
 ```
 
 Never store plaintext refresh tokens if avoidable.
@@ -722,7 +719,6 @@ rejected_count      int NOT NULL default 0
 status              varchar(50) NOT NULL
 started_at          timestamptz NOT NULL
 completed_at        timestamptz NULL
-error_message       text NULL
 ```
 
 Constraint:
@@ -1196,7 +1192,7 @@ Migration `20261208190421_OfflineSerialTimeReview` thêm purpose `PendingTimeRev
 
 Migration `20261204160833_B913FieldPlacementConfirmation` cho phép bỏ cặp tọa độ trên `installation_device_setups` khi setup là gateway cấp Farm. Cấu hình Zone và UAV vẫn cần cả hai tọa độ. Thêm `ConfirmedByUserId` nullable với khóa ngoại RESTRICT, dùng `ConfiguredAt` làm thời điểm xác nhận. Dữ liệu cũ giữ nguyên vị trí và thời điểm. Người xác nhận cũ để null nếu trước đó chưa được lưu.
 
-`installation_device_faults.ProposedPointKey` giữ điểm của serial lỗi để chuyển cho serial thay thế, kể cả khi spare chưa có setup mới. Setup đã giải phóng giữ vị trí và khóa điểm trước đó. Khóa điểm chỉ tham chiếu phương án AE bất biến trong ngữ cảnh dòng phương án. Downgrade về schema bắt buộc tọa độ không tự điền tọa độ giả cho gateway đã có setup không tọa độ.
+Từ TrimUnusedEntityFields, bảng lỗi không lưu khóa điểm. Bảo trì vẫn sao chép ProposedPointKey của setup khi thay thiết bị. Setup đã giải phóng giữ vị trí và khóa điểm trước đó. Khóa điểm chỉ tham chiếu phương án AE bất biến trong ngữ cảnh dòng phương án. Downgrade về schema bắt buộc tọa độ không tự điền tọa độ giả cho gateway đã có setup không tọa độ.
 
 Migration `20261204170639_B913InstallationGatewayConfigurations` thêm `installation_gateway_configurations` để lưu các phiên bản cấu hình, quan hệ với công việc/registration/setup gateway, JSON cấu hình, hash, người lưu, thời điểm thay thế và ACK nhận của từng gateway. Mỗi registration trong một công việc có tối đa một bản chưa bị thay thế. Ràng buộc identity hiện cho phép setup Zone chưa có Node/Gateway/UAV khi chưa đánh dấu FunctionalCheck, để lưu vị trí cảm biến trước khi gắn Node. Dữ liệu cũ được giữ nguyên. Rollback schema cũ cần xử lý các setup vị trí còn chưa gắn Node trước khi đưa lại ràng buộc ban đầu.
 
@@ -1373,3 +1369,21 @@ Migration \`20261220003110_AddPiDiscovery\` bổ sung bảng \`pi_discoveries\` 
 ### Lưu trạng thái khóa khi ghép lại Pi
 
 Migration `20261220011442_AddPiRePairing` thêm hai cột nullable `PreviousCredentialId` và `PreviousCredentialActive` vào `pi_discoveries` và `gateway_pairings`. FK trỏ về `gateway_credentials.id` dùng RESTRICT. Không cập nhật dữ liệu đã lưu. Lượt nhận diện ghi lại khóa hiện hành hoặc bản ghi thu hồi gần nhất. Phiên được duyệt giữ hai giá trị này để đối chiếu khi giao và xác nhận khóa. Phiên mới lưu ID khóa thay thế vào CredentialId sau khi kích hoạt. Khóa dòng Gateway đồng bộ với cấp, đổi và thu hồi thủ công. Giữ chỉ mục duy nhất cho khóa hoạt động và lịch sử ghép cũ.
+
+## Dấu thời gian liên lạc ESP8266
+
+Migration `20261222144039_EspRegistrationPresence` thêm ba cột nullable `EspLastSeenAt`, `EspFirmwareVersion` và `EspChipId` trên `gateway_sensor_registrations`. Không điền dữ liệu giả cho liên kết cũ. Pi chỉ cập nhật báo cáo mới hơn trên đúng đăng ký còn hiệu lực, khóa hàng trong giao dịch để đối soát với thu hồi. Đăng ký mới có trạng thái độc lập. Không sao chép bí mật hoặc số đo vào các cột này.
+
+## Rà soát dữ liệu và nâng cấp TrimUnusedEntityFields
+
+1. Quản trị cơ sở dữ liệu xác minh đúng môi trường, sao lưu có kiểm tra khôi phục và dừng mọi phiên bản ứng dụng cũ có thể đọc hoặc ghi các cột bên dưới. Chọn thời điểm ít tải vì thao tác kiểm tra cần khóa độc quyền bốn bảng.
+2. Chạy migration sau EspRegistrationPresence trong giao dịch EF mặc định. Không tắt giao dịch khi chạy SQL. Migration kiểm tra refresh_tokens.created_by_ip, refresh_tokens.revoked_by_ip, roles.description, sync_batches.error_message và installation_device_faults."ProposedPointKey". Bất kỳ giá trị khác NULL nào, kể cả chuỗi rỗng, đều chặn toàn bộ bước này. Giữ dữ liệu, điều tra nguồn ghi và hoãn triển khai đến khi có phương án xử lý được duyệt.
+3. Khi cả năm cột trống, migration chỉ bỏ năm cột này. Không sửa vai trò, quyền, lịch sử đồng bộ, khóa điểm trong setup hay dữ liệu ảnh. Nếu cần khôi phục schema, dừng ứng dụng mới và hạ về 20261222144039_EspRegistrationPresence trước khi chạy lại phiên bản cũ. Các cột được khôi phục ở dạng nullable. Trường hợp mất khóa hoặc quá thời gian chờ, kiểm tra lịch sử EF trước khi chạy lại.
+
+### Kiểm kê dữ liệu hết hạn
+
+Quản trị viên dùng tài khoản có quyền đọc và mốc thời gian đã được duyệt với scripts/Review-Retention.sql. Ví dụ chạy trên database thử đã chọn bằng biến môi trường libpq.
+
+    psql -X -v ON_ERROR_STOP=1 -v cutoff=2025-01-01T00:00:00Z -f scripts/Review-Retention.sql
+
+Mốc tương lai cho valid_cutoff=false. Báo cáo đếm token hết hạn và đã qua mốc thu hồi nếu có, tách mọi mắt xích thay thế khỏi token độc lập. Với video, chỉ đếm phần tải dở chưa có video hoàn tất khi dịch vụ cùng nhiệm vụ đã đóng, nghiệm thu đã ghi trước mốc và không còn tải lên. Thiếu lịch sử thì giữ ngoài danh sách. Dung lượng là tổng byte nội dung các phần, chưa tính chi phí lưu trữ. Script chỉ đọc, không cấp quyền xóa hoặc đặt thời hạn lưu. Nếu hết thời gian truy vấn, chạy lại ngoài giờ cao điểm.

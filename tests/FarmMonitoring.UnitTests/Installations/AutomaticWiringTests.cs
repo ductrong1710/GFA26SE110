@@ -27,6 +27,22 @@ public sealed class AutomaticWiringTests
     }
 
     [Fact]
+    public void Two_DHT11s_and_soil_use_five_distinct_channels_on_one_node()
+    {
+        var pins = new HashSet<string>();
+        var channels = new HashSet<string>();
+        foreach (var (serial, code, pin) in new[] { (11, "DHT11", "GPIO5"), (12, "DHT11", "GPIO4"), (13, "SOIL_MOISTURE", "A0") })
+        {
+            var definition = Definition(code);
+            var input = AutomaticWiring.Sensor(new(5, serial, pin), definition);
+            DynamicSensorRules.Validate(input, definition, pins, channels);
+            Assert.All(input.Channels.Values, c => Assert.StartsWith($"s{serial}_", c));
+        }
+        Assert.Equal(3, pins.Count);
+        Assert.Equal(5, channels.Count);
+    }
+
+    [Fact]
     public void Installed_gateway_requires_the_exact_set_of_serials_and_pins()
     {
         FieldClusterSensor Sensor(int id, string pin) => new(id, id, $"S{id}", null, "DHT11", 1, 2, [], pin);

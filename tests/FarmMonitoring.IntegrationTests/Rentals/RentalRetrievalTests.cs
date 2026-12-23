@@ -126,12 +126,14 @@ public sealed class RentalRetrievalTests
         Assert.Equal(inspection is null, scope.Eligible.Any(x => x.SetupId == f.ZoneASetupId));
     }
 
-    [Fact]
-    public async Task Redeployment_requires_completed_inspection_admin_and_keeps_the_existing_Pi_key()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Redeployment_requires_completed_inspection_admin_and_keeps_the_existing_Pi_key(bool includePi)
     {
         await using var fixture = await Scenario.CreateAsync();
         var f = fixture.Farm;
-        await fixture.ExpireSecondZone();
+        if (includePi) await fixture.ExpireSecondZone();
         using var device = await fixture.DeviceAsync();
         using var admin = await fixture.LoginAsync("admin@example.com");
         using var tech = await fixture.LoginAsync(fixture.TechnicianEmail);
@@ -178,11 +180,12 @@ public sealed class RentalRetrievalTests
             key = await db.GatewayCredentials.Where(x => x.GatewayId == pi.Id).Select(x => x.KeyHash).SingleAsync();
             await db.SaveChangesAsync();
         });
-        var id = await fixture.ScheduleAsync(f.ZoneAId, shared: true);
+        var id = await fixture.ScheduleAsync(f.ZoneAId, shared: includePi);
         await fixture.ArriveAndStartAsync(id);
         var path = $"/api/rental-retrievals/{id}/items/";
         var items = (await fixture.View(id)).Items;
-        var piPath = path + items.Single(x => x.Device.Serial == serial).Id + "/approve-redeployment";
+        if (!includePi) Assert.DoesNotContain(items, x => x.Device.Serial == serial);
+        var approvalPath = path + items.Single(x => x.Device.Serial == (includePi ? serial : espSerial)).Id + "/approve-redeployment";
         foreach (var item in items)
             await EnsureAsync(await tech.PutAsJsonAsync(path + item.Id + "/outcome",
                 new { Revision = (await fixture.View(id)).Revision, Outcome = "Removed" }));
@@ -197,23 +200,31 @@ public sealed class RentalRetrievalTests
                 new { Revision = (await fixture.View(id)).Revision, Condition = "Available" }));
         }
         var stale = new { Revision = (await fixture.View(id)).Revision };
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(piPath, stale)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(approvalPath, stale)).StatusCode);
         await fixture.Act(id, "complete", true);
         var approve = new { Revision = (await fixture.View(id)).Revision };
-        Assert.Equal(HttpStatusCode.Forbidden, (await tech.PostAsJsonAsync(piPath, approve)).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(piPath, stale)).StatusCode);
-        await EnsureAsync(await admin.PostAsJsonAsync(piPath, approve));
-        await EnsureAsync(await admin.PostAsJsonAsync(piPath, approve));
+        Assert.Equal(HttpStatusCode.Forbidden, (await tech.PostAsJsonAsync(approvalPath, approve)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(approvalPath, stale)).StatusCode);
+        await EnsureAsync(await admin.PostAsJsonAsync(approvalPath, approve));
+        await EnsureAsync(await admin.PostAsJsonAsync(approvalPath, approve));
         var done = await fixture.View(id);
         Assert.Single(done.History, x => x.Action == "approve-redeployment");
-        Assert.NotNull(done.Items.Single(x => x.Device.Serial == serial).RedeploymentApprovedAt);
+        Assert.NotNull(done.Items.Single(x => x.Device.Serial == (includePi ? serial : espSerial)).RedeploymentApprovedAt);
         var espItem = done.Items.Single(x => x.Device.Serial == espSerial);
-        Assert.True(espItem.CanApproveRedeployment);
-        await EnsureAsync(await admin.PostAsJsonAsync(path + espItem.Id + "/approve-redeployment", new { done.Revision }));
+        if (includePi)
+        {
+            Assert.True(espItem.CanApproveRedeployment);
+            await EnsureAsync(await admin.PostAsJsonAsync(path + espItem.Id + "/approve-redeployment", new { done.Revision }));
+        }
         await fixture.WithDb(async db =>
         {
             var approved = GatewayRedeployment.Candidates(db, fixture.Clock.Now, approved: true);
-            Assert.Single(await approved.Where(x => x.Setup.GatewayId == f.GatewayId).ToArrayAsync());
+            if (includePi) Assert.Single(await approved.Where(x => x.Setup.GatewayId == f.GatewayId).ToArrayAsync());
+            else
+            {
+                Assert.False(await approved.AnyAsync(x => x.Setup.GatewayId == f.GatewayId));
+                Assert.True(await db.Set<InstallationDeviceSetup>().AnyAsync(x => x.GatewayId == f.GatewayId && x.ReleasedAt == null));
+            }
             var old = await approved.Where(x => x.Id == espItem.Id)
                 .Select(x => new { x.Setup.GatewayId, x.Setup.TripId, x.Setup.StockSerial }).SingleAsync();
             var board = old.GatewayId!.Value;
@@ -227,6 +238,14 @@ public sealed class RentalRetrievalTests
             await db.SaveChangesAsync();
             Assert.False(await approved.AnyAsync(x => x.Id == espItem.Id));
             await Assert.ThrowsAsync<ConflictException>(() => GatewayRedeployment.PreviousEnrollmentAsync(db, next.Id, board, board, default));
+            var receiver = new Gateway { Code = "NEW-" + board, Name = "New receiver", GatewayType = GatewayTypes.Uav,
+                Status = "READY", IsActive = true, CreatedAt = fixture.Clock.Now };
+            db.Add(receiver);
+            await db.SaveChangesAsync();
+            var source = await GatewayRedeployment.PreviousEnrollmentAsync(db, next.Id, board, receiver.Id, default);
+            Assert.NotNull(source);
+            Assert.Equal(f.GatewayId, source.GatewayId);
+            Assert.Equal(f.ZoneANodeId, source.SensorNodeId);
             var previous = await GatewayRedeployment.PreviousEnrollmentAsync(db, next.Id, board, f.GatewayId, default);
             Assert.NotNull(previous);
             Assert.Equal((f.FarmId, f.ZoneAId, f.ZoneANodeId), (previous.FarmId, previous.ZoneId, previous.SensorNodeId));

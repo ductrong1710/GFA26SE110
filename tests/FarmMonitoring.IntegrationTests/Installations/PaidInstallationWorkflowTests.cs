@@ -25,6 +25,62 @@ namespace FarmMonitoring.IntegrationTests;
 [Collection("PostgreSQL Auth")]
 public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutputHelper? output = null)
 {
+    [Fact]
+    public async Task Field_trip_overview_keeps_latest_draft_only_for_the_assigned_technician()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        // Shadow only this connection, never seed real jobs. Different upper bounds exercise the job filter.
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TEMP TABLE installation_trips ON COMMIT DROP AS SELECT * FROM public.installation_trips WITH NO DATA;
+            INSERT INTO pg_temp.installation_trips
+                ("Id","JobId","Number","TechnicianId","PlanJson","ArrivalImagesJson","ReportDraftJson","OverrunNotified","SupplementDelayNotified")
+            SELECT n, CASE WHEN n=9 THEN 2 ELSE 1 END, n, 1, jsonb_build_object('n',n),
+                jsonb_build_array(repeat('a',30000)), jsonb_build_object('n',n,'text',repeat('x',360000)),false,false
+            FROM generate_series(1,9) n;
+            """);
+        var original = db.Set<InstallationTrip>().AsNoTracking().Where(x => x.JobId == 1).OrderBy(x => x.Number);
+        var baseline = await original.ToArrayAsync();
+        Assert.Equal(8, baseline.Length);
+        foreach (var technician in new[] { false, true })
+        {
+            var query = InstallationFieldRepository.OverviewTrips(db, 1, technician);
+            var rows = await query.ToArrayAsync();
+            Assert.Equal(baseline.Select(t => (t.Id, t.Number, t.PlanJson)), rows.Select(t => (t.Id, t.Number, t.PlanJson)));
+            Assert.All(rows, row => Assert.Null(row.ArrivalImagesJson));
+            Assert.All(rows[..^1], row => Assert.Null(row.ReportDraftJson));
+            Assert.Equal(technician ? baseline[^1].ReportDraftJson : null, rows[^1].ReportDraftJson);
+            Assert.DoesNotContain("ArrivalImagesJson", query.ToQueryString());
+            // A constant NULL can still carry the output alias. Only the technician may read the column.
+            if (technician) Assert.Contains(".\"ReportDraftJson\"", query.ToQueryString());
+            else Assert.DoesNotContain(".\"ReportDraftJson\"", query.ToQueryString());
+            if (Environment.GetEnvironmentVariable("SMARTFARM_TRIP_BENCHMARK") != "1") continue;
+            // Alternate execution order so both shapes see the same connection and warm cache.
+            var samples = new[] { new List<double>(), new List<double>() };
+            for (int n = 0; n < 34; n++)
+            {
+                for (int step = 0; step < 2; step++)
+                {
+                    var shape = (n + step) % 2;
+                    IQueryable<InstallationTrip> selected = shape == 0 ? original : query;
+                    var timer = System.Diagnostics.Stopwatch.StartNew();
+                    await selected.ToArrayAsync();
+                    if (n >= 3) samples[shape].Add(timer.Elapsed.TotalMilliseconds);
+                }
+            }
+            for (int shape = 0; shape < 2; shape++)
+            {
+                var times = samples[shape];
+                times.Sort();
+                var chars = (shape == 0 ? baseline : rows).Sum(t => t.PlanJson.Length +
+                    (t.ArrivalImagesJson?.Length ?? 0) + (t.ReportDraftJson?.Length ?? 0));
+                output?.WriteLine($"TRIP_METRIC technician={technician} baseline={shape == 0} chars={chars} p50={times[15]:F3} p95={times[29]:F3} ms");
+            }
+        }
+        await tx.RollbackAsync();
+    }
+
     // Keep server exceptions in the failing test's TRX without logging payment
     // payloads, connection strings or provider tokens.
     private sealed class RequestErrorOutput(ITestOutputHelper output) : ILoggerProvider

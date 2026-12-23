@@ -1728,6 +1728,12 @@ Khi bắt đầu lắp đặt hoặc sửa chữa theo luồng cũ, Backend ki�
 **Dữ liệu đầu vào** Serial, SKU, phạm vi, tọa độ gốc, điểm xác nhận và lý do.\
 **Kết quả và điều kiện kết thúc** Điểm dự kiến → điểm xác nhận → cần xác nhận lại nếu thay thế.
 
+**Xem lại công tác và khôi phục nháp**
+
+1. Khi mở chi tiết, hệ thống kiểm tra quyền xem công việc rồi hiển thị kế hoạch và các mốc thời gian theo thứ tự chuyến.
+2. KTV có quyền thao tác nhận bản nháp của chuyến cuối. Nếu chuyến cuối chưa có nháp, hệ thống không lấy nháp chuyến trước thay thế. Người chỉ có quyền xem không nhận nội dung nháp.
+3. Khi cần xem ảnh đến nơi, người dùng mở ảnh của đúng chuyến. Hệ thống kiểm tra lại quyền và phạm vi công việc. Nếu mất quyền, dừng xem và liên hệ người điều phối. Việc tải chi tiết không thay đổi hồ sơ, trạng thái hay lịch sử các chuyến.
+
 #### MF01-UC-015 · Đối chiếu ranh giới theo phạm vi (v2)
 
 1. KTV được giao mở công việc đang lắp đặt hoặc chỉnh sửa. Dùng ranh giới AE theo đúng Farm và mã Zone trong hồ sơ. Với nhiệm vụ mở rộng, Farm chính thức chỉ để tham chiếu.
@@ -1902,12 +1908,12 @@ Serial phải thuộc lượt xuất chính đang hiệu lực và đúng SKU. N
 
 **Phạm vi cập nhật.** Giới hạn cũ chỉ dành cho Testing đã được thay thế. KTV được phân công và Pi được xác thực có thể làm theo quy trình dưới đây trong Development và Testing. Các môi trường khác giữ chặn cả hai nhóm API kiểm thử và ngoại lệ cấp cấu hình trước kích hoạt. Trước khi bắt đầu, người vận hành kiểm tra [HTTPS và kho bootstrap mã hóa](../DEVICE_SETUP_WORKFLOW.md). Khi kho không khả dụng, sửa đường dẫn và quyền của tài khoản chạy API rồi để Pi gửi lại. Không thay đổi trạng thái Farm hoặc hợp đồng để xử lý lỗi.
 
-1. KTV được phân công mở **Công việc lắp đặt → Chi tiết → Lắp đặt → Kiểm thử → Kiểm thử IoT mặt đất**. Từ mục **Thiết bị**, sau khi xác nhận Pi, có thể chọn **Mở kiểm thử IoT mặt đất**. Danh sách lịch sử hiển thị trạng thái đã lưu của từng lượt. Mở lượt ghi **Đã từng đạt** để xem kết quả và kiểm tra phạm vi còn hiệu lực. Chỉ công việc lắp mới có quyền liên kết thiết bị cấp nông trại, đang lắp và chưa ghép UAV mới cho tạo phiên. Người duyệt báo cáo không có thao tác này.
+1. KTV được phân công mở **Công việc lắp đặt → Chi tiết → Lắp đặt → Kiểm thử → Kiểm thử IoT mặt đất**. Từ mục **Thiết bị**, sau khi xác nhận Pi, có thể chọn **Mở kiểm thử IoT mặt đất**. Màn hình ưu tiên phiên đang mở. Khi không có phiên mở, màn hình hiển thị kết quả lượt gần nhất. Các lượt cũ vẫn được lưu để đối soát. Chỉ công việc lắp mới có quyền liên kết thiết bị cấp nông trại, đang lắp và chưa ghép UAV mới cho tạo phiên. Người duyệt báo cáo không có thao tác này.
 2. Chọn 1–20 bộ thu cảm biến theo khu vực và số sê-ri kho. Danh sách chỉ xét thiết bị chính đã xác nhận vị trí, không có sự cố. Kiểm tra tín hiệu Pi, thông tin phần cứng, phiên bản phần mềm nhúng và phản hồi áp dụng cấu hình. Điều kiện kết nối là của cả nhóm đã chọn. Khi máy chủ cho phép chuẩn bị đúng tập sê-ri, bấm **Bắt đầu kiểm thử mặt đất**. Web gửi mã thực hiện mới, phiên bản công việc và danh sách ID sê-ri. Không nhập lại ID nút cảm biến.
 3. Backend tạo phiên theo thời hạn cấu hình (mặc định thử nghiệm 15 phút) và lưu phạm vi bất biến. Chờ heartbeat, capability thật, ACK cụm của Pi và APPLIED của ESP đúng phiên bản trước khi cho Pi bắt đầu.
 4. Pi gửi bằng chứng theo [hợp đồng API](../api/API.md#mf01-installation-ground-test). Backend lưu riêng từng bản ghi, trả receipt và niêm phong sau khi đối soát đủ khóa.
 5. Backend kiểm tra lại phạm vi, ACK và bằng chứng. Mỗi serial phải có đủ kênh hợp lệ trong cùng mẫu mới nhất của serial đó. Nếu đạt tất cả, phiên chuyển VERIFIED. Khi một cảm biến thiếu mẫu, thiếu kênh hoặc báo lỗi, phiên đã chốt chuyển FAILED và vẫn giữ kết quả riêng của các cảm biến còn lại.
-6. KTV theo dõi phiên đang mở, số cảm biến có mẫu, số bản ghi máy chủ đã nhận và trạng thái chốt đồng bộ. Xem kết quả, giá trị gần nhất, giờ đo và kênh thiếu hoặc lỗi theo từng sê-ri. Chọn **Lịch sử kiểm thử mặt đất** khi có nhiều phiên. Kết quả mất hiệu lực chỉ dùng để tra cứu.
+6. KTV theo dõi phiên đang mở, số cảm biến có mẫu, số bản ghi máy chủ đã nhận và trạng thái chốt đồng bộ. Xem kết quả, giá trị gần nhất, giờ đo và kênh thiếu hoặc lỗi theo từng sê-ri. Kết quả mất hiệu lực chỉ dùng để tra cứu.
 7. Sau khi khắc phục, mở **Chuẩn bị lượt tiếp theo**. Giữ cùng tập bộ thu để **Kiểm thử lại** theo phiên đã chọn. Đổi tập bộ thu để tạo phiên độc lập. Mỗi lượt có mã thực hiện riêng. Việc đánh giá không hoàn tất kiểm thử bay, nghiệm thu hay cấp quyền vận hành.
 
 Trong Development và Testing, Farm chưa kích hoạt chỉ được provisioning theo hồ sơ lắp mới đã duyệt, đúng chủ và phạm vi khảo sát, hồ sơ thuê điện tử chưa hủy, chưa nghiệm thu và chưa có hợp đồng vận hành. Nếu không đủ điều kiện, kiểm tra hồ sơ và phân công, không tự kích hoạt Farm. Nếu đổi cấu hình, ghép UAV, thu hồi registration hoặc đóng chuyến, dừng thu và xem lý do mất hiệu lực. Khi hết hạn hoặc thất bại, giữ lịch sử, khắc phục nguyên nhân và thử lại bằng phiên mới. KTV có thể hủy phiên đang mở trước khi niêm phong. Sau khi chốt, kết quả lịch sử giữ nguyên, không hết hạn theo cửa sổ thu và không giữ khóa Pi.
@@ -3614,12 +3620,13 @@ Ngoại lệ
 
 TESTED trên PostgreSQL tạm và PayOS giả lập trong OnlineConsultationReportTests, bao gồm từ chối sai vai trò, kiểm tra phiên bản, xác nhận mẫu, chống trùng, webhook lặp và chặn kích hoạt. Edge kiểm tra giao diện chủ trại với API giả lập ở 390, 768 và 1440 px. UNVERIFIED với PayOS thật và hồ sơ trên Supabase.
 
-## Tái cấp phát cặp Raspberry Pi và ESP8266 sau thu hồi
+## Tái cấp phát từng bộ thu sau thu hồi
 
 1. Hoàn tất tháo thiết bị, trả kho, kiểm định đạt và đóng hồ sơ thu hồi. Tháo liên kết UAV, kết thúc các nhiệm vụ và quyền thu thập cũ theo quy trình hiện hành.
 2. Admin mở chi tiết thu hồi, kiểm tra số sê-ri và chọn **Xác nhận sẵn sàng tái cấp phát** riêng cho từng bộ thu. Duyệt lại sau khi tải hồ sơ mới nếu phiên bản thay đổi. Bước này chỉ đưa thiết bị vào diện được cấp phát.
-3. Cấp kho, bàn giao và xác nhận nhận thiết bị như lắp mới. Kiểm tra đúng cặp sê-ri đã dùng cùng nhau. KTV được phân công xác nhận Pi, vị trí ESP và đấu nối cho Zone mới. Lưu cấu hình cảm biến có chữ ký.
-4. Bật hai thiết bị trong vùng phủ sóng cũ của Pi. Kiểm tra trạng thái **Tái cấp phát qua Raspberry Pi**. Sau khi ESP khởi động lại, đợi ACK cấu hình mới rồi mở kiểm thử mặt đất. Vẫn phải thực hiện các bước kiểm thử bay và nghiệm thu theo hợp đồng.
+3. Cấp kho, bàn giao và xác nhận nhận thiết bị như lắp mới. Đối chiếu sê-ri ESP đã được duyệt và Pi được phân công. Nếu chỉ thu hồi thiết bị Zone, giữ Pi tại Farm cũ theo hợp đồng. KTV được phân công xác nhận Pi, vị trí ESP và đấu nối cho Zone mới. Lưu cấu hình cảm biến có chữ ký.
+4. Dùng lại Pi cũ thì bật hai thiết bị trong vùng phủ sóng của Pi và theo dõi **Tái cấp phát qua Raspberry Pi**. Nếu đổi Pi, thực hiện [chuyển riêng ESP8266](../DEVICE_SETUP_WORKFLOW.md#chuyển-riêng-esp8266-sang-pi-khác). KTV so đèn và xác nhận FLASH. Sai thiết bị thì hủy. Thiếu hồ sơ hoặc khóa không khớp thì Admin đối soát. Không xóa thiết bị để ghép lại.
+5. Sau khi ESP khởi động lại, đợi đăng ký và ACK cấu hình mới rồi mở kiểm thử mặt đất. Vẫn phải thực hiện các bước kiểm thử bay và nghiệm thu theo hợp đồng.
 
 ## Ghép nối Raspberry Pi lần đầu qua web
 
@@ -3671,3 +3678,11 @@ Nếu Pi mất kết nối quá 60 giây, kiểm tra nguồn điện, giờ hệ
 | Mất phản hồi hoặc lỗi máy chủ | Cảnh báo cam khi gián đoạn kết nối, đỏ khi lỗi máy chủ. **Thử lại** chỉ đọc trạng thái. Kiểm tra kết quả trước khi chủ động yêu cầu thao tác mới. |
 
 **TESTED** gateway-credentials.test.jsx kiểm tra đếm ngược, mã sai, gián đoạn, hết hạn và xác nhận cũ. gateway-types.spec.js dùng PostgreSQL tạm cho luồng tệp dự phòng và mô phỏng giao tiếp với bo cho ACT, gồm kiểm tra nhập sai và nhận diện lại. Đã kiểm tra giao diện 390, 768 và 1440 px. **UNVERIFIED** tín hiệu đèn và mất kết nối trên Pi vật lý.
+
+### Lắp đặt – Lựa chọn ghép ESP8266 mới qua Pi
+
+IMPLEMENTED. Sau xác nhận Pi, vị trí, đăng ký logic và lưu đấu nối, KTV đang được phân công có thể [ghép không dây](../DEVICE_SETUP_WORKFLOW.md#ghép-nối-không-dây-qua-pi-cho-esp8266-mới) thay cho chuyển JSON thủ công. Chọn đúng serial trong công việc, chọn board từ kết quả quét của Pi, đối chiếu cả bảy nhóm đèn và xác nhận vật lý bằng FLASH. Hủy nếu không khớp. Phiên hết hạn hoặc thay đổi phạm vi phải được kiểm tra lại. Trường hợp mất xác nhận lưu phải đối soát board ban đầu. Board đã cấp phát giữ luồng bảo trì hoặc tái cấp phát. Chỉ ESP lưu bootstrap, Pi lưu dấu truyền. KTV vẫn kiểm tra đăng ký, ACK firmware và chạy kiểm thử riêng trước khi lập báo cáo. TESTED với API mô phỏng trên trình duyệt và kiểm thử dịch vụ. UNVERIFIED trên phần cứng.
+
+## Đối chiếu ESP8266 đã ghép
+
+Quản trị viên mở Bộ thu dữ liệu → Chi tiết Raspberry Pi → ESP8266 đã ghép. Đối chiếu mã nút, sê-ri, nông trại và khu vực trước khi kiểm tra firmware hoặc chân nối. Lịch sử thu hồi hiển thị riêng từng lượt đã kết thúc. Đây là màn hình chỉ đọc. Liên kết xuất hiện từ khi đăng ký cụm và có thể chưa hoàn tất ghép nối phần cứng. Phải tiếp tục kiểm tra ACK và mẫu thực tế trong công việc lắp đặt như trước.

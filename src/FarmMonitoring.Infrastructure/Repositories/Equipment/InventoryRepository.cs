@@ -228,8 +228,11 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
         await db.SaveChangesAsync(ct);
         if (oldProfile != (InstallationHardwareCatalog.CanonicalDriverCode(type.DriverCode), type.SensorBoardCode))
             await InvalidateInstallationHardwareAsync(id, ct);
-        await db.PublicContent.Where(product => product.InventoryDeviceTypeId == id).ExecuteUpdateAsync(update => update
-            .SetProperty(product => product.Title, title).SetProperty(product => product.MeasurementsJson, measurements), ct);
+        // Keep published snapshots in sync, but avoid rewriting unchanged JSONB (including formatting differences).
+        await db.PublicContent.Where(product => product.InventoryDeviceTypeId == id &&
+                (product.Title != title || product.MeasurementsJson != measurements))
+            .ExecuteUpdateAsync(update => update.SetProperty(product => product.Title, title)
+                .SetProperty(product => product.MeasurementsJson, measurements), ct);
         await transaction.CommitAsync(ct);
     }
 

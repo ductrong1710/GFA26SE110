@@ -13,6 +13,13 @@ namespace FarmMonitoring.Api.Controllers;
 [Produces("application/json")]
 public sealed class GatewayHeartbeatController(EquipmentService equipment) : ControllerBase
 {
+    [HttpPost("~/api/device/gateways/{gatewayId:int}/sensor-presence")]
+    [RequestSizeLimit(12288)]
+    public async Task<ApiResponse<int>> SensorPresence(int gatewayId, [FromBody] EspObservation[] reports,
+        [FromServices] GatewaySensorRegistrationService registrations, CancellationToken ct) =>
+        ApiResponse<int>.Ok(await registrations.ObserveEspAsync(gatewayId,
+            int.Parse(User.FindFirst("gateway_id")!.Value, CultureInfo.InvariantCulture), reports, ct));
+
     [HttpPost]
     [ProducesResponseType<ApiResponse<GatewayHeartbeatResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiError>(StatusCodes.Status401Unauthorized)]
