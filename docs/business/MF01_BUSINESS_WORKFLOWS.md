@@ -3686,3 +3686,21 @@ IMPLEMENTED. Sau xác nhận Pi, vị trí, đăng ký logic và lưu đấu n�
 ## Đối chiếu ESP8266 đã ghép
 
 Quản trị viên mở Bộ thu dữ liệu → Chi tiết Raspberry Pi → ESP8266 đã ghép. Đối chiếu mã nút, sê-ri, nông trại và khu vực trước khi kiểm tra firmware hoặc chân nối. Lịch sử thu hồi hiển thị riêng từng lượt đã kết thúc. Đây là màn hình chỉ đọc. Liên kết xuất hiện từ khi đăng ký cụm và có thể chưa hoàn tất ghép nối phần cứng. Phải tiếp tục kiểm tra ACK và mẫu thực tế trong công việc lắp đặt như trước.
+
+## Điều hướng theo vai trò trên thanh bên
+
+**IMPLEMENTED · TESTED** — Người dùng đã đăng nhập và có vai trò đang hoạt động. Danh sách lấy từ quyền hiện tại. Thanh bên không cấp thêm quyền, không ghi dữ liệu nghiệp vụ và không gửi từ khóa tới API.
+
+1. Mở không gian làm việc. Dưới 1024 px, chọn “Mở thanh điều hướng”. Kỹ sư nông nghiệp và kỹ thuật viên thấy các liên kết trực tiếp. Quản trị viên và chủ nông trại thấy các lối tắt, nhóm chức năng và ô “Tìm trong menu”.
+2. Mở nhóm bằng chuột, cảm ứng hoặc bàn phím. Có thể nhập một phần tên mục, không bắt buộc, không phân biệt hoa thường hoặc dấu tiếng Việt. Khoảng trắng hai đầu được bỏ qua. Để trống để xem lại menu đầy đủ.
+3. Chọn liên kết để mở trang. Thanh bên đánh dấu mục tương ứng và mở nhóm chứa mục đó, kể cả khi vào trực tiếp hoặc quay lại qua lịch sử. Trên màn hình nhỏ, ngăn điều hướng đóng khi chọn trang.
+
+**Ngoại lệ và cách tiếp tục**
+
+- Không có kết quả hiển thị “Không tìm thấy mục phù hợp.” Người dùng sửa từ khóa hoặc nhấn Escape trong ô tìm kiếm để xóa nội dung. Trang và dữ liệu hiện tại giữ nguyên.
+- Khi ô tìm kiếm trống, Escape đóng ngăn điều hướng trên màn hình nhỏ và trả tiêu điểm về nút mở. Ngăn đóng không nhận thao tác. Không thay đổi hồ sơ.
+- Mục ngoài quyền không xuất hiện trong kết quả. Khi mở URL trực tiếp, cơ chế kiểm tra quyền của trang đích vẫn áp dụng. Nếu tải trang lỗi, người dùng xử lý theo thông báo của trang hoặc chọn mục khác.
+
+**Giới hạn và truy vết** — Tìm theo nhãn liên kết trong menu có trên 10 mục. Không lưu từ khóa giữa các trang. Đối chiếu Frontend `src/app/config/navigation.js`, `src/app/layouts/AppSidebar.jsx` và `src/app/layouts/AppShell.jsx`. Không thay đổi hợp đồng API hay quy tắc phân quyền.
+
+**Bằng chứng 25/12/2026** — Edge 1440, 768 và 390 px, bốn vai trò, API thật với PostgreSQL và hộp thư tạm trong `e2e/vietnamese-workspace.spec.js`. Kiểm tra thêm ngăn điều hướng 390 và 768 px trong `e2e/responsive.spec.js`. Hai tệp tổng cộng 10 ca đạt, bao gồm các ca thanh toán dùng fixture. Kiểm tra riêng bằng API giả lập cho tìm kiếm không dấu, quay lại, URL nghiệm thu cũ, tải chậm và lỗi tải công việc. Dữ liệu hồ sơ Farm, Zone và nghiệm thu thực tế chưa được xác minh trong đợt kiểm tra thanh bên này.
