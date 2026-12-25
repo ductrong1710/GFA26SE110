@@ -26,11 +26,11 @@ function readRequest() {
   }
 }
 
-function RecoveryLayout({ title, intro, reset, children }) {
+export function RecoveryLayout({ title, intro, reset, children, change = false }) {
   return <ConfigProvider theme={theme}>
     <main className="recovery-screen auth-entry">
       <header className="recovery-header">
-        <AccountBrand />
+        <AccountBrand showHomeLink={!change} />
       </header>
       <Card className="recovery-card" variant="borderless">
         <Flex vertical align="center" className="recovery-heading">
@@ -40,7 +40,7 @@ function RecoveryLayout({ title, intro, reset, children }) {
         </Flex>
         {children}
         <Divider />
-        <div className="recovery-footer"><Link to="/dang-nhap">Quay lại đăng nhập</Link></div>
+        <div className="recovery-footer">{change ? <Link to="/app/dashboard">Quay lại tổng quan</Link> : <Link to="/dang-nhap">Quay lại đăng nhập</Link>}</div>
       </Card>
     </main>
   </ConfigProvider>

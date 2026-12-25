@@ -9,11 +9,11 @@ export default function AuthHomeLink() {
   </Link>
 }
 
-export function AccountBrand() {
+export function AccountBrand({ showHomeLink = true }) {
   return <div className="account-brand-group">
     <Link className="account-brand auth-wordmark" to="/" aria-label="Smart Farm trang chủ">
       <span className="wordmark-mark" aria-hidden="true"><i /><i /><i /></span>Smart Farm
     </Link>
-    <AuthHomeLink />
+    {showHomeLink && <AuthHomeLink />}
   </div>
 }
