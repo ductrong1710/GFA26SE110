@@ -122,7 +122,8 @@ public sealed class InventoryController(IInventoryRepository inventory, ICurrent
     }
 
     [HttpGet("imports/template")]
-    public IActionResult Template() => File(InventoryThreeSheetWorkbook.Template(),
+    public async Task<IActionResult> Template(CancellationToken ct) => File(
+        InventoryThreeSheetWorkbook.Template(await inventory.CategoriesAsync(ct), await inventory.ProductsAsync(false, ct)),
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "NhapKho.xlsx");
 
     [HttpPost("imports/excel/preview")]
