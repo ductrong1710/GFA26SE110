@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createOperationsState } from '../src/data/mock/operationsState.js'
-import { createFarmWorkspace } from '../src/data/mock/farmWorkspace.js'
-import { alerts } from '../src/data/mock/alerts.js'
-import { selectAnalytics, engineerOverview, compareZoneAnalytics, hourlySeries, validateAnalyticsRange, ANALYTICS_DEFAULT_RANGE } from '../src/data/mock/sensorAnalytics.js'
-import { beginSyncRetry, finishSyncRetry } from '../src/data/mock/syncState.js'
+import { createOperationsState } from './fixtures/mock/operationsState.js'
+import { createFarmWorkspace } from './fixtures/mock/farmWorkspace.js'
+import { alerts } from './fixtures/mock/alerts.js'
+import { selectAnalytics, engineerOverview, compareZoneAnalytics, hourlySeries, validateAnalyticsRange, ANALYTICS_DEFAULT_RANGE } from './fixtures/mock/sensorAnalytics.js'
+import { beginSyncRetry, finishSyncRetry } from './fixtures/mock/syncState.js'
 
 const workspace = createFarmWorkspace()
 const filters = { ...ANALYTICS_DEFAULT_RANGE, farmId: 1, typeId: 1 }

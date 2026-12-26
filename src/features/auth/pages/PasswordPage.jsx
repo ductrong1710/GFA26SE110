@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Alert, Button } from 'antd'
+import { useNavigate } from 'react-router-dom'
 import PasswordField from '../components/PasswordField'
-import RecoveryPage from './RecoveryPage'
+import RecoveryPage, { RecoveryLayout } from './RecoveryPage'
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../utils/passwordPolicy'
 import { useAuth } from '../../../app/providers/AuthContext'
 import { api } from '../../../shared/api'
@@ -54,21 +55,31 @@ function ChangePasswordPage() {
     finally { setPending(false) }
   }
 
-  const fieldError = name => fieldErrors[name] && <span className="account-message account-message--error" id={`recovery-${name}-error`} role="alert">{fieldErrors[name]}</span>
-  const fieldProps = name => ({ 'aria-invalid': fieldErrors[name] ? true : undefined, 'aria-describedby': fieldErrors[name] ? `recovery-${name}-error` : undefined })
-  return <main className="account-screen"><section className="account-form-panel">
-    <section className="account-form-content account-login-form">
-      <h1>Đổi mật khẩu</h1>
-      <form noValidate onChange={clearErrors} onSubmit={submit}>
-        <label>Mật khẩu hiện tại<PasswordField name="currentPassword" autoComplete="current-password" required maxLength={PASSWORD_MAX_LENGTH} {...fieldProps('currentPassword')} />{fieldError('currentPassword')}</label>
-        <label>Mật khẩu mới (ít nhất {PASSWORD_MIN_LENGTH} ký tự)<PasswordField name="newPassword" autoComplete="new-password" required minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} {...fieldProps('newPassword')} />{fieldError('newPassword')}</label>
-        <label>Nhập lại mật khẩu mới<PasswordField name="confirm" autoComplete="new-password" required minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} {...fieldProps('confirm')} />{fieldError('confirm')}</label>
-        {error && <p className="account-message account-message--error" role="alert">{error}</p>}
-        <button className="account-submit" type="submit" disabled={pending}>{pending ? 'Đang xử lý…' : 'Đổi mật khẩu'}</button>
-      </form>
-      <Link className="account-forgot" to="/app/dashboard">Quay lại tổng quan</Link>
-    </section>
-  </section></main>
+  function field(name, label, placeholder) {
+    const message = fieldErrors[name]
+    const current = name === 'currentPassword'
+    return <div className="change-password-field">
+      <label htmlFor={name}>{label}</label>
+      <PasswordField id={name} name={name} placeholder={placeholder} required
+        autoComplete={current ? 'current-password' : 'new-password'}
+        minLength={current ? undefined : PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH}
+        aria-invalid={message ? true : undefined} aria-describedby={message ? `${name}-error` : undefined} />
+      {message && <span id={`${name}-error`} role="alert">{message}</span>}
+    </div>
+  }
+
+  return <RecoveryLayout reset change title="Đổi mật khẩu"
+    intro="Sau khi đổi mật khẩu, bạn cần đăng nhập lại.">
+    <form className="change-password-form" noValidate onChange={clearErrors} onSubmit={submit}>
+      {field('currentPassword', 'Mật khẩu hiện tại', 'Nhập mật khẩu hiện tại')}
+      {field('newPassword', `Mật khẩu mới (ít nhất ${PASSWORD_MIN_LENGTH} ký tự)`, 'Nhập mật khẩu mới')}
+      {field('confirm', 'Nhập lại mật khẩu mới', 'Xác nhận mật khẩu mới')}
+      {error && <Alert type="error" title={error} showIcon />}
+      <Button type="primary" htmlType="submit" block disabled={pending} loading={pending}>
+        {pending ? 'Đang xử lý…' : 'Đổi mật khẩu'}
+      </Button>
+    </form>
+  </RecoveryLayout>
 }
 
 export default function PasswordPage({ mode }) {

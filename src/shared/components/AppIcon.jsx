@@ -1,6 +1,8 @@
 import Icon from './Icon'
 
 const paths = {
+  route: <><circle cx="5" cy="5" r="2" /><circle cx="19" cy="19" r="2" /><path d="M7 5h8.5a3.5 3.5 0 0 1 0 7h-7a3.5 3.5 0 0 0 0 7H17" /></>,
+  devices: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 12h18M7 8h.01M7 16h.01M13 8h4m-4 8h4" /></>,
   inventory: <><rect x="3" y="4" width="18" height="5" rx="1" /><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9m-9 4h4" /></>,
   database: <><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0" /></>,
   mission: <><circle cx="5" cy="6" r="2" /><circle cx="19" cy="18" r="2" /><path d="M7 6h8a4 4 0 0 1 0 8H9a2 2 0 0 0 0 4h8" /></>,

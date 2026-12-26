@@ -80,6 +80,7 @@ export function useMapAddressSearch(readOnly, locate) {
       if (searchRequest.current === controller) {
         if (controller.signal.aborted || error.status === 504) setSearchError(noResponse)
         else if (link) setSearchError(locationErrors[error.status] || connectionError)
+        else if (error.status === 503) setSearchError('Dịch vụ tìm địa chỉ chưa được cấu hình. Hãy liên hệ quản trị viên hoặc nhập tọa độ.')
         else setSearchError(error.status === 429 ? searchBusy : connectionError)
       }
     }

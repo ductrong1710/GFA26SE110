@@ -55,6 +55,13 @@ test('each role can navigate its Vietnamese workspace at desktop, tablet and pho
         const nav = page.locator('.app-sidebar-nav')
         await expect(nav).toBeVisible()
         await expect(nav).not.toContainText(/Workspace|Operations|Dashboard|Device incidents|Service jobs/)
+        if (role === 'FarmAdministrator' || role === 'FarmOwner') {
+          const search = page.locator('#app-sidebar').getByRole('searchbox')
+          await search.fill('xyz-invalid')
+          await expect(nav.getByRole('status')).toBeVisible()
+          await search.fill(role === 'FarmAdministrator' ? 'nguoi dung' : 'su co')
+          await expect(nav.getByRole('link')).toHaveCount(1)
+        }
         const destination = nav.locator('a[href="' + route + '"]')
         await destination.click()
         await expect(page).toHaveURL(new RegExp(route + '$'))

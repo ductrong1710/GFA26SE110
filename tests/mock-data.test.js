@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import * as data from '../src/data/mock/index.js'
-import { mockAccounts } from '../src/data/mock/accounts.js'
+import * as data from './fixtures/mock/index.js'
+import { mockAccounts } from './fixtures/mock/accounts.js'
 import { ROLES } from '../src/app/config/roles.js'
 
 const find = (dataset, id) => {

@@ -31,10 +31,12 @@ const actionLabels = {
   start: 'Bắt đầu thu hồi', abort: 'Dừng chuyến và quay về HQ', submit: 'Gửi báo cáo',
   approve: 'Duyệt báo cáo', revise: 'Yêu cầu chỉnh báo cáo', 'start-return': 'Rời nông trại về HQ',
   'finish-return': 'Xác nhận đã về HQ', complete: 'Kết thúc chuyến', record: 'Ghi nhận số sê-ri',
+  'approve-redeployment': 'Xác nhận sẵn sàng tái cấp phát',
   receive: 'Xác nhận HQ tiếp nhận', inspect: 'Kiểm kê tình trạng',
   'flight-revisit': 'Xếp lịch bay kiểm tra lại',
 }
 const historyLabels = { scheduled: 'Đã phân công', rescheduled: 'Đã đổi lịch hoặc KTV',
+  'approve-redeployment': 'Kho xác nhận tái cấp phát bộ thu',
   'serial-outcome': 'KTV ghi nhận số sê-ri', 'hq-receipt': 'HQ tiếp nhận số sê-ri', 'stock-inspection': 'Kho kiểm kê số sê-ri',
   'cancelled-by-renewal': 'Hủy lịch do khu vực đã gia hạn', 'technical-revisit': 'Đã phân công bay kiểm tra lại' }
 
@@ -202,7 +204,7 @@ function ProductImage({ id, item }) {
   return src && <Image width={76} height={76} className="retrieval-photo" src={src} alt={item.device.name} />
 }
 
-function DeviceCard({ row, item, open }) {
+function DeviceCard({ row, item, open, admin }) {
   const device = item.device
   return <article className="retrieval-device">
     {device.hasImage && <ProductImage id={row.id} item={item} />}
@@ -215,6 +217,8 @@ function DeviceCard({ row, item, open }) {
       <Tag>{outcomes[item.outcome]}</Tag>
       {item.receivedAt && <Tag title={time(item.receivedAt)}>HQ đã nhận</Tag>}
       {item.inspection && <Tag title={time(item.inspectedAt)}>{item.inspection === 'Available' ? 'Đã nhập kho' : 'Chờ sửa chữa'}</Tag>}
+      {item.redeploymentApprovedAt && <Tag color="green" title={time(item.redeploymentApprovedAt)}>Đã duyệt tái cấp phát</Tag>}
+      {admin && item.canApproveRedeployment && <Button onClick={() => open('approve-redeployment', item)}>{actionLabels['approve-redeployment']}</Button>}
       {item.note && <p>{item.note}</p>}
       <EvidenceImages images={item.images} vietnamese />
       <div className="rental-document-actions">
@@ -227,6 +231,8 @@ function DeviceCard({ row, item, open }) {
 }
 
 function WorkDialog({ row, action, item, close, reload }) {
+  const [openedRevision] = useState(row.revision)
+  const approving = action === 'approve-redeployment'
   const [note, setNote] = useState(action === 'record' ? item.note ?? '' : '')
   const [images, setImages] = useState(action === 'record' ? item.images : [])
   const [outcome, setOutcome] = useState(item?.outcome === 'Pending' ? '' : item?.outcome ?? '')
@@ -242,10 +248,10 @@ function WorkDialog({ row, action, item, close, reload }) {
     const path = retrievalApi + '/' + row.id
     const itemPath = path + '/items/' + item?.id
     try {
-      const base = { revision: row.revision, note: note.trim() || null }
+      const base = { revision: approving ? openedRevision : row.revision, note: note.trim() || null }
       if (action === 'record') await api.request(itemPath + '/outcome', { method: 'PUT', body: { ...base, outcome, images }, retry: false })
       else if (action === 'inspect') await api.request(itemPath + '/inspect', { method: 'POST', body: { ...base, condition }, retry: false })
-      else if (action === 'receive') await api.request(itemPath + '/receive', { method: 'POST', body: base, retry: false })
+      else if (action === 'approve-redeployment' || action === 'receive') await api.request(itemPath + '/' + action, { method: 'POST', body: base, retry: false })
       else await api.request(path + '/actions/' + action, { method: 'POST', body: { ...base, images }, retry: false })
       close(); reload()
     } catch (err) { setError(err.message) } finally { setBusy(false) }
@@ -253,6 +259,9 @@ function WorkDialog({ row, action, item, close, reload }) {
   return <ManagementDialog title={actionLabels[action]} closeLabel="Đóng" closeDisabled={busy} onClose={close}>
     <form className="management-form" onSubmit={send}>
       {item && <p>{item.device.name} · <strong>{item.device.serial}</strong></p>}
+      {action === 'approve-redeployment' && <p>Kiểm tra đúng số sê-ri và đối soát dữ liệu cũ trước khi xác nhận.
+        Kho có thể cấp lại riêng từng bộ thu. ESP8266 có thể ghép với Pi khác sau khi xác minh thiết bị. Giữ nguyên khóa Pi.
+        Dữ liệu cũ vẫn thuộc nông trại trước.</p>}
       {action === 'record' && <label>Tình trạng tại nông trại<select value={outcome} onChange={e => setOutcome(e.target.value)} required disabled={!!item.removedAt}>
         <option value="">Chọn kết quả</option>{Object.entries(outcomes).filter(([key]) => key !== 'Pending')
           .map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>}
@@ -263,7 +272,9 @@ function WorkDialog({ row, action, item, close, reload }) {
         onChange={event => setNote(event.target.value)} maxLength={2000} required={noteRequired} /></label>
       {['arrive', 'record', 'submit'].includes(action) && <EvidenceImages images={images} onChange={setImages} onBusyChange={setReading} vietnamese />}
       {error && <p role="alert">{error}</p>}
-      <Button type="primary" htmlType="submit" loading={busy} disabled={reading || action === 'arrive' && !images.length}>Xác nhận</Button>
+      {approving ? <button type="submit" className="app-ui-button app-ui-button--primary" disabled={busy} aria-busy={busy}>
+        {busy ? 'Đang xác nhận…' : 'Xác nhận'}
+      </button> : <Button type="primary" htmlType="submit" loading={busy} disabled={reading || action === 'arrive' && !images.length}>Xác nhận</Button>}
     </form>
   </ManagementDialog>
 }
@@ -304,7 +315,7 @@ function Work({ id, admin }) {
           { key: 'devices', label: 'Serial (' + row.items.length + ')', children: <>
             <p>Đã tháo {row.items.filter(x => x.removedAt).length}/{row.items.length} · HQ đã nhận {row.items.filter(x => x.receivedAt).length}
               {' · '}Đã kiểm kê {row.items.filter(x => x.inspectedAt).length}</p>
-            <div className="retrieval-grid">{row.items.map(item => <DeviceCard key={item.id} row={row} item={item} open={open} />)}</div>
+            <div className="retrieval-grid">{row.items.map(item => <DeviceCard admin={admin} key={item.id} row={row} item={item} open={open} />)}</div>
             <details><summary>Thiết bị dùng chung tiếp tục phục vụ ({row.retained.length})</summary>
               <DeviceList devices={row.retained} zones={row.zones} /></details>
           </> },

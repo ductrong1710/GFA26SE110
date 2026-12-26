@@ -76,13 +76,16 @@ export default function InstallationAcceptancePage({ adminList = false }) {
           <div><dt>Ngày hoàn thành</dt><dd>{time(view.completedAt)}</dd></div>
           <div><dt>Ngày duyệt kỹ thuật</dt><dd>{time(view.reviewedAt)}</dd></div>
         </dl>
+        {view.sampleBasis && <p role="status"><strong>Báo cáo sử dụng dữ liệu mẫu.</strong>{' '}
+          {view.canDecide && !view.canAcceptSample ? 'Chưa bật nghiệm thu mẫu cho công việc này.' :
+            'PayOS có thể thu tiền thật. Thanh toán không kích hoạt quyền vận hành khi chưa có kết quả kiểm thử thật.'}</p>}
         {view.canDecide && <div className="app-ui-actions">
-          <button type="button" className={primary} onClick={() => setDialog('confirm')}>Xác nhận nghiệm thu</button>
+          <button type="button" className={primary} disabled={view.sampleBasis && !view.canAcceptSample} onClick={() => setDialog('confirm')}>Xác nhận nghiệm thu</button>
           <button type="button" className={button} onClick={() => setDialog('dispute')}>Chưa đồng ý nghiệm thu</button>
         </div>}
         {view.canResolve && <button type="button" className={primary} onClick={() => setDialog('resolve')}>Xử lý phản ánh</button>}
         {isHistory && <button type="button" className={button} onClick={reloadLatest}>Xem lượt mới nhất</button>}
-        {!view.cropConversionId && (view.canDecide || view.jobStatus === 'AWAITING_CONTRACT_CONFIRMATION') && !isHistory &&
+        {!view.sampleBasis && !view.cropConversionId && (view.canDecide || view.jobStatus === 'AWAITING_CONTRACT_CONFIRMATION') && !isHistory &&
           <p>Sau khi nghiệm thu, hoàn tất xác nhận hợp đồng và thanh toán phần còn lại nếu có để kích hoạt quyền thuê.</p>}
         {view.jobStatus === 'AWAITING_RENTAL_BALANCE' && !isHistory && <p role="status">Đã nghiệm thu. {view.cropConversionId
           ? <Link to={'/app/crop-conversions/' + view.cropConversionId}>Xem quyết toán chuyển cây</Link> : view.zoneExpansionId
@@ -199,7 +202,7 @@ function AcceptanceDialog({ dialog, view, path, close, finish }) {
   const [error, setError] = useState('')
   const confirming = dialog === 'confirm'
   const resolving = dialog === 'resolve'
-  const valid = confirming ? agree : resolving ? mode && note.trim() : (other || serialIds.length) && note.trim()
+  const valid = confirming ? agree && (!view.sampleBasis || view.canAcceptSample) : resolving ? mode && note.trim() : (other || serialIds.length) && note.trim()
   const title = confirming ? 'Xác nhận nghiệm thu lắp đặt' : resolving ? 'Xử lý phản ánh nghiệm thu' : 'Chưa đồng ý nghiệm thu'
 
   async function submit(event) {
@@ -211,7 +214,8 @@ function AcceptanceDialog({ dialog, view, path, close, finish }) {
       const round = view.round
       const body = resolving
         ? { roundId: round.id, expectedRevision: view.jobRevision, mode, note }
-        : { roundId: round.id, reportRevision: round.reportRevision, agree: confirming, note, serialIds, otherIssue: other, images }
+        : { roundId: round.id, reportRevision: round.reportRevision, agree: confirming, note, serialIds, otherIssue: other, images,
+          ...(confirming && view.sampleBasis && { acknowledgeSamplePayment: true }) }
       await api.request(path + (resolving ? '/resolution' : '/decision'), { method: 'POST', retry: false, toast: false, body })
       finish(confirming ? 'Đã xác nhận nghiệm thu.' : resolving ? 'Đã gửi yêu cầu xử lý cho kỹ thuật viên.' : 'Đã gửi phản ánh nghiệm thu.')
     } catch (err) {
@@ -222,7 +226,11 @@ function AcceptanceDialog({ dialog, view, path, close, finish }) {
 
   return <ManagementDialog title={title} closeLabel="Đóng" onClose={busy ? () => {} : close} closeDisabled={busy}>
     <form className="management-form" onSubmit={submit}>
-      {confirming && <>
+      {confirming && view.sampleBasis && <>
+        <p><strong>Thanh toán bằng tiền thật.</strong> Sau khi nghiệm thu, hệ thống có thể tạo liên kết PayOS cho số tiền thuê còn lại.</p>
+        <label><input type="checkbox" required checked={agree} onChange={e => setAgree(e.target.checked)} /> Tôi đồng ý nghiệm thu báo cáo dùng dữ liệu mẫu trên Development. Tôi hiểu PayOS có thể thu tiền thật và kết quả mẫu không cấp quyền vận hành.</label>
+      </>}
+      {confirming && !view.sampleBasis && <>
         <p>Tôi xác nhận đã kiểm tra kết quả lắp đặt thiết bị tại trang trại.</p>
         <label><input type="checkbox" required checked={agree} onChange={e => setAgree(e.target.checked)} /> {consent}</label>
       </>}

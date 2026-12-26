@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildReport, REPORT_DEFAULT_RANGE } from '../src/data/mock/reportSelectors.js'
-import { reportCsv, csvCell } from '../src/data/mock/reportCsv.js'
+import { buildReport, REPORT_DEFAULT_RANGE } from './fixtures/mock/reportSelectors.js'
+import { reportCsv, csvCell } from './fixtures/mock/reportCsv.js'
 import { getReportTypes } from '../src/features/reports/constants/reports.js'
-import { createOperationsState } from '../src/data/mock/operationsState.js'
-import { createFarmWorkspace } from '../src/data/mock/farmWorkspace.js'
-import { createManagementState } from '../src/data/mock/managementState.js'
+import { createOperationsState } from './fixtures/mock/operationsState.js'
+import { createFarmWorkspace } from './fixtures/mock/farmWorkspace.js'
+import { createManagementState } from './fixtures/mock/managementState.js'
 
 const workspace = createFarmWorkspace()
 const filters = { ...REPORT_DEFAULT_RANGE, farmId: 1, zoneId: '', type: 'sensor', metricId: '1' }

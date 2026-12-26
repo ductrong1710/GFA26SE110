@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createOperationsState } from '../src/data/mock/operationsState.js'
-import { createFarmWorkspace } from '../src/data/mock/farmWorkspace.js'
-import { emptyMissionPlan, groupCollectionPoints, makePlannedWaypoints, validateMissionPlan, saveMissionPlan, waypointPosition, availableUavs, availableGateways, MISSION_STATUSES } from '../src/data/mock/missionPlanning.js'
-import { getOperatorDashboard } from '../src/data/mock/operationsSelectors.js'
-import { getAdminDashboard } from '../src/data/mock/adminDashboard.js'
+import { createOperationsState } from './fixtures/mock/operationsState.js'
+import { createFarmWorkspace } from './fixtures/mock/farmWorkspace.js'
+import { emptyMissionPlan, groupCollectionPoints, makePlannedWaypoints, validateMissionPlan, saveMissionPlan, waypointPosition, availableUavs, availableGateways, MISSION_STATUSES } from './fixtures/mock/missionPlanning.js'
+import { getOperatorDashboard } from './fixtures/mock/operationsSelectors.js'
+import { getAdminDashboard } from './fixtures/mock/adminDashboard.js'
 
 const workspace = createFarmWorkspace()
 const actor = { id: 3, activeRole: 'FARM_OWNER' }

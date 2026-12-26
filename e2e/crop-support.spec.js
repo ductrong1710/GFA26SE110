@@ -1,4 +1,5 @@
 import { completeFixtureAccount } from './account-mail.js'
+import { openCropPage } from './sidebar.js'
 import { test, expect } from '@playwright/test'
 
 test.use({ actionTimeout: 15_000, navigationTimeout: 30_000 })
@@ -26,8 +27,8 @@ test('Owner season journal → Admin assignment → Engineer advice → follow-u
   await unreadCount(admin.accessToken)
 
   const suffix = Date.now()
-  const owner = await post('/api/users', { email: `browser-owner-${suffix}@example.com`, fullName: 'Browser Owner', roles: ['FarmOwner'] }, admin.accessToken)
-  const assigned = await post('/api/users', { email: `browser-engineer-${suffix}@example.com`, fullName: 'Browser Engineer', roles: ['FarmEngineer'] }, admin.accessToken)
+  const owner = await post('/api/users', { email: `browser-owner-${suffix}@example.test`, fullName: 'Browser Owner', roles: ['FarmOwner'] }, admin.accessToken)
+  const assigned = await post('/api/users', { email: `browser-engineer-${suffix}@example.test`, fullName: 'Browser Engineer', roles: ['FarmEngineer'] }, admin.accessToken)
   await Promise.all([owner.email, assigned.email].map(email => completeFixtureAccount(email, password)))
   const farm = await post('/api/farms', { name: 'Browser rice farm' }, admin.accessToken)
   await post(`/api/farms/${farm.id}/members`, { userId: owner.id }, admin.accessToken)
@@ -41,7 +42,7 @@ test('Owner season journal → Admin assignment → Engineer advice → follow-u
     await page.locator('input[name="password"]').fill(loginPassword)
     await page.locator('button[type="submit"]').click()
     await expect(page).toHaveURL(/\/app/)
-    await page.getByRole('link', { name: 'Hỗ trợ cây trồng', exact: true }).click()
+    await openCropPage(page, 'Hỗ trợ cây trồng')
     return { context, page }
   }
   try {
@@ -54,7 +55,7 @@ test('Owner season journal → Admin assignment → Engineer advice → follow-u
     const engineer = engineerUi.page
     const adminPage = adminUi.page
     const id = await test.step('Owner records a season inspection and submits the linked crop report', async () => {
-      await page.getByRole('link', { name: 'Mùa vụ', exact: true }).click()
+      await openCropPage(page, 'Mùa vụ')
       await page.getByRole('button', { name: 'Tạo mùa vụ', exact: true }).click()
       await page.getByRole('combobox', { name: 'Nông trại', exact: true }).selectOption(String(farm.id))
       await page.getByLabel('Tên mùa vụ', { exact: true }).fill('Browser autumn')

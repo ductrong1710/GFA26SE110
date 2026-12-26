@@ -48,7 +48,7 @@ self-registration, and commerce/cart flows. Gateway data synchronization is
 performed by the physical device. Farm and zone deletion is not offered because
 the backend integration does not support it.
 
-The fixtures in `src/data/mock/` remain for isolated unit tests and data-shape
+The fixtures in `tests/fixtures/mock/` remain for isolated unit tests and data-shape
 checks only. They are not imported by the authenticated application pages.
 
 ### Register and classify a gateway
@@ -108,9 +108,13 @@ hardware end-to-end run has been verified here.
 - `src/app/layouts/`, `providers/` and `config/` own the shell, shared workspace state, navigation and role configuration.
 - `src/features/<domain>/` contains each workflow's pages, components, queries, utilities and styles.
 - `src/shared/` contains the Axios client and session, query infrastructure, UI primitives and cross-feature components.
-- `src/data/mock/` contains fixtures. Static media lives in `src/assets/` and `public/`.
+- `tests/fixtures/mock/` contains fixtures. Static media lives in `src/assets/` and `public/`.
 
-See the [architecture guide](docs/FRONTEND_ARCHITECTURE.md), [refactor verification report](docs/FRONTEND_REFACTOR_REPORT.md) and [shared UI reference](src/shared/ui/README.md).
+See the [architecture guide](docs/FRONTEND_ARCHITECTURE.md), [refactor verification report](docs/archive/FRONTEND_REFACTOR_REPORT.md) and [shared UI reference](src/shared/ui/README.md).
+
+- [MF03 handover](docs/mf03/phase-06-acceptance.md), [open decisions](docs/mf03/pending-decisions.md) and [implementation history](docs/archive/MF03_IMPLEMENTATION_PLAN.md)
+- [MF04 crop support](docs/MF04.md)
+- [Historical frontend audit](docs/archive/FRONTEND_AUDIT.md)
 
 ## MF01 and MF02 handoff
 
@@ -184,3 +188,18 @@ Browser fixture: `node tests/device-bootstrap.browser.mjs` kiểm actual compone
 
 ### Setup Wizard
 ESP8266 card có một nút chính Thiết lập thiết bị; các thao tác cũ nằm trong Thông tin và cấu hình nâng cao. Ba bước: xác nhận serial/cảm biến/GPIO → chờ Pi và copy JSON → xem heartbeat/capability/ACK/kết quả kiểm thử. Dữ liệu lấy từ Backend; không nhập Farm/Zone/Node ID. Copy ở trong wizard, secret chỉ tồn tại khi mở và được che mặc định. Xem ../BackEnd/docs/DEVICE_SETUP_WORKFLOW.md cho cấu hình Admin một lần, lỗi và giới hạn end-to-end. Tests: device-setup.test.jsx và device-bootstrap.browser.mjs (API fixture 1440/768/390).
+
+### Thử báo cáo MF01 ngay trên công việc đang mở
+
+Trong Development, đặt `InstallationSimulation__JobId=1` trong `BackEnd/.env` (thay 1 bằng ID công việc lắp mới cần thử), rồi khởi động lại API. KTV phụ trách vào **Kiểm thử → Kiểm thử lắp đặt → Tạo dữ liệu mẫu → Tạo và lưu vào công việc**. Nút này ghi một lượt mô phỏng vào chính database mà API đang kết nối, kể cả khi dùng Supabase. Không cần đăng nhập lại trên cổng 5191.
+
+Khi thấy **Dữ liệu mẫu**, chọn **Chuyển sang báo cáo**. Vẫn cần ranh giới, xác minh hiện trường và ảnh. Gửi và duyệt báo cáo tác động đến công việc và thông báo thật. Mặc định chủ trại không thể xác nhận nghiệm thu bằng lượt mẫu. Để mở nghiệm thu và thanh toán, đặt thêm `InstallationSimulation__PaymentJobId=1` cùng ID trong `BackEnd/.env` và khởi động lại API Development. Sau khi Admin duyệt, chủ trại đọc cảnh báo và xác nhận riêng trong màn hình nghiệm thu. **PayOS có thể thu tiền thật.** Chọn **Xem hợp đồng và tình trạng thanh toán** để kiểm tra số tiền và mở liên kết. Thanh toán không kích hoạt quyền vận hành bằng báo cáo mẫu. Tắt cờ không hủy link đã cấp. Nếu muốn tiếp tục bằng kết quả thật, hãy để Admin trả báo cáo trước khi duyệt, thực hiện kiểm thử thật và gửi lại. Gỡ cấu hình trên và khởi động lại API để tắt chế độ này. Lịch sử đã lưu vẫn còn.
+
+### Thử cả nghiệm thu MF01 trên database tạm riêng
+
+1. Chạy `./scripts/Test-Postgres.ps1 -Configuration Release -InstallationSandbox` từ BackEnd bên cạnh FrontEnd. Sau `Sandbox ready` mở [đăng nhập thử nghiệm](http://127.0.0.1:5191/dang-nhap).
+2. Dùng tài khoản thử nghiệm `tech@example.test`. Kiểm tra dải màu vàng **MF01 · Dữ liệu thử nghiệm · PostgreSQL riêng**. Bấm **Mở công việc mẫu** và kéo đến **Kiểm thử lắp đặt** → **Tạo dữ liệu mẫu**. Dữ liệu mô phỏng kiểm thử toàn Farm với 4 DHT11 độc lập với công việc thật. Không cần mở phiên đo IoT mặt đất.
+3. Khi đủ 4/4, chọn **Chuyển sang báo cáo** rồi lập báo cáo hoàn thành, ghi chú và tải ảnh mẫu. Đổi sang `admin@example.com` để duyệt kỹ thuật rồi `owner@example.com` để nghiệm thu. Cả ba tài khoản dùng mật khẩu fixture `Test-password-123!` chỉ trên cổng 5191. Không dùng tài khoản hoặc ảnh thật.
+4. Đóng phiên theo hướng dẫn ở terminal hoặc chờ hai giờ. Chạy lại script để thử từ đầu. Bản build thông thường không có nút tạo dữ liệu. Luồng thử không khắc phục lỗi kết nối Pi hay timeout trên hệ thống thật.
+
+Kiểm tra tự động trên một phiên mới bằng Edge với `node e2e/installation-sandbox.mjs` sau khi đặt `MF01_SANDBOX_JOB` theo ID script in ra và `MF01_SANDBOX_OUTPUT` là thư mục ảnh kiểm tra. Kịch bản sẽ dùng hết công việc mẫu để kiểm tra cho tới bước nghiệm thu.

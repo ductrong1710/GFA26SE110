@@ -154,10 +154,11 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
           <Link to={'/app/device-incidents/new?electronicRentalId=' + row.id}>Báo sự cố thiết bị thuê</Link>}
       </SectionCard>
       {(row.acceptanceId || current || row.canCancel) && <SectionCard title="Thanh toán đợt 2 · Tiền thuê còn lại">
+        {row.sampleBasis && <p role="status"><strong>Nghiệm thu bằng dữ liệu mẫu.</strong> PayOS thu tiền thật. Dịch vụ chưa thể kích hoạt bằng báo cáo này.</p>}
         <ApiState vietnamese {...pay} />
         {historical && !current && !pay.loading && <p role="alert">Không tìm thấy giao dịch được chọn.</p>}
         {stage && !cancelled && <PaymentStatus status={stage} label={rentalPaymentLabels[stage] ?? stage} />}
-        {!cancelled && row.balanceVnd === 0 && <p role="status">{row.activatedAt ? 'Hợp đồng đã kích hoạt.' :
+        {!cancelled && !row.sampleBasis && row.balanceVnd === 0 && <p role="status">{row.activatedAt ? 'Hợp đồng đã kích hoạt.' :
           'Số dư 0 ₫. Hệ thống đang xử lý kích hoạt.'}</p>}
         {!cancelled && row.balanceVerifiedAt && <p role="status">Đã ghi nhận {formatVnd(row.balanceVnd)}. Bạn không cần thanh toán lại.</p>}
         {!cancelled && !row.admin && ['EXPIRED', 'LINK_CREATION_FAILED', 'RECONCILIATION_REQUIRED'].includes(stage) &&
@@ -171,7 +172,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
             <button className={actionButton} type="button" disabled={busy}
               onClick={() => run('/payments/' + current.orderCode + '/reconcile')}>Kiểm tra thanh toán với PayOS</button>}
           {canRetry && <button className={actionButton} type="button" disabled={busy} onClick={() => run('/checkout')}>Cấp lại liên kết thanh toán</button>}
-          {row.status === 'ACTIVATION_REQUIRED' && <button className={actionButton} type="button" disabled={busy} onClick={() => run('/activate')}>Thử kích hoạt lại</button>}
+          {!row.sampleBasis && row.status === 'ACTIVATION_REQUIRED' && <button className={actionButton} type="button" disabled={busy} onClick={() => run('/activate')}>Thử kích hoạt lại</button>}
           {row.admin && row.canCancel && !historical && <button className={actionButton + ' app-ui-button--danger'} type="button" disabled={busy}
             onClick={() => { setCancelError(''); setCancelReason(''); setContactOutcome(''); setCancelOpen(true) }}>Hủy hợp đồng</button>}
         </div>

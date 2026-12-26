@@ -92,3 +92,32 @@ test('keeps the connection step mounted while the saved snapshot is refreshing',
   expect(screen.getByRole('button', { name: 'Copy cấu hình ESP8266' }).disabled).toBe(true)
   expect(screen.getByText('Farm A · Zone B · Công việc #42')).toBeTruthy()
 })
+
+test('a managed move keeps the technician on SmartFarm and waits for a real acknowledgement', async () => {
+  const view = { ...base, bootstrapReady: true, configuration: { configuration: { setupSensors: [], sensors: [] } },
+    checks: [...base.checks, { code: 'redeployment', status: 'WAITING', label: 'Tái cấp phát qua Raspberry Pi', message: 'Chờ xác thực.' }] }
+  vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('hardware-catalog') ? hardware : view)
+  const get = vi.spyOn(api, 'get')
+  render(<DeviceSetupWizard jobId={42} gateway={{ serialId: 11 }} onClose={() => {}} />)
+  await screen.findByText('Tái cấp phát qua Raspberry Pi')
+  expect(screen.queryByText(/Quick Setup/)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Copy cấu hình ESP8266' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra thiết bị' }))
+  expect(screen.getByRole('button', { name: 'Hoàn tất thiết lập' }).disabled).toBe(true)
+  expect(get).not.toHaveBeenCalled()
+})
+
+test('an approved transfer offers wireless pairing for this serial without manual bootstrap', async () => {
+  const view = { ...base, configuration: { version: 5, configuration: { setupSensors: [{ serialId: 25 }], sensors: [] } },
+    checks: [...base.checks, { code: 'wirelessTransfer', status: 'WAITING', label: 'Tái cấp phát sang Raspberry Pi khác', message: 'Giữ FLASH 3 giây.' }] }
+  const request = vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('hardware-catalog') ? hardware :
+    path.endsWith('/wireless') ? { status: 'FOUND', sessionId: 'abc', candidates: ['ABC123'] } : view)
+  render(<DeviceSetupWizard jobId={42} gateway={{ serialId: 11 }} onClose={() => {}} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Ghép ESP8266 với Pi mới' }))
+  await screen.findByRole('button', { name: 'Chọn ESP8266 ABC123' })
+  expect(request).toHaveBeenCalledWith('/api/installation-jobs/42/device-setup/11/wireless',
+    expect.objectContaining({ method: 'POST', body: { action: 'start' } }))
+  expect(screen.queryByText(/Quick Setup/)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Copy cấu hình ESP8266' })).toBeNull()
+  expect(request.mock.calls.some(([path]) => path.endsWith('/bootstrap'))).toBe(false)
+})

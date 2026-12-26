@@ -1,5 +1,5 @@
 import { farmColor, sensorColor, sensorType, zoneColor } from '../../../shared/utils/mapColors.js'
-import { useMemo, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { hasPosition, positionStatus } from '../utils/installationPlacement'
 import { displayVietnameseTime as time } from '../../../shared/utils/display'
 import { measurementLabels } from '../api/installationHardware'
@@ -70,9 +70,16 @@ function ZoneDevices({ zone, devices, wiring, activeSerial, onSelect }) {
   </section>
 }
 
-export default function InstallationPlacementMap({ view, selectedZone, onZoneSelect, installedOnly = false, preview, previewDevice, onPick, outside, gps, locate, children }) {
+export default function InstallationPlacementMap({ view, selectedZone, onZoneSelect, onDeviceSelect, installedOnly = false, preview, previewDevice, onPick, outside, gps, locate, children }) {
   const previewColor = previewDevice ? sensorColor(previewDevice) : '#245b91'
   const [activeSerial, setActiveSerial] = useState(null)
+  // Keep Leaflet's listener stable while the placement form edits its draft.
+  const onSelectRef = useRef(onDeviceSelect)
+  useLayoutEffect(() => { onSelectRef.current = onDeviceSelect }, [onDeviceSelect])
+  const selectPoint = useCallback(serialId => {
+    setActiveSerial(serialId)
+    onSelectRef.current?.(serialId)
+  }, [])
   const [preferredLayer, setPreferredLayer] = useState('actual')
   const { surveyGeometry: survey, farmBoundary, zones, devices } = view
   const zoneNames = new Map(zones.map(zone => [zone.id, zone.name]))
@@ -167,7 +174,7 @@ export default function InstallationPlacementMap({ view, selectedZone, onZoneSel
       <span role="status">{selected && selected.name + ' · '}{installed.length ? installed.length + ' thiết bị đã xác nhận vị trí' : 'Chưa có thiết bị đã xác nhận vị trí'}</span>
     </div>
     <div className="installation-overview-layout" data-layer={mode} style={{ '--placement-color': previewColor }}>
-      <FarmZoneMap {...map} recenterToFarm acceptance activePointId={activeDevice?.serialId} onPointSelect={setActiveSerial}
+      <FarmZoneMap {...map} recenterToFarm acceptance activePointId={activeDevice?.serialId} onPointSelect={selectPoint}
         selectedZoneId={selected?.id} showZonePicker={false} onSelect={onZoneSelect ? id => onZoneSelect(String(id)) : undefined}
         locationEditor={onPick || preview ? { preview, onPick, outside, gps, locate,
           hiddenPointId: preview ? previewDevice?.serialId : undefined } : undefined} livePointDetails={livePointDetails} />

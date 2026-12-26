@@ -72,6 +72,18 @@ it('lets the owner open the live balance link without checkout or cancellation a
   expect(screen.queryByRole('button', { name: 'Hủy hợp đồng' })).toBeNull()
 })
 
+it('warns about real payment for a sample and keeps the owner link and role boundaries', async () => {
+  renderAgreement({ ...agreement, admin: false, canConfirm: false, sampleBasis: true,
+    acceptanceId: 12, status: 'WAITING_BALANCE', paymentStage: 'PENDING' }, [
+    { orderCode: 53, amountVnd: 115500, status: 'PENDING', actualLinkExpiresAt: new Date(Date.now() + 60000).toISOString(),
+      checkoutUrl: 'https://checkout.invalid/53' },
+  ])
+  expect(await screen.findByText(/PayOS thu tiền thật/)).toBeTruthy()
+  expect((await screen.findByRole('link', { name: 'Mở liên kết thanh toán' })).getAttribute('href')).toBe('https://checkout.invalid/53')
+  expect(screen.queryByRole('button', { name: 'Cấp lại liên kết thanh toán' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Thử kích hoạt lại' })).toBeNull()
+})
+
 it('requires a meaningful cancellation reason and posts the selected contact outcome', async () => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }

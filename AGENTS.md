@@ -34,3 +34,10 @@ Mỗi bước ghi rõ đối tượng, tiền điều kiện, trường biểu m
 - Áp dụng cách ly SMTP cho Unit Test, Integration Test, E2E và mọi thao tác kiểm thử trình duyệt do Codex thực hiện. Dùng API mock, TestMailbox hoặc SMTP giả trên loopback không TLS và không xác thực, kể cả khi email phát sinh từ worker. Dùng địa chỉ hư cấu thuộc miền dành riêng như `example.test`.
 - Dùng [harness kiểm thử trình duyệt](README.md#browser-verification-with-a-disposable-database) khi cần API thật. Trước khi thử luồng ghi dữ liệu, xác minh trình duyệt trỏ đến API và database tạm của đúng lượt chạy. Nếu thiếu môi trường an toàn, dừng và báo cáo.
 - Xem `localhost:8081`, Cloudflare Tunnel và Backend Docker đang phục vụ người dùng là môi trường nghiệp vụ. Chỉ chẩn đoán ở chế độ đọc, kể cả khi URL là localhost. Chỉ thử Gmail thật khi người dùng cho phép rõ ràng và xác nhận người nhận.
+
+## Sử dụng Graphify và Ponytail
+
+- Luôn dùng skill Graphify khi đọc và phân tích mã. Tra đồ thị của đúng nhánh để xác định nơi gọi và các thành phần phụ thuộc, rồi đối chiếu với mã nguồn hiện tại. Nếu đồ thị thiếu hoặc cũ, kiểm tra trực tiếp các phần liên quan và nêu giới hạn.
+- Luôn dùng skill Ponytail khi chỉnh sửa, tối ưu hoặc dọn dẹp mã. Ưu tiên thay đổi nhỏ nhất đáp ứng đủ yêu cầu, tái sử dụng thành phần sẵn có và tránh thêm mã dư thừa.
+- Giữ nguyên nghiệp vụ, logic và phân quyền trừ khi người dùng yêu cầu thay đổi cụ thể.
+- Sau khi sửa, chạy kiểm thử đúng phạm vi ảnh hưởng, báo cáo kết quả thực tế và ghi rõ phần chưa xác minh.

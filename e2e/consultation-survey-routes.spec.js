@@ -106,6 +106,38 @@ async function scenario(page, baseURL, { channel = 'ONLINE', reports = [], actor
   return state
 }
 
+for (const width of [390, 768, 1440]) {
+  test('Installation date and time survive clicking away and reopening the draft at ' + width, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width, height: 844 })
+    const state = await scenario(page, baseURL)
+    await page.goto(edit)
+    const input = page.getByLabel('Thời gian lắp đặt mong muốn')
+    await page.getByLabel('Nhu cầu giám sát').fill('tư vấn cho tôi')
+    await input.evaluate(element => element.scrollIntoView({ block: 'end' }))
+    const calendar = page.locator('.online-installation-host .ant-picker-dropdown:visible')
+    await input.focus()
+    await expect(calendar).toBeInViewport()
+    await input.press('Escape')
+    await expect(calendar).toBeHidden()
+    const picker = page.locator('.online-report-installation-picker')
+    await picker.click({ position: { x: (await picker.boundingBox()).width - 18, y: 20 } })
+    await expect(calendar).toBeInViewport()
+    await calendar.locator('.ant-picker-header-next-btn').click()
+    const day = calendar.locator('.ant-picker-cell-in-view[title$="-15"]')
+    const date = (await day.getAttribute('title')).split('-').reverse().join('/')
+    await day.click()
+    const columns = calendar.locator('.ant-picker-time-panel-column')
+    await columns.first().getByText('09', { exact: true }).click()
+    await columns.last().getByText('30', { exact: true }).click()
+    await page.getByLabel('Tên trang trại').click()
+    await expect(input).toHaveValue(date + ' 09:30')
+    await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click()
+    await expect.poll(() => state.saves).toBe(1)
+    await page.reload()
+    await expect(input).toHaveValue(date + ' 09:30')
+  })
+}
+
 for (const channel of ['ONLINE', 'ON_SITE']) {
   test(`tìm địa chỉ trên bản đồ khảo sát ${channel}`, async ({ page, baseURL }) => {
     const zoneBoundary = { type: 'Polygon', coordinates: [[[106.704, 10.722], [106.712, 10.722],
@@ -129,6 +161,7 @@ for (const channel of ['ONLINE', 'ON_SITE']) {
       const query = new URL(route.request().url()).searchParams.get('q')
       requests.push(query)
       if (query === 'Cần Thơ' && requests.filter(value => value === query).length === 2) await stale
+      if (query === 'Chưa cấu hình') return route.fulfill({ status: 503, json: { success: false, message: 'Unavailable' } })
       if (query === 'Mất kết nối') return route.abort('internetdisconnected')
       await route.fulfill({ json: { success: true, data: matches[query] ? [matches[query]] : [] } })
     })
@@ -144,6 +177,12 @@ for (const channel of ['ONLINE', 'ON_SITE']) {
     const suggestions = map.getByRole('list', { name: 'Địa chỉ gợi ý' })
     const leaflet = map.locator('.online-report-leaflet')
     await expect(input).toBeVisible()
+    await page.context().grantPermissions(['geolocation'], { origin: new URL(baseURL).origin })
+    await page.context().setGeolocation({ latitude: 10.731, longitude: 106.711, accuracy: 7 })
+    await map.getByRole('button', { name: 'Xác định vị trí hiện tại' }).click()
+    await expect(map.getByText(/Vị trí của bạn: 10.731000, 106.711000/)).toBeVisible()
+    await expect(leaflet.locator('.online-map-location-marker')).toBeVisible()
+    expect(state.saves).toBe(0)
     const initialMap = await leaflet.boundingBox()
 
     await input.fill('Ba')
@@ -186,6 +225,8 @@ for (const channel of ['ONLINE', 'ON_SITE']) {
 
     await input.fill('zzqxkhongtontai')
     await expect(map.getByText(/Không tìm thấy địa chỉ phù hợp/)).toBeVisible()
+    await input.fill('Chưa cấu hình')
+    await expect(map.getByText(/Dịch vụ tìm địa chỉ chưa được cấu hình/)).toBeVisible()
     await input.fill('Mất kết nối')
     await expect(map.getByText(/Không thể kết nối đến dịch vụ tìm kiếm/)).toBeVisible()
     await input.fill('https://maps.google.com/?q=13,106.75')
@@ -214,7 +255,12 @@ test('tìm địa chỉ giữ nguyên polygon đang vẽ của khảo sát trự
   await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click()
   const map = page.locator('.online-report-grid .online-report-leaflet').first()
   await expect(page.getByRole('button', { name: 'Định vị trang trại', exact: true })).toBeDisabled()
+  await page.context().grantPermissions(['geolocation'], { origin: new URL(baseURL).origin })
+  await page.context().setGeolocation({ latitude: 10.72, longitude: 106.7, accuracy: 5 })
   await page.getByRole('button', { name: 'Xác định vị trí hiện tại', exact: true }).click()
+  await expect(page.getByText(/Vị trí của bạn: 10.720000, 106.700000/)).toBeVisible()
+  await expect(map.locator('.online-map-location-marker')).toBeVisible()
+  expect(state.saves).toBe(0)
   await expect(page.getByText('Chế độ trực tuyến không dùng GPS của AE để xác định trang trại.')).toBeVisible()
   await page.getByRole('button', { name: 'Vẽ ranh giới trang trại', exact: true }).click()
   await map.click({ position: { x: 170, y: 155 } })

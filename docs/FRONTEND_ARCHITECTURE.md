@@ -8,7 +8,7 @@ Sau khi ẩn, chọn bút chì để sửa SKU hoặc mở **Xem chi tiết** r�
 
 Kiểm tra bằng `e2e/inventory-actions.spec.js` với API và PostgreSQL thử nghiệm riêng.
 
-Tài liệu mô tả source tại `9762b4ffd82882aafb50aaf97a17b44469847d9e`, tiếp quản ngày 09/12/2026. Đây là cấu trúc đang triển khai; các ngoại lệ phụ thuộc được ghi riêng. [Báo cáo xác minh](FRONTEND_REFACTOR_REPORT.md) phân biệt code tồn tại với bằng chứng chạy.
+Tài liệu mô tả source tại `9762b4ffd82882aafb50aaf97a17b44469847d9e`, tiếp quản ngày 09/12/2026. Đây là cấu trúc đang triển khai; các ngoại lệ phụ thuộc được ghi riêng. [Báo cáo xác minh](archive/FRONTEND_REFACTOR_REPORT.md) phân biệt code tồn tại với bằng chứng chạy.
 
 ## Cây source và trách nhiệm
 
@@ -33,7 +33,7 @@ src/
     ui/                    Reusable page/form/table primitives
     utils/                 Geometry, formatting, time, maps, toast
   assets/                  Bundled media
-  data/mock/               Isolated test fixtures
+tests/fixtures/mock/       Isolated test fixtures
 public/                    Assets addressed by public URL
 ```
 
@@ -74,7 +74,7 @@ A feature creates only the subfolders it uses: `pages`, `components`, `hooks`, `
 
 `shared/api/index.js` creates the common client using public Vite configuration in `app/config/api.js`. `apiClient.js` and `session.js` handle transport/session behavior; `authStorage.js` owns auth persistence. Feature API modules contain domain operations where extracted, while many existing pages/components still call `api` directly. This is not a completed per-feature service-layer migration.
 
-`shared/hooks/useApiQuery.js` owns request-key driven query state, cancellation, reload and optional polling; it preserves the requested data snapshot and avoids polling hidden documents. Local forms use React state/ref/effect, and shared workspace state uses the existing contexts. Draft helpers are domain-owned, for example consultation `reportDraft.js`, installation `installationPlacementDraft.js` and incident `incidentDraft.js`. Keep identity, request keys, cancellation, polling cadence and draft scope stable when moving code. Fixtures under `data/mock` are for isolated tests, not an application fallback for API failures.
+`shared/hooks/useApiQuery.js` owns request-key driven query state, cancellation, reload and optional polling; it preserves the requested data snapshot and avoids polling hidden documents. Local forms use React state/ref/effect, and shared workspace state uses the existing contexts. Draft helpers are domain-owned, for example consultation `reportDraft.js`, installation `installationPlacementDraft.js` and incident `incidentDraft.js`. Keep identity, request keys, cancellation, polling cadence and draft scope stable when moving code. Fixtures under `tests/fixtures/mock` are for isolated tests, not an application fallback for API failures.
 
 ## CSS và lazy loading
 

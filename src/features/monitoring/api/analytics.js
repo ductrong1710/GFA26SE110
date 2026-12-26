@@ -23,15 +23,17 @@ export function readingThreshold(value, channel) {
 }
 
 export function analyticsReadings(operations, workspace) {
+  const zones = new Map(workspace.zones.map(zone => [zone.id, zone]))
+  const types = new Map((operations.sensorTypes ?? []).map(type => [type.id, type]))
   const receipts = new Map((operations.syncReceipts ?? []).map((receipt) => [receipt.readingId, receipt.receivedAt]))
   const nodes = new Map(operations.sensorNodes.map((node) => [node.id, node]))
   const channels = new Map((operations.sensorChannels ?? []).map((channel) => [channel.id, channel]))
   return (operations.readings ?? []).filter(({ isValid, value }) => isValid && Number.isFinite(value)).map((reading) => {
     const channel = channels.get(reading.sensorChannelId), node = nodes.get(channel?.sensorNodeId)
-    const zone = workspace.zones.find(({ id }) => id === node?.zoneId)
+    const zone = zones.get(node?.zoneId)
     return { ...reading, receivedAt: receipts.get(reading.id) ?? reading.receivedAt, channel, node, zone,
       stale: channel ? channel.dataTimeoutMinutes != null && Date.now() - Date.parse(reading.measuredAt) > channel.dataTimeoutMinutes * 60000 : true,
-      type: (operations.sensorTypes ?? []).find(({ id }) => id === channel?.sensorTypeId), farmId: zone?.farmId }
+      type: types.get(channel?.sensorTypeId), farmId: zone?.farmId }
   }).filter(({ channel, node, zone, type }) => channel && node && zone && type)
 }
 
@@ -48,12 +50,17 @@ function readingStats(rows = []) {
 export function selectAnalytics(operations, workspace, filters) {
   const error = validateAnalyticsRange(filters)
   const zones = workspace.zones.filter(({ farmId }) => farmId === Number(filters.farmId))
-  const nodes = operations.sensorNodes.filter((node) => zones.some(({ id }) => id === node.zoneId) && (!filters.zoneId || node.zoneId === Number(filters.zoneId)))
+  const zoneIds = new Set(zones.map(zone => zone.id))
+  const nodes = operations.sensorNodes.filter((node) => zoneIds.has(node.zoneId) && (!filters.zoneId || node.zoneId === Number(filters.zoneId)))
   const start = parseAnalyticsTime(filters.from), end = parseAnalyticsTime(filters.to)
   const rows = error ? [] : analyticsReadings(operations, workspace).filter((reading) => reading.farmId === Number(filters.farmId)
     && (!filters.zoneId || reading.zone.id === Number(filters.zoneId)) && (!filters.sensorId || reading.node.id === Number(filters.sensorId))
     && (!filters.typeId || reading.type.id === Number(filters.typeId)) && (filters.includeBuffered || reading.receivedAt)
     && Date.parse(reading.measuredAt) >= start && Date.parse(reading.measuredAt) <= end).sort((a, b) => b.measuredAt.localeCompare(a.measuredAt) || b.id - a.id)
+  return summarizeRows(operations, filters, rows, zones, nodes, error)
+}
+
+function summarizeRows(operations, filters, rows, zones, nodes, error) {
   const latest = [...new Map([...rows].reverse().map((row) => [row.sensorChannelId, row])).values()]
   const stats = readingStats(rows)
   const channels = [...new Map(rows.map(({ channel }) => [channel.id, channel])).values()]
@@ -70,20 +77,25 @@ export function hourlySeries(rows, range) {
     const hour = Math.floor(Date.parse(row.measuredAt) / 3600000) * 3600000
     if (!buckets.has(hour)) buckets.set(hour, new Map())
     const channels = buckets.get(hour)
-    if (!channels.has(row.sensorChannelId)) channels.set(row.sensorChannelId, [])
-    channels.get(row.sensorChannelId).push(row.value)
+    if (!channels.has(row.sensorChannelId)) channels.set(row.sensorChannelId, { sum: 0, count: 0 })
+    const bucket = channels.get(row.sensorChannelId)
+    bucket.sum += row.value
+    bucket.count++
   }
   return Array.from({ length: Math.floor((end - start) / 3600000) + 1 }, (_, index) => {
     const at = start + index * 3600000, channels = buckets.get(at)
-    return { at, value: channels ? average([...channels.values()].map(average)) : null, channels: channels?.size ?? 0 }
+    return { at, value: channels ? average([...channels.values()].map(bucket => bucket.sum / bucket.count)) : null, channels: channels?.size ?? 0 }
   })
 }
 
 export function engineerOverview(operations, workspace, alerts, farmId, zoneId = '') {
   const filters = { ...ANALYTICS_DEFAULT_RANGE, farmId, zoneId }
   const base = selectAnalytics(operations, workspace, filters)
+  // The farm selection already validated, scoped and sorted these rows.
+  const byType = Map.groupBy(base.rows, row => row.type.id)
   const metrics = (operations.sensorTypes ?? []).map((type) => {
-    const data = selectAnalytics(operations, workspace, { ...filters, typeId: type.id })
+    const data = summarizeRows(operations, { ...filters, typeId: type.id }, byType.get(type.id) ?? [],
+      base.zones, base.nodes, base.error)
     const fresh = data.latest.filter((row) => row.node.isActive && row.node.status === 'ONLINE' && row.channel.isActive && (row.channel.dataTimeoutMinutes == null || Date.now() - Date.parse(row.measuredAt) <= row.channel.dataTimeoutMinutes * 60000))
     return { ...type, ...data, currentAverage: average(fresh.map(({ value }) => value)), contributing: fresh.length }
   })

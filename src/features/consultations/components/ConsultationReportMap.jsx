@@ -33,6 +33,9 @@ export default function ConsultationReportMap({ farm, zones, selected, onSelect,
   const initialDraft = useRef(resumeDraft)
   const editingOriginal = useRef(null)
   const locationMarker = useRef(null)
+  const gpsRequest = useRef(0)
+  const [locating, setLocating] = useState(false)
+  const [gpsNotice, setGpsNotice] = useState('')
   const confirmedMarkers = useRef(new Map())
   const pendingMarker = useRef(null)
   const confirmedPolyline = useRef(null)
@@ -119,6 +122,7 @@ export default function ConsultationReportMap({ farm, zones, selected, onSelect,
       pendingPolyline.current = null
       draggingMarker.current = false
       snapshotFramed.current = false
+      gpsRequest.current += 1
       map.remove()
     }
   }, [])
@@ -414,21 +418,50 @@ export default function ConsultationReportMap({ farm, zones, selected, onSelect,
   }, [selected, editing])
 
   function locateFarmPosition() {
-    if (!globalThis.isSecureContext) { addressSearch.setSearchError('Định vị yêu cầu HTTPS hoặc localhost.'); return }
-    if (!navigator.geolocation) { addressSearch.setSearchError('Trình duyệt không hỗ trợ định vị.'); return }
-    navigator.geolocation.getCurrentPosition(({ coords, timestamp }) => {
-      if (![coords.longitude, coords.latitude, coords.accuracy, timestamp].every(Number.isFinite)) {
-        addressSearch.setSearchError('Thiết bị trả về vị trí tham chiếu không hợp lệ.'); return
-      }
-      onFarmPosition?.({ longitude: coords.longitude, latitude: coords.latitude, accuracy: coords.accuracy,
-        collectedAt: new Date(timestamp).toISOString(), source: 'GPS' })
-      locate(coords.latitude, coords.longitude)
-      addressSearch.setSearchError('')
-    }, () => addressSearch.setSearchError('Không thể xác định vị trí trang trại. Hãy kiểm tra quyền vị trí rồi thử lại.'),
-    { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 })
+    addressSearch.closeSearch()
+    setGpsNotice('')
+    if (!globalThis.isSecureContext) {
+      setGpsNotice('Định vị yêu cầu HTTPS hoặc localhost. Trên điện thoại, hãy mở trang bằng HTTPS.')
+      return
+    }
+    if (!navigator.geolocation) { setGpsNotice('Trình duyệt không hỗ trợ định vị.'); return }
+    const id = ++gpsRequest.current
+    setLocating(true)
+    const fail = failure => {
+      if (id !== gpsRequest.current) return
+      setLocating(false)
+      setGpsNotice(failure?.code === 1
+        ? 'Quyền vị trí bị từ chối. Hãy cho phép trang web truy cập vị trí và bật định vị trên thiết bị.'
+        : failure?.code === 3 ? 'Định vị quá thời gian. Kiểm tra tín hiệu GPS và thử lại.'
+          : 'Không xác định được vị trí. Kiểm tra dịch vụ vị trí và kết nối mạng trên thiết bị.')
+    }
+    try {
+      navigator.geolocation.getCurrentPosition(({ coords, timestamp }) => {
+        if (id !== gpsRequest.current) return
+        const { latitude, longitude, accuracy } = coords
+        if (![latitude, longitude, accuracy, timestamp].every(Number.isFinite) || accuracy < 0 ||
+            !validateLatitude(latitude) || !validateLongitude(longitude) || !Number.isFinite(new Date(timestamp).getTime())) {
+          fail()
+          return
+        }
+        // Only an on-site survey without an existing boundary may record the farm position.
+        if (allowGpsLocate && !farmReadOnly && !latest.current.farm.boundary && !farm.boundary) {
+          onFarmPosition?.({ longitude, latitude, accuracy, collectedAt: new Date(timestamp).toISOString(), source: 'GPS' })
+          locate(latitude, longitude)
+        } else {
+          showLocation(latitude, longitude)
+        }
+        setGpsNotice('Vị trí của bạn: ' + latitude.toFixed(6) + ', ' + longitude.toFixed(6) +
+          ' · Độ chính xác khoảng ' + Math.round(accuracy) + ' m.' +
+          (allowGpsLocate ? '' : ' Chế độ trực tuyến không dùng GPS của AE để xác định trang trại.'))
+      }, fail, { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 })
+    } catch { fail() }
   }
 
   function showLocation(lat, lng, extent) {
+    gpsRequest.current += 1
+    setLocating(false)
+    setGpsNotice('')
     const map = mapRef.current
     const [west, north, east, south] = extent ?? []
     if ([west, north, east, south].every(Number.isFinite) && validateLatitude(north) && validateLatitude(south) &&
@@ -487,25 +520,12 @@ export default function ConsultationReportMap({ farm, zones, selected, onSelect,
           label={selected === 'farm' ? 'Xóa ranh giới trang trại' : 'Xóa ranh giới khu vực'}
           disabled={drawingActive || Boolean(editing || fieldBoundary)} onClick={() => onDeleteBoundary(selected)} />}
       </>}
-        {!readOnly && <MapTool
-          icon="target"
-          label={!farm.boundary
-            ? 'Xác định vị trí hiện tại'
-            : selected !== 'farm' && zones.find(zone => zone.key === selected)?.boundary
-              ? 'Quay về khu vực đang chọn'
-              : 'Quay về trang trại'}
+        {!readOnly && <MapTool icon="target" label={locating ? 'Đang xác định vị trí…' : 'Xác định vị trí hiện tại'}
+          disabled={Boolean(locating || drawingActive || editing)} onClick={locateFarmPosition} />}
+        {!readOnly && farm.boundary && <MapTool icon="focus"
+          label={selected !== 'farm' && chosenBoundary ? 'Quay về khu vực đang chọn' : 'Quay về trang trại'}
           disabled={Boolean(drawingActive || editing)}
-          onClick={() => {
-            if (farm.boundary) {
-              const chosenZone = selected !== 'farm' ? zones.find(zone => zone.key === selected)?.boundary : null
-              fit(chosenZone ? selected : 'farm')
-              return
-            }
-            if (allowGpsLocate) locateFarmPosition()
-            else {
-              setError('Chế độ trực tuyến không dùng GPS của AE để xác định trang trại.')
-            }
-          }} />}
+          onClick={() => fit(chosenBoundary ? selected : 'farm')} />}
         {!surveyModal && <MapTool icon={expanded ? 'close' : 'expand'} label={expanded ? 'Thu gọn bản đồ' : 'Mở rộng bản đồ'} pressed={expanded}
           onClick={() => setExpanded(!expanded)} />}
       </div>}
@@ -513,6 +533,7 @@ export default function ConsultationReportMap({ farm, zones, selected, onSelect,
         <small className="online-map-zoom-note">Đã đạt độ chi tiết tối đa của ảnh vệ tinh.</small>}
     </div>
     {installationSnapshot && !surveyModal && <p>Ranh giới trang trại và các khu vực canh tác theo báo cáo khảo sát đã duyệt.</p>}
+    {!readOnly && (locating || gpsNotice) && <p role="status">{locating ? 'Đang xác định vị trí…' : gpsNotice}</p>}
     {!readOnly && <output ref={previewArea} hidden />}
     {(editing || drawingActive || error || draftError) && <div className="online-map-footer">
       {editing && <div className="online-map-drawing">

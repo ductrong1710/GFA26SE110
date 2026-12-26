@@ -1,9 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render as renderComponent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render as renderComponent, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import InstallationJobsPage, { InstallationJobDetailPage, InstallationWorkspacePage } from '../src/features/installations/pages/InstallationJobsPage'
 import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
 import InstallationGroundTests from '../src/features/installations/components/InstallationGroundTests'
+import InstallationTests from '../src/features/installations/components/InstallationTests'
 import InstallationFieldWork from '../src/features/installations/components/InstallationFieldWork'
 import ZonePlacement from '../src/features/installations/components/ZonePlacement'
 import AutomaticSetupStatus from '../src/features/installations/components/AutomaticSetupStatus'
@@ -11,6 +12,7 @@ import FarmDeviceLink from '../src/features/installations/components/FarmDeviceL
 import InstallationPlacementMap from '../src/features/installations/components/InstallationPlacementMap'
 import { FieldDialog } from '../src/features/installations/components/FieldDialog'
 import { api } from '../src/shared/api'
+import { timeoutMessage } from '../src/shared/utils/errorMessage.js'
 import { PERMISSIONS as P } from '../src/app/config/permissions'
 
 vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ user: { id: 9 }, can: permission => permission === P.INSTALLATIONS_WORK }) }))
@@ -367,6 +369,53 @@ it.each([null, 5])('submits the selected sensor fault without asking for the spa
   expect(change).toHaveBeenCalledWith('/devices/1/faults', { reason: 'Không có tín hiệu', images: [], replacementSerialId: selectedSpareId })
 })
 
+it('restores the sole main gateway and saved positions without overwriting GPS or guessing a digital pin', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  const shape = { confirmedOnSite: true, boundary: { type: 'Polygon', coordinates: [[[106, 10], [107, 10], [107, 11], [106, 11], [106, 10]]] } }
+  const gateway = { zoneId: 1, lineId: 1, serialId: 11, serial: 'ESP-11', name: 'NodeMCU', sensorBoardCode: 'BOARD',
+    deploymentRole: 'SENSOR_GATEWAY', positionConfirmed: true, latitude: 10.2, longitude: 106.3, notes: 'Gateway A' }
+  const sensor = { ...gateway, deploymentRole: 'SENSOR', serialId: 15, serial: 'DHT-15', name: 'DHT11', driverCode: 'DHT11',
+    latitude: 10.25, rawGpsLatitude: 10.24, rawGpsLongitude: 106.29, positionAdjustmentReason: 'Cạnh luống', notes: 'Vườn A' }
+  const view = { revision: 8, zones: [{ id: 1, name: 'Zone A' }], actualGeometry: { farm: shape, zones: [{ zoneId: 1, shape }] },
+    faults: [{ serialId: 12 }], devices: [gateway, sensor, { ...gateway, serialId: 12, serial: 'FAULTY' },
+      { ...gateway, serialId: 13, serial: 'SPARE', lineId: null }, { ...gateway, serialId: 14, serial: 'OTHER', zoneId: 2 }] }
+  const request = vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('catalog')
+    ? { drivers: [{ code: 'DHT11', signal: 'DIGITAL' }],
+      boards: [{ code: 'BOARD', pins: ['GPIO4', 'GPIO5'].map(code => ({ code, label: code, signal: 'DIGITAL' })) }] }
+    : { ...view, revision: 9 })
+  render(<ZonePlacement view={view} path="/field" setPending={vi.fn()} reload={vi.fn()} workspaceLink="/workspace" />)
+  expect(screen.getByLabelText('Sensor Gateway').closest('.placement-picker').textContent).toContain('ESP-11')
+  screen.getByText('Vị trí đã lưu · 10.2, 106.3')
+  fireEvent.click(screen.getByRole('button', { name: 'Chỉnh sửa Gateway' }))
+  expect(screen.getByLabelText('Vĩ độ').value).toBe('10.2')
+  expect(screen.getByRole('textbox').value).toBe('Gateway A')
+  expect(screen.getByRole('button', { name: 'Cập nhật' }).disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Hủy' }))
+  fireEvent.click(screen.getByRole('button', { name: /DHT-15.*Chọn chân nối/ }))
+  await screen.findByRole('option', { name: 'GPIO4' })
+  expect(screen.getByLabelText('Vĩ độ').value).toBe('10.25')
+  expect(screen.getByLabelText('Chân kết nối').value).toBe('')
+  const save = screen.getByRole('button', { name: 'Lưu kết nối' })
+  expect(save.disabled).toBe(true)
+  fireEvent.change(screen.getByLabelText('Chân kết nối'), { target: { value: 'GPIO5' } })
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Ghi chú mới' } })
+  vi.spyOn(window, 'confirm').mockReturnValue(false)
+  fireEvent.click(screen.getByRole('button', { name: /Thực tế .*ESP-11/ }))
+  expect(window.confirm).toHaveBeenCalledOnce()
+  expect(screen.getByRole('textbox').value).toBe('Ghi chú mới')
+  const writes = () => request.mock.calls.filter(([, options]) => options?.method === 'PUT')
+  expect(writes()).toHaveLength(0)
+  fireEvent.click(save)
+  await waitFor(() => expect(writes()).toHaveLength(2))
+  expect(writes()[0][1].body).toMatchObject({ expectedRevision: 8, latitude: 10.25, longitude: 106.3,
+    rawGpsLatitude: 10.24, rawGpsLongitude: 106.29, positionAdjustmentReason: 'Cạnh luống' })
+  expect(writes()[0][1].timeout).toBeUndefined()
+  expect(writes()[1][0]).toMatch(/\/reports\/draft$/)
+  expect(writes()[1][1].retry).toBe(false)
+  expect(writes()[1][1].timeout).toBeGreaterThanOrEqual(60_000)
+  expect(writes()[1][1].body).toMatchObject({ expectedRevision: 9, wiring: [{ sensorSerialId: 15, gatewaySerialId: 11, pin: 'GPIO5' }] })
+})
+
 it('shows only the selected gateway connections and allows direct editing after installation', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   const shape = { confirmedOnSite: true, boundary: { type: 'Polygon', coordinates: [[[106, 10], [107, 10], [107, 11], [106, 10]]] } }
@@ -385,6 +434,11 @@ it('shows only the selected gateway connections and allows direct editing after 
     const popup = document.getElementById(gateway.getAttribute('aria-controls')).parentElement
     fireEvent.click([...popup.querySelectorAll('.placement-serial')].find(el => el.textContent === serial))
   }
+  expect(gateway.closest('.placement-picker').textContent).toContain('Chọn Sensor Gateway')
+  fireEvent.click(screen.getByRole('button', { name: /Thực tế .*SN-5/ }))
+  expect(gateway.closest('.placement-picker').textContent).toContain('SN-2')
+  screen.getByText('Chỉnh sửa kết nối cảm biến · SN-5')
+  fireEvent.click(screen.getByRole('button', { name: 'Hủy chỉnh sửa SN-5' }))
   chooseGateway('SN-1')
   expect(screen.queryByRole('combobox', { name: 'Cảm biến' })).toBeNull()
   screen.getByRole('button', { name: 'Chỉnh sửa SN-3' })
@@ -422,13 +476,22 @@ it('prioritizes pending manual checks and returns to the first one from the chec
     zones: [], devices: [], faults: [], requirements: [], reports: [], surveyGeometry: { zones: [{ id: 8 }] },
     verification: { checks, results: [{ id: 0, outcome: 'VERIFIED', verifiedAt: t }] },
   })
-  render(<InstallationFieldWork job={{ id: 42 }} showChecklist defaultWork="verification" />)
-  const jump = await screen.findByRole('button', { name: /Xác minh thực địa.*Còn 5 mục/ })
+  // Flush the mocked field-work response and the table's initial page reset before clicking.
+  await act(async () => {
+    render(<InstallationFieldWork job={{ id: 42 }} showChecklist defaultWork="verification" />)
+  })
+  const jump = screen.getByRole('button', { name: /Xác minh thực địa.*Còn 5 mục/ })
   expect(screen.getByRole('button', { name: /Ranh giới thực địa/ })).toBeTruthy()
-  expect(screen.getByText('Mục 5')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Trang 2' }))
-  expect(await screen.findByText('Ranh giới')).toBeTruthy()
+  const pagination = () => within(screen.getByRole('navigation', { name: 'Phân trang Thông tin cần xác minh' }))
+  const table = () => within(screen.getByRole('table', { name: 'Thông tin cần xác minh' }))
+  expect(table().getByText('Mục 5')).toBeTruthy()
+  expect(table().queryByText('Ranh giới')).toBeNull()
+  fireEvent.click(pagination().getByRole('button', { name: 'Trang 2' }))
+  expect(pagination().getByRole('button', { name: 'Trang 2', current: 'page' })).toBeTruthy()
+  expect(table().getByText('Mục 0')).toBeTruthy()
+  expect(table().getByText('Ranh giới')).toBeTruthy()
   fireEvent.click(jump)
+  expect(pagination().getByRole('button', { name: 'Trang 1', current: 'page' })).toBeTruthy()
   const first = screen.getByRole('button', { name: 'Xác minh · Zone B · Mục 1' })
   await vi.waitFor(() => expect(document.activeElement).toBe(first))
 })
@@ -463,6 +526,44 @@ it('assigns an active technician and converts the agreed appointment to UTC', as
   expect(request).toHaveBeenCalledWith('/api/installation-requests/8/jobs', { method: 'POST', toastMessage: 'Đã phân công kỹ thuật viên.', body: { expectedRevision: 0, technicianId: 9, scheduledAt: '2030-01-15T02:00:00.000Z', note: 'Customer agreed' } })
 })
 
+it('saves a scoped sample only after confirmation and refreshes the report without starting a flight', async () => {
+  const path = '/api/installation-jobs/42/field-work/tests'
+  const saved = vi.fn()
+  const report = vi.fn()
+  const sample = { id: 5, number: 1, state: 'Simulated', resultCurrent: true, preparedAt: '2026-12-16T08:00:00Z',
+    snapshot: { farmName: 'Nông trại', configurations: [{ configuration: { sensors: [{ setupId: 7 }] } }], zones: [] },
+    results: [{ target: { setupId: 7 }, status: 'Passed' }] }
+  let created = false
+  const request = vi.spyOn(api, 'request').mockImplementation(async (url, options) => {
+    if (options.method === 'POST') {
+      expect(url).toBe(path + '/sample')
+      expect(options.body).toEqual({ expectedRevision: 9, executionId: expect.stringMatching(/^[a-f0-9-]{36}$/) })
+      created = true
+      return sample
+    }
+    expect(url).toBe(path)
+    return created ? [sample] : []
+  })
+  const panel = enabled => <InstallationTests jobId={42} revision={9} requiresMount canWork
+    canCreateSample={enabled} onSampleSaved={saved} onReport={report} />
+  const { rerender } = renderComponent(panel(false))
+  await screen.findByText('Chưa có lần kiểm thử.')
+  expect(screen.queryByRole('button', { name: 'Tạo dữ liệu mẫu' })).toBeNull()
+  rerender(panel(true))
+  const open = await screen.findByRole('button', { name: 'Tạo dữ liệu mẫu' })
+  fireEvent.click(open)
+  fireEvent.click(screen.getByRole('button', { name: 'Hủy' }))
+  expect(created).toBe(false)
+  fireEvent.click(open)
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo và lưu vào công việc' }))
+  await screen.findByText(/Dữ liệu mẫu · Không phải kết quả kiểm thử thật/)
+  expect(request.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1)
+  expect(saved).toHaveBeenCalledTimes(1)
+  expect(screen.queryByText('Kiểm thử đạt')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Chuyển sang báo cáo' }))
+  expect(report).toHaveBeenCalledTimes(1)
+})
+
 const groundPath = '/api/installation-jobs/42/field-work/ground-tests'
 const groundView = { revision: 9, zones: [{ id: 6, name: 'Khu Tây' }], devices: [
   { zoneId: 6, serialId: 7, serial: 'ESP-7', lineId: 10, positionConfirmed: true, deploymentRole: 'SENSOR_GATEWAY' },
@@ -481,7 +582,65 @@ const failed = { ...prepared, sessionId: 'old', executionId: 'old-run', state: '
       ] }] } }
 const groundReady = { canPrepare: true, canStart: true, blockers: [], scope: groundScope }
 
-it('shows partial data, retries the same set with a new execution and lets the technician revisit history', async () => {
+it('stops polling empty flight history until the Pi is mounted, and recovers from a timeout', async () => {
+  vi.useFakeTimers()
+  try {
+    const request = vi.spyOn(api, 'request').mockRejectedValueOnce(new Error(timeoutMessage)).mockResolvedValue([])
+    const panel = mountRequired => <InstallationTests jobId={42} revision={9} requiresMount={mountRequired} canWork />
+    const { rerender } = renderComponent(panel(true))
+    await act(async () => {})
+    expect(screen.getByText(timeoutMessage)).toBeTruthy()
+    await act(async () => { await vi.advanceTimersByTimeAsync(12000) })
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Chưa có lần kiểm thử.')).toBeTruthy()
+    expect(screen.queryByText('Chuẩn bị lần kiểm thử toàn nông trại')).toBeNull()
+    rerender(panel(false))
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+    expect(request).toHaveBeenCalledTimes(4)
+    expect(screen.getByText('Chuẩn bị lần kiểm thử toàn nông trại')).toBeTruthy()
+  } finally { vi.useRealTimers() }
+})
+
+it('distinguishes a history timeout from a detail timeout and reloads just the index', async () => {
+  const request = vi.spyOn(api, 'request').mockRejectedValueOnce(Object.assign(new Error(timeoutMessage), { status: 0 }))
+    .mockResolvedValueOnce([])
+  render(<InstallationGroundTests path={groundPath} view={groundView} canPrepare={false} />)
+  expect(await screen.findByText('Không xác định được phiên kiểm thử hiện tại.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại' }))
+  expect(await screen.findByText('Chưa có phiên kiểm thử mặt đất.')).toBeTruthy()
+  expect(request.mock.calls.map(([path]) => path)).toEqual([groundPath + '/history', groundPath + '/history'])
+})
+
+it('shows only the latest closed attempt and does not offer history navigation', async () => {
+  const rows = [{ sessionId: 'old', state: 'FAILED', sealedAt: failed.sealedAt, createdAt: failed.createdAt },
+    { sessionId: 'prior', state: 'VERIFIED', sealedAt: failed.sealedAt, createdAt: failed.createdAt }]
+  const request = vi.spyOn(api, 'request').mockImplementation(async path => {
+    if (path === groundPath + '/history') return rows
+    if (path === groundPath + '/old') return failed
+    throw Object.assign(new Error(), { status: 403 })
+  })
+  render(<InstallationGroundTests path={groundPath} view={groundView} canPrepare />)
+  expect(await screen.findByText('Thiếu kênh đo')).toBeTruthy()
+  expect(request.mock.calls.map(([path]) => path)).toEqual([groundPath + '/history', groundPath + '/old'])
+  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(screen.queryByText('Lịch sử kiểm thử mặt đất')).toBeNull()
+  expect(screen.getByText('Chuẩn bị lượt tiếp theo')).toBeTruthy()
+})
+
+it('prioritizes an open attempt and never falls back to old evidence on access denial', async () => {
+  const request = vi.spyOn(api, 'request').mockImplementation(async path => {
+    if (path === groundPath + '/history') return [failed, prepared]
+    if (path === groundPath + '/old') return failed
+    throw Object.assign(new Error(), { status: 403 })
+  })
+  render(<InstallationGroundTests path={groundPath} view={groundView} canPrepare />)
+  expect(await screen.findByText(/không còn quyền kiểm thử/)).toBeTruthy()
+  expect(screen.queryByText('Thiếu kênh đo')).toBeNull()
+  expect(screen.queryByText('Chuẩn bị lượt tiếp theo')).toBeNull()
+  expect(request.mock.calls.map(([path]) => path)).toEqual([groundPath + '/history', groundPath + '/session'])
+})
+
+it('shows partial data, retries the same set with a new execution and displays only the open attempt', async () => {
   let sessions = [failed]
   const writes = []
   vi.spyOn(api, 'request').mockImplementation(async (path, options) => {
@@ -490,7 +649,7 @@ it('shows partial data, retries the same set with a new execution and lets the t
       sessions = [prepared, failed]
       return prepared
     }
-    if (path === groundPath) return sessions
+    if (path === groundPath + '/history') return sessions
     if (path.endsWith('/readiness?sensorGatewaySerialIds=7')) return groundReady
     return sessions.find(s => path === groundPath + '/' + s.sessionId)
   })
@@ -506,11 +665,10 @@ it('shows partial data, retries the same set with a new execution and lets the t
   expect(await screen.findByText('Chờ Raspberry Pi bắt đầu')).toBeTruthy()
   expect(screen.getByText(/Chưa nhận tín hiệu gần đây/)).toBeTruthy()
   expect(writes).toEqual([[groundPath + '/old/retry', { expectedRevision: 9, executionId: expect.stringMatching(/^[a-f0-9-]{36}$/), sensorGatewaySerialIds: [7] }]])
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'old' } })
-  expect(await screen.findByText('Thiếu kênh đo')).toBeTruthy()
+  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(screen.queryByText('Thiếu kênh đo')).toBeNull()
   expect(screen.queryByText('Kiểm thử lại')).toBeNull()
-  fireEvent.click(screen.getByText('Về phiên đang mở'))
-  expect(await screen.findByText('Chờ Raspberry Pi bắt đầu')).toBeTruthy()
+  expect(screen.getByText('Hủy phiên')).toBeTruthy()
 })
 
 it('requires confirmation and sends only the current execution and revision on cancellation', async () => {
@@ -521,7 +679,7 @@ it('requires confirmation and sends only the current execution and revision on c
       writes.push([path, options.body])
       session = { ...session, state: 'CANCELLED', current: false, reason: 'TECHNICIAN_CANCELLED' }
     }
-    return path === groundPath ? [session] : path.includes('/readiness') ? groundReady : session
+    return path === groundPath + '/history' ? [session] : path.includes('/readiness') ? groundReady : session
   })
   render(<InstallationGroundTests path={groundPath} view={groundView} canPrepare />)
   fireEvent.click(await screen.findByText('Hủy phiên'))
@@ -540,7 +698,7 @@ it('reconciles a lost prepare response and reuses the execution id if no session
       writes.push(options.body)
       throw new Error('Mất kết nối')
     }
-    if (path === groundPath) return []
+    if (path === groundPath + '/history') return []
     return path.endsWith('=7') ? groundReady : { canPrepare: false, blockers: ['TARGET_OUTSIDE_SCOPE'] }
   })
   const view = { ...groundView, devices: [...groundView.devices, { ...groundView.devices[0], serial: 'ESP-9', serialId: 9 }] }
@@ -558,7 +716,7 @@ it('reconciles a lost prepare response and reuses the execution id if no session
 
 it('does not offer a new session after mounting and handles a disabled preview without a write', async () => {
   const request = vi.spyOn(api, 'request').mockRejectedValueOnce(Object.assign(new Error(), { status: 404 }))
-    .mockImplementation(async path => path === groundPath ? [failed] : failed)
+    .mockImplementation(async path => path === groundPath + '/history' ? [failed] : failed)
   render(<InstallationGroundTests path={groundPath} view={groundView} canPrepare={false} />)
   expect(await screen.findByText(/Máy chủ chưa mở/)).toBeTruthy()
   fireEvent.click(screen.getByText('Tải lại'))
@@ -594,5 +752,19 @@ it('blocks a mismatched readiness scope and handles revoked access on refresh', 
   fireEvent.click(box)
   expect(await screen.findByText(/không còn quyền kiểm thử/)).toBeTruthy()
   expect(screen.getByText('Bắt đầu kiểm thử mặt đất').disabled).toBe(true)
+  expect(request.mock.calls.every(([, options]) => !options.method)).toBe(true)
+})
+
+it('labels the last ground status during a timeout and hides it after access is revoked', async () => {
+  const request = vi.spyOn(api, 'request').mockResolvedValueOnce([prepared])
+    .mockRejectedValueOnce(Object.assign(new Error('Hệ thống phản hồi quá chậm.'), { status: 0 }))
+    .mockRejectedValueOnce(Object.assign(new Error(), { status: 403 }))
+  render(<InstallationGroundTests path={groundPath} view={groundView} canPrepare />)
+  expect(await screen.findByText(/Trạng thái gần nhất.*Chờ Raspberry Pi bắt đầu/)).toBeTruthy()
+  expect(screen.getByText('Không tải được chi tiết lượt kiểm thử.')).toBeTruthy()
+  expect(screen.queryByText('Hủy phiên')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại' }))
+  expect(await screen.findByText(/không còn quyền kiểm thử/)).toBeTruthy()
+  expect(screen.queryByText(/Trạng thái gần nhất/)).toBeNull()
   expect(request.mock.calls.every(([, options]) => !options.method)).toBe(true)
 })

@@ -6,6 +6,7 @@ import EquipmentDialog from '../src/features/public/components/EquipmentDialog'
 import ApiOperationsProvider from '../src/app/providers/ApiOperationsProvider'
 import { AuthContext } from '../src/app/providers/AuthContext'
 import { readApiConfig } from '../src/app/config/api'
+import GatewayDetailDialog from '../src/features/devices/components/GatewayDetailDialog'
 import DevicesPage from '../src/features/devices/pages/DevicesPage'
 import { equipmentRequest, gatewayView } from '../src/shared/api/adapters'
 import { api } from '../src/shared/api'
@@ -91,10 +92,46 @@ it('filters the real provider request and loads gateway details without offering
   const dialog = await screen.findByRole('dialog', { name: /GW-S/ })
   expect(within(dialog).getByText('Bộ thu dữ liệu cảm biến')).toBeTruthy()
   expect(within(dialog).getByText('Orchard')).toBeTruthy()
+  expect(within(dialog).queryByText('ESP8266 đã ghép')).toBeNull()
 })
 
 it('normalizes trailing slashes, preserves deployment paths and accepts same-origin deployments', () => {
   expect(readApiConfig({ VITE_API_BASE_URL: 'https://api.example/farm///', VITE_API_TIMEOUT: '30000' })).toEqual({ baseUrl: 'https://api.example/farm', timeout: 30000 })
   expect(readApiConfig({}, 'https://farm.example')).toEqual({ baseUrl: 'https://farm.example', timeout: 10000 })
   expect(() => readApiConfig({ VITE_API_TIMEOUT: 'NaN' }, 'https://farm.example')).toThrow(/VITE_API_TIMEOUT/)
+})
+
+it('shows only this Pi’s ESP links on demand, separating unknown presence from revocation history', async () => {
+  const link = { id: 1, uavGatewayId: 10, sensorGatewayCode: 'ESP-A', sensorNodeCode: 'SG-A', serialNumber: 'SERIAL-A',
+    farmName: 'Orchard', zoneName: 'Zone A', status: 'ONLINE', firmwareVersion: '1.4', chipId: '00AB12',
+    sensors: [{ serial: 'DHT11-23', driver: 'DHT11', pin: 'GPIO5' }] }
+  const get = vi.spyOn(api, 'get').mockImplementation(async (path, params) => {
+    if (path === '/api/gateways/10') return uav
+    if (path === '/api/gateways/12') return { ...uav, id: 12, code: 'PI-12' }
+    if (path === '/api/gateways/12/sensor-gateways/esp8266') return []
+    expect(path).toBe('/api/gateways/10/sensor-gateways/esp8266')
+    return params.history ? [{ ...link, status: 'REVOKED', sensorGatewayCode: 'ESP-OLD', revokedAt: '2026-10-11T16:37:28Z' }]
+      : [link, { ...link, id: 2, sensorGatewayCode: 'ESP-B', status: 'UNKNOWN', chipId: null, sensors: [] },
+        { ...link, id: 3, uavGatewayId: 12, sensorGatewayCode: 'OTHER' }]
+  })
+  const detail = (id, manage) => <GatewayDetailDialog id={id} canManage={manage} farms={workspace.farms} uavs={operations.uavs} onClose={() => {}} />
+  const { rerender } = render(detail(10, false))
+  await screen.findByText('Mobile')
+  expect(screen.queryByText('ESP8266 đã ghép')).toBeNull()
+  rerender(detail(10, true))
+  expect(get).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByText('ESP8266 đã ghép'))
+  await screen.findByText('ESP8266 đã ghép (2)')
+  expect(screen.getByText('00AB12')).toBeTruthy()
+  expect(screen.getByText('Trực tuyến')).toBeTruthy()
+  expect(screen.getAllByText('Chưa có báo cáo').length).toBeGreaterThan(0)
+  expect(screen.getByText('DHT11 · GPIO5')).toBeTruthy()
+  expect(screen.queryByText('OTHER')).toBeNull()
+  fireEvent.click(screen.getByText('Lịch sử thu hồi'))
+  await screen.findByText('ESP-OLD')
+  expect(screen.queryByText('ESP-A')).toBeNull()
+  expect(screen.getByText('Đã thu hồi')).toBeTruthy()
+  rerender(detail(12, true))
+  expect(screen.queryByText('ESP-OLD')).toBeNull()
+  await screen.findByText('Chưa có lượt thu hồi ESP8266.')
 })

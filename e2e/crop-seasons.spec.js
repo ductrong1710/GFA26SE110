@@ -1,4 +1,5 @@
 import { completeFixtureAccount } from './account-mail.js'
+import { openCropPage } from './sidebar.js'
 import { test, expect } from '@playwright/test'
 
 test('owner records cultivation and compares completed harvest results', async ({ page, request }) => {
@@ -19,7 +20,7 @@ test('owner records cultivation and compares completed harvest results', async (
   await page.getByLabel('Email', { exact: true }).fill(owner.email)
   await page.locator('input[name="password"]').fill(password)
   await page.locator('button[type="submit"]').click()
-  await page.getByRole('link', { name: 'Mùa vụ', exact: true }).click()
+  await openCropPage(page, 'Mùa vụ')
   async function create(name) {
     await page.getByRole('button', { name: 'Tạo mùa vụ' }).click()
     await page.getByRole('combobox', { name: 'Nông trại', exact: true }).selectOption(String(farm.id))

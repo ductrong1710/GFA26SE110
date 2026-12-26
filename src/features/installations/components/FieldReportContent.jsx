@@ -24,6 +24,8 @@ export function ReportVersionList({ rows, trips, action }) {
 export function FieldReportContent({ data, serverTime, area = 'all' }) {
   const showArea = value => area === 'all' || area === value
   return <>
+    {data.tests?.some(t => t.id === data.basisTestId && t.state === 'Simulated') &&
+      <p role="status"><strong>Báo cáo sử dụng dữ liệu mẫu.</strong> Nghiệm thu trên Development có thể tạo liên kết thanh toán thật. Nếu cần kiểm thử thật, hãy trả báo cáo cho KTV.</p>}
     {showArea('reports') && <>
     {data.farmName && <p>{data.farmName}</p>}
     <p>{data.report.complete ? 'Lắp đặt hoàn thành' : 'Lắp đặt chưa hoàn thành'} · {reportStatus[data.report.status]}</p>
@@ -75,7 +77,7 @@ export function ReportTestEvidence({ tests, basisId }) {
   return <>{tests.map(test => {
     const result = test.results ?? []
     return <details key={test.id} open={test.id === basisId ? true : undefined}>
-      <summary>Lần {test.number}{test.id === basisId && ' · Căn cứ báo cáo'} · {
+      <summary>Lần {test.number}{test.state === 'Simulated' && ' · Dữ liệu mẫu'}{test.id === basisId && ' · Căn cứ báo cáo'} · {
         result.length ? result.filter(row => row.status === 'Passed').length + '/' + result.length + ' đạt' : 'Chưa có kết quả'}</summary>
       {test.snapshot.zones.map(zone => {
         const sensors = result.filter(row => row.target.zoneId === zone.id)

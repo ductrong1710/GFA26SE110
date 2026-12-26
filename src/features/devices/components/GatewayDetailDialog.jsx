@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import PiSensorGateways from './PiSensorGateways'
 import { api } from '../../../shared/api'
 import { GATEWAY_LABELS, SENSOR_GATEWAY, UAV_GATEWAY, assignedUavLabel } from '../../../shared/api/selectors'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
@@ -13,12 +15,20 @@ export function GatewayTypeBadge({ type }) {
   return <StatusBadge status={tone} label={label} />
 }
 
-export default function GatewayDetailDialog({ id, uavs, farms, onClose }) {
+export default function GatewayDetailDialog({ id, uavs, farms, onClose, canManage }) {
+  const [view, setView] = useState('detail')
   const { data, loading, error, reload } = useApiQuery(`gateway-detail:${id}`, signal => api.get(`/api/gateways/${id}`, {}, signal), true, 10000)
   const farmId = data?.rental?.farmId
-  return <ManagementDialog title={data ? `Bộ thu dữ liệu · ${data.code}` : 'Chi tiết bộ thu dữ liệu'} onClose={onClose}>
+  const showLinks = canManage && data?.gatewayType === UAV_GATEWAY && data.id === id && !error &&
+    (!data.hardwareType || data.hardwareType === 'RASPBERRY_PI')
+  return <ManagementDialog className={showLinks ? 'pi-detail' : ''} title={data ? `Bộ thu dữ liệu · ${data.code}` : 'Chi tiết bộ thu dữ liệu'} onClose={onClose}>
     <ApiState loading={loading} error={error} reload={reload} />
-    {data && <><dl>
+    {showLinks && <div className="pi-detail-views" role="group" aria-label="Thông tin Raspberry Pi">
+      {Object.entries({ detail: 'Thông tin Pi', current: 'ESP8266 đã ghép', history: 'Lịch sử thu hồi' }).map(([key, label]) =>
+        <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}
+          className={view === key ? 'app-ui-button app-ui-button--primary' : 'app-ui-button'}>{label}</button>)}
+    </div>}
+    {showLinks && view !== 'detail' ? <PiSensorGateways gatewayId={id} history={view === 'history'} /> : data && <><dl>
       <dt>Tên</dt><dd>{data.name}</dd>
       <dt>Loại bộ thu dữ liệu</dt><dd><GatewayTypeBadge type={data.gatewayType} /></dd>
       <dt>Thiết bị bay được gán</dt><dd>{assignedUavLabel(data, uavs)}</dd>

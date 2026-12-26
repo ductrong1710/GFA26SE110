@@ -3,7 +3,9 @@ import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import ApiState from '../../../shared/components/ApiState'
+import WirelessPairing from './WirelessPairing'
 import DeviceBootstrap from '../../sensors/components/DeviceBootstrap'
+import { setupStatusTimeout } from '../constants/fieldWork.js'
 import { findInstallationDriver, useInstallationHardware } from '../api/installationHardware'
 
 const button = 'app-ui-button'
@@ -13,9 +15,9 @@ const defaults = schema => schema.default ?? (schema.type === 'object'
 const normalized = pin => String(pin).replace(/^GPIO/, '')
 const classicPin = pin => !pin ? '' : pin === 'A0' ? pin : `GPIO${normalized(pin)}`
 
-export default function DeviceSetupWizard({ jobId, gateway, wiring = [], onClose, onSaved }) {
+export default function DeviceSetupWizard({ activeTab = true, jobId, gateway, wiring = [], onClose, onSaved }) {
   const path = `/api/installation-jobs/${jobId}/device-setup/${gateway.serialId}`
-  const query = useApiQuery(path, signal => api.request(path, { signal }), true, 8000, { keepDataOnReload: true })
+  const query = useApiQuery(path, signal => api.request(path, { signal, timeout: setupStatusTimeout }), true, 8000, { keepDataOnReload: true, paused: !activeTab })
   const guard = useRef({ dirty: false, pending: false })
   const close = () => {
     if (!guard.current.pending && (!guard.current.dirty || window.confirm('Bỏ thay đổi thiết lập chưa lưu?'))) onClose()
@@ -90,6 +92,7 @@ function Wizard({ view, path, wiring, guard, setGuard, reload, onSaved, onClose 
     } catch (failure) { setError(failure.message) }
     finally { setGuard({ pending: false }); setPending(false) }
   }
+  const transfer = view.checks.find(check => ['redeployment', 'wirelessTransfer'].includes(check.code))
   const labels = { SUCCESS: 'Thành công', WAITING: 'Đang chờ', ERROR: 'Thất bại', ACTION_REQUIRED: 'Cần thao tác' }
   return <>
     <p>{view.farmName} · {view.zoneName} · Công việc #{view.jobId}</p>
@@ -121,10 +124,16 @@ function Wizard({ view, path, wiring, guard, setGuard, reload, onSaved, onClose 
         {pending ? 'Đang chuẩn bị…' : 'Lưu và chuẩn bị cấu hình'}</button>
     </form>}
     {step === 1 && <>
+      {transfer ? <>
+        <p role="status"><strong>{transfer.label}</strong> · {transfer.message}</p>
+        <WirelessPairing view={view} path={path} />
+      </> : <>
       <p role="status">{view.bootstrapReady ? 'Cấu hình đã sẵn sàng. Đang chờ ESP8266 kết nối.' : 'Đang chờ Raspberry Pi chuẩn bị và gửi cấu hình. Pi cần trực tuyến và đã bật thiết lập tự động.'}</p>
+      <WirelessPairing view={view} path={path} />
       <DeviceBootstrap key={String(view.bootstrapReady && view.canEdit)} jobId={view.jobId} serialId={view.serialId} showMaintenance={false} embedded
         context={`${view.farmName} · ${view.zoneName} · ${view.serial}`} blockedReason={!view.canEdit ? view.blockedReason : !view.bootstrapReady ? 'Pi chưa cung cấp bootstrap hợp lệ hoặc bootstrap đã hết hạn.' : null} />
-      <ol><li>Kết nối Wi-Fi setup ESP8266.</li><li>Mở http://192.168.4.1 và Quick Setup.</li><li>Dán JSON, kiểm tra Preview rồi lưu.</li><li>Chuyển lại mạng truy cập SmartFarm để kiểm tra.</li></ol>
+      <ol><li>Nếu dùng Quick Setup dự phòng, giữ FLASH 5 giây sau khi khởi động rồi kết nối Wi-Fi setup ESP8266.</li><li>Mở http://192.168.4.1 và Quick Setup.</li><li>Dán JSON, kiểm tra Preview rồi lưu.</li><li>Chuyển lại mạng truy cập SmartFarm để kiểm tra.</li></ol>
+      </>}
       <button type="button" className={button} onClick={() => setStep(2)}>Kiểm tra thiết bị</button>
     </>}
     {step === 2 && <>
