@@ -531,8 +531,14 @@ it('saves a scoped sample only after confirmation and refreshes the report witho
   const saved = vi.fn()
   const report = vi.fn()
   const sample = { id: 5, number: 1, state: 'Simulated', resultCurrent: true, preparedAt: '2026-12-16T08:00:00Z',
-    snapshot: { farmName: 'Nông trại', configurations: [{ configuration: { sensors: [{ setupId: 7 }] } }], zones: [] },
-    results: [{ target: { setupId: 7 }, status: 'Passed' }] }
+    snapshot: { farmName: 'Nông trại', zones: [{ id: 1, name: 'Vườn 1' }], configurations: [
+      { id: 10, configuration: { zoneId: 1, nodeCode: 'GW-1', sensorGatewaySerial: 'ESP-1', sensors: [
+        { setupId: 7, serial: 'SOIL-7', driverCode: 'SOIL_MOISTURE', signalPin: 'A0',
+          channels: [{ channelCode: 'soil', measurementCode: 'soil_moisture' }] },
+      ] } },
+    ] },
+    results: [{ target: { setupId: 7, measurements: [{ measurementCode: 'soil_moisture', channelId: 9 }] },
+      observations: [{ channelId: 9, value: 50, measuredAt: '2026-12-16T08:00:00Z' }], status: 'Passed' }] }
   let created = false
   const request = vi.spyOn(api, 'request').mockImplementation(async (url, options) => {
     if (options.method === 'POST') {
@@ -557,6 +563,11 @@ it('saves a scoped sample only after confirmation and refreshes the report witho
   fireEvent.click(open)
   fireEvent.click(screen.getByRole('button', { name: 'Tạo và lưu vào công việc' }))
   await screen.findByText(/Dữ liệu mẫu · Không phải kết quả kiểm thử thật/)
+  expect(screen.getByText('50 %')).toBeTruthy()
+  expect(screen.getByText(/Độ ẩm đất/)).toBeTruthy()
+  expect(screen.getByText(/Chân kết nối · A0/)).toBeTruthy()
+  expect(screen.getByText(/SOIL-7/)).toBeTruthy()
+  expect(screen.getByText('GW-1')).toBeTruthy()
   expect(request.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1)
   expect(saved).toHaveBeenCalledTimes(1)
   expect(screen.queryByText('Kiểm thử đạt')).toBeNull()

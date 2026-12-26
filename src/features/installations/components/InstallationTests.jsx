@@ -40,11 +40,47 @@ const stateLabel = attempt => attempt.state === 'Synchronized'
   ? passedCount(attempt) === sensorCount(attempt) && sensorCount(attempt) > 0 ? 'Kiểm thử đạt' : 'Kiểm thử chưa đạt'
   : attempt.state === 'Syncing' ? attempt.deadlineAt ? 'Đang đồng bộ' : 'Đang chờ kết nối' : states[attempt.state]
 
+function SampleReadings({ attempt, rows }) {
+  return attempt.snapshot.zones.map(zone => {
+    const groups = attempt.snapshot.configurations.filter(item => item.configuration.zoneId === zone.id)
+    if (!groups.length) return null
+    return <section className="installation-test-zone" key={zone.id}>
+      <h3>{zone.name} · Dữ liệu giả lập</h3>
+      {groups.map(item => {
+        const gateway = item.configuration
+        const devices = rows.filter(row => row.item === item)
+        const gatewayName = devices[0]?.metadata[0]?.gatewayName || gateway.nodeCode || gateway.sensorGatewaySku
+        return <div key={item.id}>
+          <p><strong>{gatewayName || 'Gateway'}</strong> · {gateway.sensorGatewaySerial}</p>
+          <ul className="installation-test-sensors">{devices.map(({ sensor, entry, name, metadata }) =>
+            <li key={sensor.setupId}>
+              <div className="installation-test-device-heading">
+                <strong>{name || sensor.driverCode}</strong>
+                <span>{entry?.status === 'Passed' ? 'Đã nhận dữ liệu mẫu' : labels[entry?.status] ?? 'Chưa nhận dữ liệu'}</span>
+              </div>
+              <p>Số sê-ri · {sensor.serial}</p>
+              <p>Chân kết nối · {sensor.signalPin || sensor.channels.find(channel => channel.pin)?.pin || 'Chưa cấu hình'}</p>
+              {sensor.channels.map(channel => {
+                const code = channel.measurementCode
+                const id = entry?.target.measurements.find(m => m.measurementCode === code)?.channelId
+                const reading = entry?.observations.find(r => r.channelId === id && r.isValid !== false)
+                const unit = metadata.find(m => m.id === id)?.unit || (code === 'air_temperature' ? '°C' : '%')
+                return <p key={channel.channelCode}>{measurementLabels[code] ?? code} · <strong>
+                  {reading ? reading.value.toLocaleString('vi-VN') + ' ' + unit : 'Chưa có số đo'}</strong></p>
+              })}
+              <p>Ghi nhận · {displayVietnameseTime(entry?.observations[0]?.measuredAt ?? attempt.preparedAt)}</p>
+            </li>)}</ul>
+        </div>
+      })}
+    </section>
+  })
+}
+
 export default function InstallationTests({ activeTab = true, jobId, revision, canWork, canCreateSample, onSampleSaved, requiresMount, farmName, farmBoundary, activeSensors, onRemediate, onReport }) {
   const path = '/api/installation-jobs/' + jobId + '/field-work/tests'
   // An unmounted Pi cannot start a flight. Keep checking existing attempts and resume on mounting.
   const query = useApiQuery(path, signal => api.request(path, { signal, toast: false, ...(canCreateSample && { timeout: setupWriteTimeout }) }), true, 3000,
-    { paused: !activeTab, stopOnEmptyList: requiresMount })
+    { paused: !activeTab, stopOnEmptyList: requiresMount, keepDataOnReload: canCreateSample })
   const [confirmSample, setConfirmSample] = useState(false)
   const [selected, setSelected] = useState('')
   const [history, setHistory] = useState(false)
@@ -102,10 +138,11 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
       } else {
         const action = path + '/sample:' + revision + ':' + (attempt?.id ?? '')
         if (operation.current?.action !== action) operation.current = { action, id: crypto.randomUUID() }
-        await api.request(path + '/sample', {
+        const saved = await api.request(path + '/sample', {
           method: 'POST', body: { expectedRevision: revision, executionId: operation.current.id },
           timeout: setupWriteTimeout, toast: false, retry: false,
         })
+        query.replaceData([saved, ...attempts.filter(row => row.id !== saved.id)])
         setSelected('')
         onSampleSaved?.()
       }
@@ -255,7 +292,8 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
       </div>
       {failed.length > 0 && <section><h3>Thiết bị cần kiểm tra</h3>
         <ul className="installation-test-sensors">{failed.map(row => deviceRow(row, true))}</ul></section>}
-      {attempt.snapshot.zones.map(zone => <details className="installation-test-zone" key={attempt.id + ':' + zone.id}>
+      {attempt.state === 'Simulated' ? <SampleReadings attempt={attempt} rows={rows} /> :
+      attempt.snapshot.zones.map(zone => <details className="installation-test-zone" key={attempt.id + ':' + zone.id}>
         <summary>{zone.name}{result && ' · ' + rows.filter(row => row.zone?.id === zone.id && row.entry?.status === 'Passed').length
           + '/' + rows.filter(row => row.zone?.id === zone.id).length + ' đạt'}</summary>
         <ul className="installation-test-sensors">{rows.filter(row => row.zone?.id === zone.id &&

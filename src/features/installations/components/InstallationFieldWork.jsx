@@ -559,7 +559,7 @@ function InstallationChecklist({ view, trip, progress, latest, manualCount, goTo
   return <>
     <JobChecklist title={handover ? 'Đối chiếu bàn giao' : 'Việc cần kiểm tra tại vườn'} rows={rows} actions={returnAction}
       selected={selected} onSelect={handover ? undefined : onSelect} />
-    {!handover && <p>Kết nối và cấu hình · Xem đăng ký, chân nối và phản hồi từng thiết bị. Số liệu cảm biến · {readings} thiết bị có dữ liệu đo.</p>}
+    {!handover && <p>Kết nối và cấu hình · Xem đăng ký, chân nối và phản hồi từng thiết bị. Số liệu cảm biến · {readings} thiết bị có dữ liệu đo{view.sampleBasis && ' giả lập'}.</p>}
     {!handover && ready?.reason && <p>{ready.reason}</p>}
     {!handover && view.canWork && trip.installationStartedAt &&
       <button className={button} type="button" onClick={() => goToWork(ready?.workArea || 'reports')}>
