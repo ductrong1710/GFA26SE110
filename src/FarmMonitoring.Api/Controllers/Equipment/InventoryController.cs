@@ -45,6 +45,20 @@ public sealed class InventoryController(IInventoryRepository inventory, ICurrent
         return NoContent();
     }
 
+    [HttpDelete("products/{id:int}")]
+    public async Task<IActionResult> DeleteType(int id, CancellationToken ct)
+    {
+        await inventory.DeleteTypeAsync(id, current.UserId!.Value, ct);
+        return NoContent();
+    }
+
+    [HttpPut("devices/{id:int}")]
+    public async Task<IActionResult> UpdateDevice(int id, UpdateInventoryDeviceRequest request, CancellationToken ct)
+    {
+        await inventory.UpdateDeviceAsync(id, request, ct);
+        return NoContent();
+    }
+
     [HttpGet("products/{id:int}/devices")]
     public async Task<ApiPageResponse<InventoryDevice>> Devices(int id, string? search, InventoryDeviceStatus? status,
         string? batch, DateOnly? date, CancellationToken ct, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,

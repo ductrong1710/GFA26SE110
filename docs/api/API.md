@@ -1,5 +1,20 @@
 # API.md
 
+## Quản trị kho và thiết bị đã cho thuê
+
+Các đường dẫn dưới đây dùng tiền tố `/api/admin/inventory`, yêu cầu quyền quản trị `ManageUsers`.
+
+- `GET /categories` trả danh mục và số SKU đang hoạt động. Nếu gặp 404, kiểm tra phiên bản API sau proxy.
+- `PUT /products/{id}` cập nhật SKU đã ẩn theo hợp đồng dữ liệu hiện có. Khi có serial đã xuất, không được đổi vai trò, board hoặc driver.
+- `PUT /devices/{id}` nhận `{"supplier":"Smart Farm","note":"Đã kiểm tra"}`. Gửi cả hai trường, tối đa 200 và 1.000 ký tự. Serial, lô, giá, ngày nhập và trạng thái giữ nguyên. Chặn serial đang giữ, đã xuất hoặc đã ngừng sử dụng.
+- `DELETE /products/{id}` ngừng sử dụng SKU và ghi biến động cho từng serial chưa nghỉ. Giữ lại lịch sử và định danh, không tái sử dụng mã. Chặn khi còn lượng giữ, serial đã cấp, đã xuất hoặc chờ sửa.
+
+Ba lệnh ghi trả 204 khi thành công, 404 nếu không tìm thấy hoặc SKU đã xóa, 409 nếu đang công khai hoặc có xung đột nghiệp vụ. Máy chủ khóa SKU rồi kiểm tra trạng thái trong giao dịch.
+
+Để ngừng chào thuê mới, Admin dùng `POST /api/admin/public-devices/{id}/unpublish` với `expectedRevision` và ID bài đăng. Có thể ẩn kể cả khi hết hàng hoặc đã cho thuê. Thao tác này giữ nguyên hợp đồng, phân bổ, trạng thái thiết bị và cấu hình trên vườn. Không gọi DELETE khi chỉ muốn ẩn.
+
+Kiểm chứng bằng `InventoryApiTests` và `PublicContentApiTests` trên PostgreSQL tạm.
+
 ### Hình thức xử lý và báo cáo khảo sát
 - `POST /api/consultation-location/reverse` nhận `{latitude,longitude}` và trả `{address,approximateAddress}`. Docker local và production đọc `CONSULTATION_NOMINATIM_BASE_URL` cho dịch vụ riêng. API chặn Nominatim công cộng. Khi chỉ xác định được khu vực, AE có thể dùng gợi ý để bổ sung địa chỉ. Nếu để trống URL hoặc thiếu dữ liệu, AE nhập thủ công. Cache 24 giờ và bộ đếm lưu theo tiến trình API. Mặc định cách nhau 1,05 giây và tối đa 200 lượt gọi upstream theo ngày Việt Nam. Một cache miss có thể cần hai lượt gọi.
 - `POST /api/consultations/{id}/site-visit/proposals` nhận `visitNotes` tùy chọn, tối đa 1000 ký tự, cùng `gardenAddress`. Báo cáo hiện tại và lịch sử trả ghi chú theo từng phiên bản.

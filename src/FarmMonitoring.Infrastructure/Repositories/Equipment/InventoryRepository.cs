@@ -30,7 +30,7 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
                     balance.Available,
                     0, 0, type.ImageType != null, null, product.Id, null, type.TechnicalSpecifications, type.Id, 0, type.DeploymentRole,
                     type.DriverCode, type.SensorBoardCode)).ToArrayAsync(ct);
-        return StockProducts(types).ToArrayAsync(ct);
+        return StockProducts(types.Where(type => type.Active)).ToArrayAsync(ct);
     }
 
     public Task<StockProduct[]> PublicationCandidatesAsync(CancellationToken ct) =>
@@ -89,7 +89,7 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
     public Task<StockCategory[]> CategoriesAsync(CancellationToken ct) =>
         db.Set<InventoryCategory>().AsNoTracking().OrderBy(x => x.Name).ThenBy(x => x.Id)
             .Select(x => new StockCategory(x.Id, x.Code, x.Name,
-                db.Set<InventoryDeviceType>().Count(type => type.CategoryId == x.Id))).ToArrayAsync(ct);
+                db.Set<InventoryDeviceType>().Count(type => type.Active && type.CategoryId == x.Id))).ToArrayAsync(ct);
 
     public async Task<StockCategory> SaveCategoryAsync(int? id, SaveCategoryRequest request, CancellationToken ct)
     {
@@ -113,7 +113,7 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
             categories.Add(category);
         }
         category.Name = name;
-        var skuCount = id.HasValue ? await db.Set<InventoryDeviceType>().CountAsync(x => x.CategoryId == id, ct) : 0;
+        var skuCount = id.HasValue ? await db.Set<InventoryDeviceType>().CountAsync(x => x.Active && x.CategoryId == id, ct) : 0;
         try
         {
             await db.SaveChangesAsync(ct);
@@ -162,6 +162,57 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
             select new PublicImage(type.ImageType!, type.Image!)).SingleOrDefaultAsync(ct);
     }
 
+    private async Task<InventoryDeviceType> LockHiddenTypeAsync(int id, CancellationToken ct)
+    {
+        await RentalStock.LockTypesAsync(db, [id], ct);
+        var type = await db.Set<InventoryDeviceType>().SingleOrDefaultAsync(x => x.Id == id && x.Active, ct)
+            ?? throw new NotFoundException("Không tìm thấy loại thiết bị trong kho.");
+        if (await db.PublicContent.AnyAsync(x => x.InventoryDeviceTypeId == id && x.Published, ct))
+            throw new ConflictException("Thiết bị đang công khai. Hãy tắt Công khai trước khi chỉnh sửa hoặc xóa.");
+        return type;
+    }
+
+    public async Task DeleteTypeAsync(int id, int actorId, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var type = await LockHiddenTypeAsync(id, ct);
+        var balance = await RentalStock.Balances(db).SingleAsync(x => x.TypeId == id, ct);
+        var devices = db.Set<InventoryDevice>().Where(x => x.ProductId == id);
+        var claimed = RentalStock.ClaimedDeviceIds(db);
+        if (balance.Held > 0 || await devices.AnyAsync(x => x.Status == InventoryDeviceStatus.Issued ||
+            x.Status == InventoryDeviceStatus.WaitingRepair || claimed.Contains(x.Id), ct))
+            throw new ConflictException("Không thể xóa SKU có thiết bị đang giữ, đã xuất hoặc đang chờ sửa.");
+
+        type.Active = false;
+        var now = clock.GetUtcNow();
+        foreach (var device in await devices.Where(x => x.Status != InventoryDeviceStatus.Retired).ToListAsync(ct))
+        {
+            db.Add(new StockMovement { Device = device, ActorId = actorId, CreatedAt = now,
+                PreviousStatus = device.Status, Status = InventoryDeviceStatus.Retired, Reason = "Xóa SKU khỏi kho" });
+            device.Status = InventoryDeviceStatus.Retired;
+        }
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    public async Task UpdateDeviceAsync(int id, UpdateInventoryDeviceRequest request, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var typeId = await db.Set<InventoryDevice>().Where(x => x.Id == id).Select(x => (int?)x.ProductId)
+            .SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Không tìm thấy thiết bị kho.");
+        await LockHiddenTypeAsync(typeId, ct);
+        var device = await db.Set<InventoryDevice>().SingleAsync(x => x.Id == id, ct);
+        if (device.Status is InventoryDeviceStatus.Issued or InventoryDeviceStatus.Retired ||
+            await RentalStock.ClaimedDeviceIds(db).ContainsAsync(id, ct))
+            throw new ConflictException("Thiết bị đang được giữ, đã xuất hoặc đã ngừng sử dụng.");
+        if (request.Supplier?.Length > 200 || request.Note?.Length > 1000)
+            throw new ValidationException("Nhà cung cấp tối đa 200 ký tự và ghi chú tối đa 1.000 ký tự.");
+        device.Supplier = request.Supplier?.Trim();
+        device.Note = request.Note?.Trim();
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
     public async Task UpdateTypeAsync(int id, UpdateInventoryTypeRequest request, CancellationToken ct)
     {
         var title = request.Title?.Trim().Normalize();
@@ -173,9 +224,9 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
         await LockFirmwareCatalogAsync(ct);
         if (request.DriverCode is not null || request.SensorBoardCode is not null || request.DeploymentRole is not null)
             await FlightReservation.LockAsync(db, ct);
-        await RentalStock.LockTypesAsync(db, [id], ct);
-        var type = await db.Set<InventoryDeviceType>().FindAsync([id], ct)
-            ?? throw new NotFoundException("Không tìm thấy loại thiết bị trong kho.");
+        var type = await LockHiddenTypeAsync(id, ct);
+        var originalRole = type.DeploymentRole;
+        var originalFirmwareId = type.FirmwareDriverId;
         if (request.CategoryId is int categoryId)
         {
             if (request.RemoveCategory || !await db.Set<InventoryCategory>().AnyAsync(x => x.Id == categoryId, ct))
@@ -202,6 +253,10 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
             !await db.SensorDriverDefinitions.AnyAsync(x => x.Id == firmwareId && x.Status == "ACTIVE", ct))
             throw new ValidationException("Chọn driver firmware đã phát hành và đang ACTIVE.");
         type.FirmwareDriverId = firmwareId;
+        var profileChanged = oldProfile != (InstallationHardwareCatalog.CanonicalDriverCode(type.DriverCode), type.SensorBoardCode);
+        if ((originalRole != type.DeploymentRole || originalFirmwareId != firmwareId || profileChanged) &&
+            await db.Set<InventoryDevice>().AnyAsync(x => x.ProductId == id && x.Status == InventoryDeviceStatus.Issued, ct))
+            throw new ConflictException("SKU có thiết bị đã xuất. Giữ nguyên vai trò, bo mạch và trình điều khiển để không ảnh hưởng đến vườn đang thuê.");
         var driver = InstallationHardwareCatalog.Driver(type.DriverCode);
         var measurements = JsonSerializer.Serialize(NormalizeMeasurements(driver?.Measurements.ToArray() ?? request.Measurements));
         type.Title = title;
@@ -215,8 +270,6 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
         if (request.RemoveImage)
         {
             if (image is not null) throw new ValidationException("Chỉ chọn thay ảnh hoặc xóa ảnh.");
-            if (await db.PublicContent.AnyAsync(x => x.InventoryDeviceTypeId == id && x.Published, ct))
-                throw new ConflictException("Không thể xóa ảnh của sản phẩm đang công khai.");
             type.Image = null;
             type.ImageType = null;
         }
@@ -226,7 +279,7 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
             type.ImageType = image.ContentType;
         }
         await db.SaveChangesAsync(ct);
-        if (oldProfile != (InstallationHardwareCatalog.CanonicalDriverCode(type.DriverCode), type.SensorBoardCode))
+        if (profileChanged)
             await InvalidateInstallationHardwareAsync(id, ct);
         await db.PublicContent.Where(product => product.InventoryDeviceTypeId == id).ExecuteUpdateAsync(update => update
             .SetProperty(product => product.Title, title).SetProperty(product => product.MeasurementsJson, measurements), ct);

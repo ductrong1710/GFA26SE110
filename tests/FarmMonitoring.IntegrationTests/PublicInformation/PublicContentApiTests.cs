@@ -148,9 +148,11 @@ public sealed class PublicContentApiTests(ApiFactory factory)
         Assert.Equal($"/api/public-devices/{id}/image", detail.GetProperty("imageUrl").GetString());
         Assert.Equal("Dải đo kiểm thử", detail.GetProperty("technicalSpecifications").GetString());
         Assert.False(detail.TryGetProperty("sku", out _));
-        await EditSpecifications("Dải đo kiểm thử\nĐiều kiện sử dụng");
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PutAsJsonAsync($"/api/admin/inventory/products/{typeId}", new {
+            title = "Rental sensor", measurements = new[] { "Độ ẩm đất" }, technicalSpecifications = "Nội dung mới"
+        })).StatusCode);
         var revisedDetail = (await client.GetFromJsonAsync<JsonElement>($"/api/public-devices/{id}")).GetProperty("data");
-        Assert.Equal("Dải đo kiểm thử\nĐiều kiện sử dụng", revisedDetail.GetProperty("technicalSpecifications").GetString());
+        Assert.Equal("Dải đo kiểm thử", revisedDetail.GetProperty("technicalSpecifications").GetString());
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

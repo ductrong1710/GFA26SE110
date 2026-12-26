@@ -24,6 +24,7 @@ public static class InventoryCategoryRules
 }
 public sealed record StockBatch(int ProductId, string? Sku, string? BatchKey, int Quantity, int Receipts,
     DateOnly FirstDate, DateOnly LastDate, int OnShelf, int Issued, int Damaged, int WaitingRepair, int Retired);
+public sealed record UpdateInventoryDeviceRequest(string? Supplier, string? Note);
 public sealed record StockStatusRequest(InventoryDeviceStatus Status, InventoryDeviceStatus ExpectedStatus, string Reason,
     bool InspectionPassed = false);
 public sealed record UpdateInventoryTypeRequest(string Title, string[] Measurements, EvidenceImageData? Image, string? TechnicalSpecifications = null,
@@ -64,6 +65,8 @@ public interface IInventoryRepository
     Task<StockProduct[]> PublicationCandidatesAsync(CancellationToken ct);
     Task<PublicImage?> ProductImageAsync(int id, CancellationToken ct, bool publicProduct = false);
     Task UpdateTypeAsync(int id, UpdateInventoryTypeRequest request, CancellationToken ct);
+    Task DeleteTypeAsync(int id, int actorId, CancellationToken ct);
+    Task UpdateDeviceAsync(int id, UpdateInventoryDeviceRequest request, CancellationToken ct);
     Task<PagedResult<InventoryDevice>> DevicesAsync(int productId, string? search, InventoryDeviceStatus? status,
         string? batch, DateOnly? date, PageQuery page, CancellationToken ct, string? batchKey = null, bool unbatched = false);
     Task<PagedResult<StockEvent>> HistoryAsync(string? search, PageQuery page, CancellationToken ct, int? movementId = null);
