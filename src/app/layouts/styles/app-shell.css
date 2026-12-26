@@ -68,7 +68,7 @@ html:has(.app-shell), body:has(.app-shell) { overflow: hidden; }
 .app-nav-disclosure > summary { cursor: pointer; list-style: none; }
 .app-nav-disclosure > summary::-webkit-details-marker { display: none; }
 .app-nav-disclosure > summary svg:last-child { margin-left: auto; }
-.app-nav-disclosure:not([open]) > summary svg:last-child { transform: rotate(-90deg); }
+.app-nav-disclosure[open] > summary svg:last-child { transform: rotate(180deg); }
 .app-nav-disclosure[open] > summary { color: white; }
 .app-nav-disclosure:not([open]):has([aria-current]) > summary { color: #c5efbf; background: #214934; }
 .app-nav-disclosure > ul { margin: 2px 0 6px 22px; padding-left: 9px; border-left: 1px solid #426353; }

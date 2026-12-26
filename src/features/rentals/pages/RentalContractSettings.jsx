@@ -89,7 +89,7 @@ function SettingsForm({ version, companyPage, onSaved }) {
   const { user } = useAuth()
   const scope = `${user.id}:${version?.id ?? 'new'}`
   const [mode, setMode] = useState(() => {
-    if (companyPage) return 'view'
+    if (companyPage) return 'company'
     if (!version || draftCache.has(scope + ':create')) return 'create'
     return draftCache.has(scope + ':edit') ? 'edit' : 'view'
   })
@@ -101,7 +101,7 @@ function SettingsForm({ version, companyPage, onSaved }) {
   const dirty = fields.some(key => draft[key] !== initial[key])
 
   function openEditor(nextMode) {
-    setDraft(draftCache.get(scope + ':' + nextMode) ?? formValues(version, nextMode))
+    setDraft(formValues(version, nextMode))
     setMode(nextMode)
   }
 
@@ -118,12 +118,12 @@ function SettingsForm({ version, companyPage, onSaved }) {
     draftCache.delete(draftKey)
     setDraft(initial)
     setError('')
-    if (companyPage || version) setMode('view')
+    if (!companyPage && version) setMode('view')
   }
 
   async function save(event) {
     event.preventDefault()
-    if (mode === 'view' || saving || !dirty) return
+    if (saving || !dirty) return
     const body = Object.fromEntries(fields.map(key => [key, draft[key].trim()]))
     const invalid = validateDraft(body)
     if (invalid) {
@@ -154,7 +154,7 @@ function SettingsForm({ version, companyPage, onSaved }) {
       {version ? <>
         <p>Phiên bản #{version.id} · {displayVietnameseTime(version.createdAt)} · Tài khoản cập nhật #{version.authorId}</p>
         <p>Mỗi lần lưu tạo một phiên bản cho lần phát hành tiếp theo. PDF đã phát hành giữ nguyên phiên bản của mình.</p>
-        {!companyPage && mode === 'view' && <div className="rental-terms-actions">
+        {mode === 'view' && <div className="rental-terms-actions">
           <button type="button" className="app-ui-button" onClick={() => openEditor('edit')}>
             <Icon name="pencil" size={16} />Chỉnh sửa
           </button>
@@ -164,12 +164,12 @@ function SettingsForm({ version, companyPage, onSaved }) {
         </div>}
       </> : <p>Nhập thông tin bên cho thuê và nội dung điều khoản để lưu phiên bản đầu tiên.</p>}
     </SectionCard>
-    {companyPage || mode !== 'view' ? <form className="rental-contract-settings" onSubmit={save} noValidate>
+    {mode !== 'view' ? <form className="rental-contract-settings" onSubmit={save} noValidate>
       {(companyPage || !version || companyFields.some(([key]) => !initial[key].trim())) && <SectionCard title={<span className="rental-settings-brand">
-        <img src="/favicon.svg?v=3" width="26" height="26" alt="" />Thông tin doanh nghiệp</span>}>
+        <span className="app-brand-mark app-brand-mark-image" aria-hidden="true"><img src="/images/smartfarm-logo.png" alt="" /></span>Thông tin doanh nghiệp</span>}>
         <fieldset disabled={saving} className="rental-settings-fields">
           {companyFields.map(([key, label, wide]) => <label key={key} className={wide ? 'rental-settings-wide' : undefined}>
-            {label}<input required readOnly={mode === 'view'} value={draft[key]}
+            {label}<input required value={draft[key]}
               onChange={event => update(key, event.target.value)} />
           </label>)}
         </fieldset>
@@ -178,7 +178,7 @@ function SettingsForm({ version, companyPage, onSaved }) {
         {mode === 'edit' && <p>Nội dung sau khi chỉnh sửa sẽ được lưu thành phiên bản mới. Các hợp đồng đã phát hành không bị ảnh hưởng.</p>}
         <p>Dùng tiêu đề dạng “Điều 1. Tên điều khoản”, tiếp theo là nội dung. Đánh số các điều liên tục.</p>
         <label className="rental-settings-terms">Điều khoản đã được phê duyệt
-          <textarea required aria-describedby="terms-count" rows={16} readOnly={mode === 'view'} disabled={saving} value={draft.terms} onChange={event => update('terms', event.target.value)} />
+          <textarea required aria-describedby="terms-count" rows={16} disabled={saving} value={draft.terms} onChange={event => update('terms', event.target.value)} />
         </label>
         <p id="terms-count" className={'rental-terms-count' + (draft.terms.length > termsLimit ? ' is-over' : '')}>
           {draft.terms.length.toLocaleString('vi-VN')} / {termsLimit.toLocaleString('vi-VN')} ký tự
@@ -186,16 +186,10 @@ function SettingsForm({ version, companyPage, onSaved }) {
       </SectionCard>}
       {error && <p role="alert" className="management-error">{error}</p>}
       <div className="app-ui-actions">
-        {mode === 'view' ? (
-          <button type="button" className="app-ui-button app-ui-button--primary" onClick={() => openEditor('company')}>
-            <Icon name="pencil" size={16} />Chỉnh sửa
-          </button>
-        ) : <>
-          <button type="button" className="app-ui-button" disabled={saving} onClick={cancel}>{companyPage ? 'Hủy thay đổi' : 'Hủy'}</button>
-          <button type="submit" className="app-ui-button app-ui-button--primary" disabled={saving || !dirty}>
-            {saving ? 'Đang lưu…' : companyPage ? 'Lưu thay đổi' : 'Lưu phiên bản mới'}
-          </button>
-        </>}
+        <button type="button" className="app-ui-button" disabled={saving || companyPage && !dirty} onClick={cancel}>{companyPage ? 'Hủy thay đổi' : 'Hủy'}</button>
+        <button type="submit" className="app-ui-button app-ui-button--primary" disabled={saving || !dirty}>
+          {saving ? 'Đang lưu…' : companyPage ? 'Lưu thay đổi' : 'Lưu phiên bản mới'}
+        </button>
       </div>
     </form> : <SectionCard title="Nội dung điều khoản">
       <TermsContents text={version.terms} />

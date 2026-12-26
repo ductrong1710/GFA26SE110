@@ -3,7 +3,6 @@ import { useManagement } from '../../../app/providers/ManagementContext'
 import { ROLE_LABELS, ROLES, USER_ASSIGNABLE_ROLES } from '../../../app/config/roles'
 import { displayTime } from '../../../shared/utils/display'
 import { PageHeader, DataTable, StatusBadge, FilterBar, TablePagination } from '../../../shared/ui'
-import Icon from '../../../shared/components/Icon'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import '../../../shared/styles/management.css'
 
@@ -50,19 +49,11 @@ export default function UsersPage() {
       { key: 'roles', header: 'Vai trò', render: (roles) => <div className="management-role-list">{roles.map((role) => <span key={role}>{role === ROLES.TECHNICIAN ? 'Kỹ thuật viên' : ROLE_LABELS[role]}</span>)}</div> },
       { key: 'status', header: 'Trạng thái', render: (status) => <StatusBadge status={status} /> },
       { key: 'createdAt', header: 'Ngày tạo', render: (at) => at ? <time dateTime={at}>{displayTime(at)}</time> : 'Chưa ghi nhận' },
-      { key: 'actions', header: 'Thao tác', align: 'center', render: (_, record) => {
+      { key: 'actions', header: 'Thao tác', render: (_, record) => {
         const isAdministrator = record.roles.includes(ROLES.ADMINISTRATOR)
-        const isActive = record.status === 'ACTIVE'
-        const statusAction = isActive ? 'Ngừng hoạt động' : 'Kích hoạt'
-        return <div className="user-row-actions">
-          <button type="button" className="app-ui-button" title="Chỉnh sửa" aria-label={`Chỉnh sửa ${record.fullName}`}
-            onClick={() => setDialog({ mode: 'edit', record })}>
-            <Icon name="pencil" size={18} />
-          </button>
-          {!isAdministrator && <button type="button" className="app-ui-button" data-tone={isActive ? 'danger' : 'success'}
-            title={statusAction} aria-label={`${statusAction} ${record.fullName}`} onClick={() => setDialog({ mode: 'status', record })}>
-            <Icon name={isActive ? 'lock' : 'userCheck'} size={18} />
-          </button>}
+        return <div className="management-row-actions">
+          <button onClick={() => setDialog({ mode: 'edit', record })} aria-label={`Chỉnh sửa ${record.fullName}`}>Chỉnh sửa</button>
+          {!isAdministrator && <button onClick={() => setDialog({ mode: 'status', record })} aria-label={`${record.status === 'ACTIVE' ? 'Ngừng hoạt động' : 'Kích hoạt'} ${record.fullName}`}>{record.status === 'ACTIVE' ? 'Ngừng hoạt động' : 'Kích hoạt'}</button>}
         </div>
       } },
     ]} footer={rows.length > 0 && <TablePagination page={page} totalPages={totalPages} pageSize={pageSize} totalItems={rows.length}

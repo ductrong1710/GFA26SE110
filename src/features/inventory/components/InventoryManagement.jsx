@@ -18,7 +18,6 @@ import { InventorySpecifications } from './InventorySpecifications.jsx'
 import { AddDeviceDialog } from './AddDeviceDialog.jsx'
 import { ImportDialog } from './InventoryImportDialog.jsx'
 import { EditInventoryType } from './EditInventoryType.jsx'
-import InventoryActionDialog from './InventoryActionDialog.jsx'
 
 const money = (value, exact) => exact != null ? stockCurrency.format(BigInt(exact)) : value == null ? '—' : stockCurrency.format(value)
 const balances = [['onShelf', 'Trong kho'], ['heldQuantity', 'Đang giữ'], ['issued', 'Đã xuất'], ['damaged', 'Hỏng'], ['waitingRepair', 'Chờ sửa'], ['retired', 'Ngừng sử dụng']]
@@ -52,13 +51,6 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
   const [editing, setEditing] = useState(null)
   const [publication, setPublication] = useState(null)
   const [editingType, setEditingType] = useState(null)
-  const [action, setAction] = useState(null)
-  function openAction(item, kind, device) {
-    if (item.published) setAction({ item, kind: 'published' })
-    else if (kind === 'edit') setEditingType(item)
-    else if (kind === 'price') setPublication({ product: item, mode: 'edit' })
-    else setAction({ item, kind, device })
-  }
   const [receiptId, setReceiptId] = useState(historyOnly ? Number(params.get('receipt')) || null : null)
   const [historySerial, setHistorySerial] = useState(null)
   const [saving, setSaving] = useState(false)
@@ -97,9 +89,6 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
     finally { setSaving(false) }
   }
   const deviceActions = row => <div className="app-ui-actions">
-    {product && <button type="button" className="app-ui-button" title="Chỉnh sửa chi tiết"
-      aria-label={'Chỉnh sửa thiết bị ' + row.deviceCode} onClick={() => openAction(product, 'device', row)}>
-      <Icon name="pencil" size={16} />Chỉnh sửa</button>}
     {![statusLabels.Retired, statusLabels.Issued].includes(statusLabel(row.status)) &&
       <button className="app-ui-button" onClick={() => setEditing(row)}>{[statusLabels.Damaged, statusLabels.WaitingRepair].includes(statusLabel(row.status)) ? 'Xử lý thiết bị lỗi' : 'Đổi trạng thái'}</button>}
     <button className="app-ui-button" onClick={() => setHistorySerial(row.deviceCode)}>Lịch sử</button>
@@ -132,7 +121,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
     { key: 'purchaseTotal', header: 'Giá trị nhập', align: 'end', render: (value, row) => money(value, row.purchaseTotalVnd) },
     { key: 'estimatedMonthlyRentVnd', header: 'Giá thuê/tháng', align: 'end', render: (value, row) =>
       <button className="inventory-rent-edit" type="button" title="Chỉnh sửa giá thuê và mô tả"
-        aria-label={'Sửa giá thuê và mô tả ' + row.sku} onClick={() => openAction(row, 'price')}>
+        aria-label={'Sửa giá thuê và mô tả ' + row.sku} onClick={() => setPublication({ product: row, mode: 'edit' })}>
         {money(value)}
       </button> },
     { key: 'published', header: 'Công khai', align: 'center', render: (value, row) =>
@@ -142,9 +131,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
       <Link className="app-ui-button" aria-label="Xem chi tiết" title="Xem chi tiết"
         to={'/app/inventory/' + row.id + (params.size ? '?' + params.toString() : '')}><Icon name="eye" size={16} /></Link>
       <button type="button" className="app-ui-button" aria-label="Chỉnh sửa" title="Chỉnh sửa"
-        onClick={() => openAction(row, 'edit')}><Icon name="pencil" size={16} /></button>
-      <button type="button" className="app-ui-button app-ui-button--danger" aria-label={'Xóa ' + row.sku} title="Xóa khỏi kho"
-        onClick={() => openAction(row, 'delete')}><Icon name="trash" size={16} /></button>
+        onClick={() => setEditingType(row)}><Icon name="pencil" size={16} /></button>
     </div> },
   ]
   return <section className={typeId ? 'content-list-panel inventory-detail' : listing ? 'content-list-panel inventory-stock' : 'content-list-panel'}>
@@ -163,7 +150,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
             </ul>}</div>
         </div>
         <div className="content-table-actions">
-          <button className="app-ui-button" onClick={() => openAction(product, 'edit')}>Chỉnh sửa</button>
+          <button className="app-ui-button" onClick={() => setEditingType(product)}>Chỉnh sửa</button>
           <button className="app-ui-button app-ui-button--primary" disabled={!product.sku} onClick={() => {
             setImportProduct(selected); setImporting(true)
           }}>Nhập thêm thiết bị</button>
@@ -246,8 +233,6 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
         <article key={row.id} aria-label={row.deviceCode}>
           <strong>{product?.title}</strong>
           <DeviceIdentifier label="Số sê-ri" value={row.deviceCode} />
-          {row.supplier && <p>Nhà cung cấp · {row.supplier}</p>}
-          {row.note && <p>Ghi chú · {row.note}</p>}
           <p><span>{statusLabel(row.status)}</span> · Ngày nhập {row.importDate || '—'}</p>
           {deviceActions(row)}
         </article>)}
@@ -267,11 +252,6 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
         }))
         setPublication(null)
       }} />}
-    {action && <InventoryActionDialog {...action} onClose={() => setAction(null)} onSaved={() => {
-      if (action.kind === 'delete' && page > 1 && visible.length === (page - 1) * pageSize + 1) setPage(page - 1)
-      setAction(null)
-      reload()
-    }} />}
     {editingType && <EditInventoryType product={editingType} onClose={() => setEditingType(null)}
       onSaved={() => { setEditingType(null); reload() }} />}
     {receiptId && <ManagementDialog title={'Phiếu nhập #' + receiptId} onClose={() => setReceiptId(null)}>

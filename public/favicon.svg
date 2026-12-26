@@ -1,4 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
-  <rect width="32" height="32" rx="7" fill="#176346"/>
-  <path fill="#fff" d="M3 25l4.8-12h5L8 25zm7 0 8-20h5l-8 20zm7 0 6.4-16h5L22 25z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="480 180 700 650">
+  <defs>
+    <filter id="logo-glow-cutout" color-interpolation-filters="sRGB">
+      <feColorMatrix type="matrix" values="
+        0 0 0 0 0.58
+        0 0 0 0 0.92
+        0 0 0 0 0.68
+        0.55 1.35 0.1 0 -0.09" />
+    </filter>
+  </defs>
+  <image href="/images/smartfarm-logo.png" x="0" y="0" width="1536" height="1024" filter="url(#logo-glow-cutout)" />
 </svg>

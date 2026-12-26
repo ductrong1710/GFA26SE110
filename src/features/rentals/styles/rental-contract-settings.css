@@ -3,7 +3,9 @@
 .rental-settings-fields label, .rental-settings-terms { display: grid; gap: .375rem; min-width: 0; }
 .rental-settings-wide { grid-column: 1 / -1; }
 .rental-settings-brand { display: inline-flex; gap: .75rem; align-items: center; }
-.rental-settings-fields input:not([readonly]) { border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); padding: .625rem .75rem; width: 100%; min-width: 0; }
+.rental-settings-brand .app-brand-mark { width: 26px; height: 26px; }
+.rental-settings-brand .app-brand-mark-image { flex-basis: 26px; }
+.rental-settings-brand .app-brand-mark-image img { left: -6.5px; width: 39px; height: 26px; }
 .rental-settings-navigation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 .rental-settings-navigation-link { min-width: 0; min-height: 72px; padding: .875rem 1rem; display: grid; align-content: center; gap: .2rem; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); background: var(--ui-card, #fff); color: var(--ui-text); text-decoration: none; transition: border-color .16s ease, background .16s ease; }
 .rental-settings-navigation-link:hover { border-color: var(--ui-primary); background: var(--ui-subtle, #f5f8f6); }

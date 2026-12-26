@@ -1,13 +1,5 @@
 # Kiến trúc Frontend SmartFarm
 
-## Quản lý kho và thiết bị đang cho thuê
-
-Admin vào `/app/inventory`. Tắt **Công khai** để ngừng chào thuê mới, kể cả khi thiết bị đã được cấp cho vườn. Việc ẩn giữ nguyên các hợp đồng và serial đang sử dụng. Chọn sửa hoặc xóa khi đang công khai sẽ hiện hướng dẫn tắt công tắc.
-
-Sau khi ẩn, chọn bút chì để sửa SKU hoặc mở **Xem chi tiết** rồi chọn **Chỉnh sửa** ở dòng serial để sửa nhà cung cấp và ghi chú. Không thay đổi cấu hình phần cứng của SKU có thiết bị đã xuất. Nút thùng rác yêu cầu xác nhận ngừng sử dụng toàn bộ SKU, giữ lịch sử kho và không giải phóng mã để dùng lại. Khi còn thiết bị đang giữ, đã xuất hoặc chờ sửa, API từ chối xóa. Hủy hộp thoại không gửi yêu cầu ghi.
-
-Kiểm tra bằng `e2e/inventory-actions.spec.js` với API và PostgreSQL thử nghiệm riêng.
-
 Tài liệu mô tả source tại `9762b4ffd82882aafb50aaf97a17b44469847d9e`, tiếp quản ngày 09/12/2026. Đây là cấu trúc đang triển khai; các ngoại lệ phụ thuộc được ghi riêng. [Báo cáo xác minh](archive/FRONTEND_REFACTOR_REPORT.md) phân biệt code tồn tại với bằng chứng chạy.
 
 ## Cây source và trách nhiệm
