@@ -7,4 +7,4 @@
 
 .payments-list .app-ui-table-scroll { border-top: 1px solid var(--ui-border); }
 .payments-list table { min-width: 900px; }
-.payments-list .payment-detail-link { width: var(--ui-control-height); padding: 0; }
+.payments-list .payment-detail-link { white-space: nowrap; }

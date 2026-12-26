@@ -64,14 +64,14 @@ export default function PaymentsPage() {
         { key: 'createdAt', header: 'Ngày tạo', render: date },
         { key: 'paidAt', header: 'Ngày thanh toán', render: date },
         { key: 'action', header: 'Thao tác', align: 'center', render: (_, row) => <Link className="app-ui-button payment-detail-link"
-          title="Xem chi tiết" aria-label={`Xem chi tiết giao dịch ${row.orderCode}`}
+          aria-label={`Chi tiết giao dịch ${row.orderCode}`}
           state={{ paymentList: pathname + locationSearch }} to={row.paymentType === 'RENTAL_DEPOSIT'
             ? `/app/payments/rental-deposits/${row.consultationId}/${row.rentalProposalId}?orderCode=${row.orderCode}`
             : row.paymentType === 'RENTAL_BALANCE'
               ? `/app/payments/rental-balances/${row.electronicRentalId}/${row.orderCode}`
               : row.zoneExpansionId ? `/app/zone-expansions/${row.zoneExpansionId}`
                 : row.cropConversionId ? `/app/crop-conversions/${row.cropConversionId}`
-                : `/app/payments/site-visits/${row.consultationId}/${row.orderCode}`}><Icon name="eye" size={18} /></Link> },
+                : `/app/payments/site-visits/${row.consultationId}/${row.orderCode}`}>Chi tiết</Link> },
       ]} footer={pagination && <TablePagination page={page} {...pagination} onPageChange={value => change('page', value)}
         disabled={query.loading} label="Phân trang giao dịch" itemLabel="giao dịch" />} />
   </div>
