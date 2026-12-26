@@ -2347,7 +2347,7 @@ Chỉ trong Development và Testing, Backend cho phép ngoại lệ với Farm c
 
 ### MF01 – Dữ liệu mô phỏng trên công việc Development
 
-`POST /api/installation-jobs/{jobId}/field-work/tests/sample` nhận `{ "executionId": "b987af45-6301-4c9a-b04e-c75661983984", "expectedRevision": 15 }`. Client sinh UUID mới theo thao tác và dùng revision hiện tại. Chỉ mở trong Development khi `InstallationSimulation__JobId` khớp job. TestServer dùng cấu hình fixture riêng. GET field-work trả canCreateSample và sampleBasis. Quyền được kiểm tra lại khi ghi. Ngoài phạm vi trả 403, sai revision hoặc cấu hình không đủ trả 409.
+`POST /api/installation-jobs/{jobId}/field-work/tests/sample` nhận `{ "executionId": "b987af45-6301-4c9a-b04e-c75661983984", "expectedRevision": 15 }`. Client sinh UUID mới theo thao tác và dùng revision hiện tại. Chỉ mở trong Development khi `InstallationSimulation__JobId` khớp job hoặc ID nằm trong `InstallationSimulation__JobIds` (ví dụ `1,2`). Danh sách không cấp quyền thanh toán. TestServer dùng cấu hình fixture riêng. GET field-work trả canCreateSample và sampleBasis. Quyền được kiểm tra lại khi ghi. Ngoài phạm vi trả 403, sai revision hoặc cấu hình không đủ trả 409.
 
 Trả InstallationTestView có state Simulated. Lượt lưu trong installation_test_attempts của database đang cấu hình. Lặp executionId trả lại kết quả cũ. Cùng chuyến và cấu hình còn hiệu lực dùng lại lượt mẫu. Không phát lệnh bay, sửa ACK, ghi SensorReadings hoặc thay đổi phiên IoT. Endpoint /tests/mock của PaidBrowser vẫn chỉ dành cho fixture độc lập.
 

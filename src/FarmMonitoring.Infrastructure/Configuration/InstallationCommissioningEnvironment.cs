@@ -18,7 +18,10 @@ public static class InstallationCommissioningEnvironment
         if (environment.IsEnvironment("Testing"))
             return settings["TestFixture:SimulationJobId"] == expected &&
                 (!payment || settings["TestFixture:SimulationPaymentJobId"] == expected);
-        return environment.IsDevelopment() && settings["InstallationSimulation:JobId"] == expected &&
+        if (!environment.IsDevelopment()) return false;
+        if (!payment && settings["InstallationSimulation:JobIds"]?.Split(',', StringSplitOptions.TrimEntries)
+                .Contains(expected, StringComparer.Ordinal) == true) return true;
+        return settings["InstallationSimulation:JobId"] == expected &&
             (!payment || settings["InstallationSimulation:PaymentJobId"] == expected);
     }
 }

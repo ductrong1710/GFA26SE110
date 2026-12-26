@@ -142,6 +142,25 @@ public sealed class EnvironmentFileTests : IDisposable
         Assert.Equal(expected, host.AllowsSampleJob(settings, 1, payment: true));
     }
 
+    [Theory]
+    [InlineData("Development", 1, true)]
+    [InlineData("Development", 2, true)]
+    [InlineData("Development", 3, false)]
+    [InlineData("Testing", 1, false)]
+    [InlineData("Production", 1, false)]
+    [InlineData("Staging", 2, false)]
+    public void Sample_job_list_only_allows_selected_development_jobs_without_checkout(string name, int id, bool expected)
+    {
+        var host = new TestEnvironment { EnvironmentName = name };
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["InstallationSimulation:JobIds"] = "1, 2, 30",
+            ["InstallationSimulation:PaymentJobId"] = id.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        }).Build();
+        Assert.Equal(expected, host.AllowsSampleJob(settings, id));
+        Assert.False(host.AllowsSampleJob(settings, id, payment: true));
+    }
+
     private sealed class TestEnvironment : Microsoft.Extensions.Hosting.IHostEnvironment
     {
         public string EnvironmentName { get; set; } = "Testing";

@@ -3599,7 +3599,7 @@ Chỉ dùng khi phát triển. Từ thư mục BackEnd, chạy `./scripts/Test-P
 
 ### Thử báo cáo ngay trên dữ liệu Development
 
-KTV được phân công có thể chọn **Kiểm thử → Kiểm thử lắp đặt → Tạo dữ liệu mẫu** cho đúng nhiệm vụ lắp mới đã bật InstallationSimulation__JobId. Xác nhận trong hộp thoại ghi vào database của Backend. Cần đủ serial được cấp, Raspberry Pi đã xác nhận, các bộ thu và cảm biến đã lưu đúng cấu hình, vị trí và đấu nối. Kết thúc phiên mặt đất đang chạy trước. Không thay thế lượt kiểm thử thật trong cùng chuyến.
+KTV được phân công có thể chọn **Kiểm thử → Kiểm thử lắp đặt → Tạo dữ liệu mẫu** cho đúng nhiệm vụ lắp mới đã bật InstallationSimulation__JobId hoặc có trong InstallationSimulation__JobIds. Development cho phép thêm nhiều công việc tạo mẫu bằng `InstallationSimulation__JobIds=1,2`. Khởi động lại API sau khi đổi danh sách. Mỗi kỹ thuật viên chỉ được tạo mẫu cho công việc lắp mới đang thực hiện được phân công. Nếu thiếu nút, kiểm tra ID và trạng thái công việc. Danh sách không bật nghiệm thu mẫu hay thanh toán. Xác nhận trong hộp thoại ghi vào database của Backend. Cần đủ serial được cấp, Raspberry Pi đã xác nhận, các bộ thu và cảm biến đã lưu đúng cấu hình, vị trí và đấu nối. Kết thúc phiên mặt đất đang chạy trước. Không thay thế lượt kiểm thử thật trong cùng chuyến.
 
 Lượt Simulated dùng dữ liệu mẫu theo kênh, giữ nguyên mốc bay và trạng thái phần cứng. KTV có thể lập báo cáo sau khi đủ xác minh và ranh giới. Nộp báo cáo vẫn cần ảnh. Admin có thể trả hoặc duyệt để xem luồng tiếp theo. Đây là thay đổi trực tiếp trên công việc, bao gồm thông báo. Nên trả báo cáo nếu cần kiểm thử thật tiếp. Tắt cấu hình khiến lượt mẫu mất hiệu lực làm căn cứ hoàn thành, vẫn giữ lịch sử.
 
