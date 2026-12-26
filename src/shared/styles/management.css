@@ -4,6 +4,9 @@
 #root .management-summary .app-ui-stat-value { font-size: 30px; }
 .management-role-list { display: grid; gap: 6px; }
 .management-role-list > span { color: var(--ui-primary); font-size: 12px; }
+.user-row-actions { display: flex; justify-content: center; gap: 8px; }
+.user-row-actions .app-ui-button { flex: 0 0 var(--ui-control-height); padding: 0; color: var(--ui-tone, var(--ui-primary)); }
+.user-row-actions .app-ui-button[data-tone]:hover { background: var(--ui-tone-bg); }
 .management-row-actions { display: flex; flex-wrap: wrap; gap: 8px 12px; }
 .app-ui .consultation-detail-link {
   border-color: #b8cdc0;
