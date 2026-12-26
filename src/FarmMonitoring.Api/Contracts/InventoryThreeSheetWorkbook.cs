@@ -61,8 +61,11 @@ internal static class InventoryThreeSheetWorkbook
             products.Cell(i + 1, 19).Value = active[i].Sku;
             products.Cell(i + 1, 20).Value = active[i].Title;
         }
-        workbook.DefinedNames.Add("InventoryCategoryCodes", products.Range(1, 18, catalog.Length + MaxRows, 18));
-        workbook.DefinedNames.Add("InventoryProductCodes", products.Range(1, 19, active.Length + MaxRows, 19));
+        products.Columns(21, 22).Hide();
+        AddCodeList(workbook, products, "InventoryCategoryCodes", Categories, "R", "U", catalog.Length);
+        AddCodeList(workbook, products, "InventoryProductCodes", Products, "S", "V", active.Length);
+        products.Range(2, 2, MaxRows + 1, 2).Style.Font.FontColor = XLColor.Black;
+        serials.Range(2, 1, MaxRows + 1, 1).Style.Font.FontColor = XLColor.Black;
         serials.Columns(8, 9).Style.NumberFormat.Format = "General";
         serials.Column(8).Width = 42;
         serials.Column(9).Width = 26;
@@ -70,8 +73,6 @@ internal static class InventoryThreeSheetWorkbook
         var saved = $"San_Pham!$S$1:$T${Math.Max(1, active.Length)}";
         for (var row = 2; row <= end; row++)
         {
-            products.Cell(catalog.Length + row - 1, 18).FormulaA1 = $"IF(Danh_Muc!A{row}=\"\",\"\",Danh_Muc!A{row})";
-            products.Cell(active.Length + row - 1, 19).FormulaA1 = $"IF(A{row}=\"\",\"\",A{row})";
             var lookup = active.Length == 0 ? "NA()" : $"VLOOKUP(A{row},{saved},2,FALSE)";
             serials.Cell(row, 8).FormulaA1 = $"IF(A{row}=\"\",\"\",IFERROR({lookup},IFERROR(VLOOKUP(A{row},San_Pham!$A$2:$C${end},3,FALSE),\"\")))";
             serials.Cell(row, 9).FormulaA1 = $"IF(A{row}=\"\",\"\",IF(ISERROR({lookup}),IF(ISNUMBER(MATCH(A{row},San_Pham!$A$2:$A${end},0)),\"Sản phẩm mới\",\"Không hợp lệ\"),\"Nhập thêm\"))";
@@ -91,6 +92,27 @@ internal static class InventoryThreeSheetWorkbook
         using var output = new MemoryStream();
         workbook.SaveAs(output);
         return output.ToArray();
+    }
+
+    // Excel treats formulas returning "" as selectable blanks. Number nonempty
+    // entries, compact them after the saved codes and limit the list to that prefix.
+    private static void AddCodeList(XLWorkbook workbook, IXLWorksheet sheet, string name,
+        string source, string codes, string ranks, int saved)
+    {
+        var last = MaxRows + 1;
+        var rankRange = "$" + ranks + "$2:$" + ranks + "$" + last;
+        var codeRange = Products + "!$" + codes + "$1:$" + codes + "$" + (saved + MaxRows);
+        for (var i = 1; i <= MaxRows; i++)
+        {
+            var row = i + 1;
+            var input = $"{source}!A{row}";
+            sheet.Cell(ranks + row).FormulaA1 =
+                $"IF(LEN(TRIM({input}))=0,\"\",COUNT(${ranks}$1:{ranks}{i})+1)";
+            sheet.Cell(codes + (saved + i)).FormulaA1 =
+                $"IFERROR(TRIM(INDEX({source}!$A$2:$A${last},MATCH({i},{rankRange},0))),\"\")";
+        }
+        var length = $"MAX(1,{saved}+COUNT({Products}!{rankRange}))";
+        workbook.DefinedNames.Add(name, $"{Products}!${codes}$1:INDEX({codeRange},{length})");
     }
 
     private static void Hint(IXLWorksheet sheet, string text)
@@ -243,7 +265,7 @@ internal static class InventoryThreeSheetWorkbook
             yield break;
         }
         var data = sheet.CellsUsed().Where(cell => name != Products ||
-            cell.Address.ColumnNumber is not (12 or 13 or 14 or 16 or 17 or 18 or 19 or 20))
+            cell.Address.ColumnNumber is not (12 or 13 or 14 or 16 or 17 or 18 or 19 or 20 or 21 or 22))
             // Display columns never supply data to the import, even when overwritten.
             .Where(cell => name != Serials || cell.Address.ColumnNumber is not (8 or 9) ||
                 Value(sheet.Cell("H1")) != "Tên sản phẩm (tự động)" || Value(sheet.Cell("I1")) != "Loại nhập (tự động)")
