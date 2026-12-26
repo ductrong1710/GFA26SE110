@@ -59,11 +59,11 @@ html:has(.app-shell), body:has(.app-shell) { overflow: hidden; }
 .app-nav-disclosure > summary { display: flex; align-items: center; justify-content: space-between; cursor: pointer; list-style: none; }
 .app-nav-disclosure > summary::-webkit-details-marker { display: none; }
 .app-nav-disclosure > summary svg { transition: transform .16s ease; }
-.app-nav-disclosure[open] > summary svg { transform: rotate(180deg); }
+.app-nav-disclosure:not([open]) > .app-nav-label svg { transform: rotate(-90deg); }
 .app-nav-disclosure > ul { padding-bottom: 2px; }
 .app-installation-nav > summary { justify-content: flex-start; }
 .app-installation-nav > summary svg:last-child { margin-left: auto; }
-.app-installation-nav[open] > summary svg:first-child { transform: none; }
+.app-installation-nav[open] > summary svg:last-child { transform: rotate(180deg); }
 .app-installation-nav > ul { padding-left: 14px; }
 .app-sidebar-nav ul { list-style: none; margin: 0; padding: 0; }
 .app-sidebar-nav li + li { margin-top: 4px; }
