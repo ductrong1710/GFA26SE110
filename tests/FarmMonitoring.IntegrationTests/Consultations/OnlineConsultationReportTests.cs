@@ -1517,7 +1517,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                     AcknowledgeSamplePayment: true);
                 var decidePath = acceptancePath + "/decision";
                 Assert.Equal(HttpStatusCode.Conflict, (await sampleOwner.PostAsJsonAsync(decidePath, accept)).StatusCode);
-                var provider = new PayOsRentalDepositTests.AdjustedCheckoutProvider();
+                var provider = new PayOsRentalDepositTests.AdjustedCheckoutProvider { ManualCheckoutOnly = true };
                 using var paymentsEnabled = enabled.WithWebHostBuilder(builder =>
                 {
                     builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -1539,10 +1539,18 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                 var accepted = await buyer.PostAsJsonAsync(decidePath, accept);
                 Assert.True(accepted.IsSuccessStatusCode, await accepted.Content.ReadAsStringAsync());
                 Assert.Equal(HttpStatusCode.Conflict, (await buyer.PostAsJsonAsync(decidePath, accept)).StatusCode);
-                Assert.Equal(1, provider.Creates);
+                Assert.Equal(0, provider.Creates);
                 var paidRental = await verifyDb.Set<ElectronicRental>().AsNoTracking().SingleAsync(r => r.AcceptanceId == accept.RoundId);
                 var contractPath = $"/api/electronic-rentals/{paidRental.Id}";
                 Assert.True((await Read(await buyer.GetAsync(contractPath))).GetProperty("sampleBasis").GetBoolean());
+                Assert.Empty((await Read(await buyer.GetAsync(contractPath + "/payments"))).EnumerateArray());
+                Assert.Equal(HttpStatusCode.Forbidden, (await buyer.PostAsync(contractPath + "/checkout", null)).StatusCode);
+                using var issuer = paymentsEnabled.CreateClient();
+                issuer.DefaultRequestHeaders.Authorization = admin.DefaultRequestHeaders.Authorization;
+                Assert.True((await Read(await issuer.GetAsync(contractPath))).GetProperty("canCheckout").GetBoolean());
+                var issued = await issuer.PostAsync(contractPath + "/checkout", null);
+                Assert.True(issued.IsSuccessStatusCode, await issued.Content.ReadAsStringAsync());
+                Assert.Equal(1, provider.Creates);
                 var balance = Assert.Single((await Read(await buyer.GetAsync(contractPath + "/payments"))).EnumerateArray());
                 Assert.Equal("PENDING", balance.GetProperty("status").GetString());
                 Assert.Equal(paidRental.BalanceVnd, balance.GetProperty("amountVnd").GetInt64());

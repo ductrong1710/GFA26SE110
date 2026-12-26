@@ -123,21 +123,19 @@ public sealed class EnvironmentFileTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Development", "1", "1", true)]
-    [InlineData("Development", "1", null, false)]
-    [InlineData("Development", null, "1", false)]
-    [InlineData("Development", "1", "2", false)]
-    [InlineData("Development", "2", "2", false)]
-    [InlineData("Testing", "1", "1", false)]
-    [InlineData("Staging", "1", "1", false)]
-    [InlineData("Production", "1", "1", false)]
-    public void Sample_checkout_requires_explicit_development_scope(string name, string? job, string? payment, bool expected)
+    [InlineData("Development", "true", true)]
+    [InlineData("Development", null, false)]
+    [InlineData("Development", "false", false)]
+    [InlineData("Development", "invalid", false)]
+    [InlineData("Testing", "true", false)]
+    [InlineData("Staging", "true", false)]
+    [InlineData("Production", "true", false)]
+    public void Sample_checkout_requires_explicit_development_scope(string name, string? enabled, bool expected)
     {
         var host = new TestEnvironment { EnvironmentName = name };
         var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["InstallationSimulation:JobId"] = job,
-            ["InstallationSimulation:PaymentJobId"] = payment
+            ["InstallationSimulation:AcceptanceEnabled"] = enabled
         }).Build();
         Assert.Equal(expected, host.AllowsSampleJob(settings, 1, payment: true));
     }
@@ -145,11 +143,12 @@ public sealed class EnvironmentFileTests : IDisposable
     [Theory]
     [InlineData("Development", 1, true)]
     [InlineData("Development", 2, true)]
-    [InlineData("Development", 3, false)]
+    [InlineData("Development", 3000, true)]
+    [InlineData("Development", 0, false)]
     [InlineData("Testing", 1, false)]
     [InlineData("Production", 1, false)]
     [InlineData("Staging", 2, false)]
-    public void Sample_job_list_only_allows_selected_development_jobs_without_checkout(string name, int id, bool expected)
+    public void Samples_ignore_legacy_ids_without_enabling_checkout(string name, int id, bool expected)
     {
         var host = new TestEnvironment { EnvironmentName = name };
         var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

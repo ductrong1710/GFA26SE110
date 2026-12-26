@@ -8,6 +8,7 @@ public sealed record PayOsProviderStatus(string Status, long AmountPaid, string 
 
 public interface IPayOsClient
 {
+    bool ManualCheckoutOnly => false;
     bool IsConfigured { get; }
     Task<PayOsLinkResult> CreatePaymentLinkAsync(long orderCode, long amountVnd, string description, string publicStatusToken, DateTimeOffset expiresAt, CancellationToken ct);
     Task<PayOsVerifiedWebhook> VerifyWebhookAsync(string rawJson, CancellationToken ct);

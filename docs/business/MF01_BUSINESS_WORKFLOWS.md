@@ -3599,23 +3599,23 @@ Chỉ dùng khi phát triển. Từ thư mục BackEnd, chạy `./scripts/Test-P
 
 ### Thử báo cáo ngay trên dữ liệu Development
 
-KTV được phân công có thể chọn **Kiểm thử → Kiểm thử lắp đặt → Tạo dữ liệu mẫu** cho đúng nhiệm vụ lắp mới đã bật InstallationSimulation__JobId hoặc có trong InstallationSimulation__JobIds. Development cho phép thêm nhiều công việc tạo mẫu bằng `InstallationSimulation__JobIds=1,2`. Khởi động lại API sau khi đổi danh sách. Mỗi kỹ thuật viên chỉ được tạo mẫu cho công việc lắp mới đang thực hiện được phân công. Nếu thiếu nút, kiểm tra ID và trạng thái công việc. Danh sách không bật nghiệm thu mẫu hay thanh toán. Xác nhận trong hộp thoại ghi vào database của Backend. Cần đủ serial được cấp, Raspberry Pi đã xác nhận, các bộ thu và cảm biến đã lưu đúng cấu hình, vị trí và đấu nối. Kết thúc phiên mặt đất đang chạy trước. Không thay thế lượt kiểm thử thật trong cùng chuyến.
+KTV được phân công có thể chọn **Kiểm thử → Kiểm thử lắp đặt → Tạo dữ liệu mẫu** trên Development cho mọi công việc lắp mới đủ điều kiện đang thực hiện. Không lọc theo ID. Xác nhận trong hộp thoại ghi vào database của Backend. Cần đủ serial được cấp, Raspberry Pi đã xác nhận, các bộ thu và cảm biến đã lưu đúng cấu hình, vị trí và đấu nối. Kết thúc phiên mặt đất đang chạy trước. Không thay thế lượt kiểm thử thật trong cùng chuyến.
 
-Lượt Simulated dùng dữ liệu mẫu theo kênh, giữ nguyên mốc bay và trạng thái phần cứng. KTV có thể lập báo cáo sau khi đủ xác minh và ranh giới. Nộp báo cáo vẫn cần ảnh. Admin có thể trả hoặc duyệt để xem luồng tiếp theo. Đây là thay đổi trực tiếp trên công việc, bao gồm thông báo. Nên trả báo cáo nếu cần kiểm thử thật tiếp. Tắt cấu hình khiến lượt mẫu mất hiệu lực làm căn cứ hoàn thành, vẫn giữ lịch sử.
+Lượt Simulated dùng dữ liệu mẫu theo kênh, giữ nguyên mốc bay và trạng thái phần cứng. KTV có thể lập báo cáo sau khi đủ xác minh và ranh giới. Nộp báo cáo vẫn cần ảnh. Admin có thể trả hoặc duyệt để xem luồng tiếp theo. Đây là thay đổi trực tiếp trên công việc, bao gồm thông báo. Nên trả báo cáo nếu cần kiểm thử thật tiếp.
 
 #### Nghiệm thu báo cáo mẫu và thanh toán PayOS trong Development
 
-IMPLEMENTED. Quy tắc cũ chặn mọi nghiệm thu mẫu được thay thế riêng cho nhiệm vụ được bật rõ ràng. Chủ nông trại vẫn có thể phản ánh theo quy trình thông thường.
+Chủ nông trại vẫn có thể phản ánh theo quy trình thông thường. Chỉ số liệu cảm biến được mô phỏng.
 
-1. Người vận hành đặt InstallationSimulation__JobId và InstallationSimulation__PaymentJobId cùng ID công việc lắp mới trong BackEnd/.env, rồi khởi động lại API Development. Chỉ bật biến thứ nhất nếu muốn dừng trước nghiệm thu. Production và Staging không chấp nhận các cờ này.
+1. Bật InstallationSimulation__AcceptanceEnabled=true cho API Development hoặc INSTALLATION_SAMPLE_ACCEPTANCE_ENABLED=true trong .env của Docker Compose rồi khởi động lại API. Mặc định chỉ cho phép tạo mẫu, lập và duyệt báo cáo. Production và Staging không cho phép nghiệm thu mẫu.
 2. Sau khi Admin duyệt, chủ nông trại có quyền trên đúng Farm mở báo cáo mới nhất, chọn **Xác nhận nghiệm thu**, đọc cảnh báo và đánh dấu đồng ý. Biên bản ghi rõ sử dụng mẫu, khả năng thu tiền thật và giới hạn vận hành. Không khai báo đã kiểm tra phần cứng thật.
-3. Nếu hợp đồng đã ký và còn dư nợ, hệ thống tạo liên kết PayOS thật theo luồng hiện hành. Nếu chưa ký, hoàn thành bước xác nhận hợp đồng trước. Chủ trại mở hợp đồng và kiểm tra số tiền. Chỉ thanh toán khi chấp nhận trả tiền thật. Giao dịch chỉ được ghi nhận sau xác minh như các hợp đồng thông thường.
+3. Trên Development, Admin bấm **Thanh toán đặt cọc qua PayOS** ở hồ sơ cọc. Sau khi chủ trại ký và nghiệm thu, nếu còn dư nợ, Admin bấm **Thanh toán tiền thuê qua PayOS** trong hợp đồng. Duyệt, giữ kho, nghiệm thu và tác vụ nền không tự tạo đơn. Chủ trại kiểm tra số tiền rồi thanh toán qua liên kết. Chỉ ghi nhận sau xác minh của Backend.
 4. Có thể đối soát và xem lịch sử thanh toán. Báo cáo mẫu không đủ điều kiện kích hoạt. Kể cả đã thu tiền hoặc số dư bằng 0, hệ thống vẫn không cấp quyền vận hành. Sau nghiệm thu chưa có luồng tự động đổi báo cáo mẫu thành kết quả bay thật.
 
 Ngoại lệ
 
 - Sai chủ trại hoặc sai phạm vi Farm trả 403. Lượt không còn mở hoặc sai phiên bản trả 409, tải lại hồ sơ. Không ghi quyết định.
-- Thiếu cấu hình hoặc sai ID trả 409 khi đồng ý. Thiếu xác nhận rủi ro thu tiền thật trả 400. Người vận hành kiểm tra cấu hình, chủ trại kiểm tra lại thông báo. Không tạo giao dịch.
+- Chưa bật nghiệm thu mẫu trả 409 khi đồng ý. Thiếu xác nhận rủi ro thu tiền thật trả 400. Người vận hành kiểm tra cấu hình, chủ trại kiểm tra lại thông báo. Không tạo giao dịch.
 - Không tạo được link thì giữ quyết định đã lưu và xử lý theo quy trình đối soát, cấp lại của Admin. Tắt cờ chặn tạo link mới cho báo cáo mẫu. Link đã phát hành không tự hủy và giao dịch đã thu không tự hoàn tiền.
 
 TESTED trên PostgreSQL tạm và PayOS giả lập trong OnlineConsultationReportTests, bao gồm từ chối sai vai trò, kiểm tra phiên bản, xác nhận mẫu, chống trùng, webhook lặp và chặn kích hoạt. Edge kiểm tra giao diện chủ trại với API giả lập ở 390, 768 và 1440 px. UNVERIFIED với PayOS thật và hồ sơ trên Supabase.

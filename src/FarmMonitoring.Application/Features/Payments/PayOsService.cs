@@ -22,6 +22,7 @@ public sealed record PayOsAck(int Error, string Message, object? Data);
 public sealed class PayOsService(IPayOsRepository repository, IPayOsClient client, ICurrentUser user, TimeProvider clock, IRentalPaymentEmailService? rentalEmail = null)
 {
     public static readonly TimeSpan RentalLinkLifetime = TimeSpan.FromHours(48);
+    public bool ManualCheckoutOnly => client.ManualCheckoutOnly;
 
     public static void ValidateRentalLink(PayOsLinkResult link, DateTimeOffset requestedExpiry, DateTimeOffset now)
     {
@@ -141,6 +142,7 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
 
     public async Task TryCheckoutApprovedRentalAsync(int consultationId, CancellationToken ct)
     {
+        if (ManualCheckoutOnly) return;
         var proposalId = await repository.FindApprovedRentalProposalIdAsync(consultationId, ct);
         if (proposalId is null || await repository.LatestRentalAttemptAsync(proposalId.Value, ct) is not null) return;
         await RecoverFirstRentalDepositAsync(consultationId, proposalId.Value,
@@ -149,6 +151,7 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
 
     public async Task RecoverFirstRentalDepositAsync(int consultationId, int proposalId, int actor, CancellationToken ct)
     {
+        if (ManualCheckoutOnly) return;
         try { await CheckoutRentalDepositAsync(consultationId, proposalId, actor, true, ct); }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
@@ -158,6 +161,7 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
 
     public async Task TryCheckoutRentalDepositAsync(int consultationId, int proposalId, CancellationToken ct)
     {
+        if (ManualCheckoutOnly) return;
         try { await CheckoutRentalDepositAsync(consultationId, proposalId, ct); }
         catch (Exception ex) when (ex is not OperationCanceledException) { }
     }
@@ -165,6 +169,7 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
     public async Task<PayOsCheckout?> ResumeRentalAsync(int consultationId, int proposalId, CancellationToken ct)
     {
         await ChangeRentalAsync(consultationId, proposalId, null, ct);
+        if (ManualCheckoutOnly) return null;
         try { return await CheckoutRentalDepositAsync(consultationId, proposalId, ct); }
         catch (Exception) when (!ct.IsCancellationRequested) { return null; }
     }

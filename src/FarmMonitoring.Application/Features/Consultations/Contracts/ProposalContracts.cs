@@ -35,7 +35,8 @@ public sealed record RentalAdjustmentView(int Id, int SourceProposalId, int Sour
 
 public sealed record RentalPaymentDetails(RentalDepositOverview? DepositOverview, int? CurrentHoldId,
     PayOsCheckout? CurrentCheckout, IReadOnlyList<RentalHoldDetail> Holds, IReadOnlyList<RentalPaymentHistory> Transactions,
-    FarmMonitoring.Application.Interfaces.RentalEmailOverview? Email = null, RentalAdjustmentView? Adjustment = null, bool CanRequestAdjustment = false, bool BlockedByPriorPayment = false);
+    FarmMonitoring.Application.Interfaces.RentalEmailOverview? Email = null, RentalAdjustmentView? Adjustment = null, bool CanRequestAdjustment = false, bool BlockedByPriorPayment = false,
+    bool ManualCheckoutOnly = false);
 
 public sealed record ProposalResponse(int Id, int ConsultationId, int SurveyId, int Revision, int? RentalMonths,
     DateTimeOffset? RequestedInstallationAt, string? Notes, string Status, int CreatedByUserId, DateTimeOffset CreatedAt,

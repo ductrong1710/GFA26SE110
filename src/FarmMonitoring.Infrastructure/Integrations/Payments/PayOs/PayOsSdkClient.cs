@@ -37,6 +37,7 @@ public sealed class PayOsSdkClient(IOptions<PayOsSettings> options, ILogger<PayO
     IHostEnvironment? environment = null) : IPayOsClient
 {
     private readonly PayOsSettings settings = options.Value;
+    public bool ManualCheckoutOnly => environment?.IsDevelopment() == true;
     public bool IsConfigured => !SmtpEmailSender.IsTestProcess(environment) && settings.IsConfigured;
 
     private PayOSClient Client(bool offlineVerification = false)

@@ -28,6 +28,7 @@ public sealed partial class ElectronicRentalRepository
 
     internal async Task TryCheckoutAfterAcceptanceAsync(int owner, int id, IPayOsClient provider, CancellationToken ct)
     {
+        if (provider.ManualCheckoutOnly) return;
         try { await CheckoutBalanceAsync(owner, id, provider, automatic: true, ct); }
         catch (Exception ex) when (ex is ConflictException or BusinessRuleException)
         {

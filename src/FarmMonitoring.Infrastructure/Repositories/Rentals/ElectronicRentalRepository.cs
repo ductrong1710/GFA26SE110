@@ -16,7 +16,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProvider clock,
     IOptions<RentalDocumentSettings>? documentSettings = null,
     Microsoft.Extensions.Hosting.IHostEnvironment? environment = null,
-    Microsoft.Extensions.Configuration.IConfiguration? settings = null)
+    Microsoft.Extensions.Configuration.IConfiguration? settings = null,
+    FarmMonitoring.Application.Interfaces.IPayOsClient? checkoutProvider = null)
 {
     private bool IsDemonstration => documentSettings?.Value.Demonstration == true;
 
@@ -143,7 +144,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
                 ? "LINK_CREATION_FAILED" : latest is not null ? PaymentStatus(latest, now)
                 : view.Status == "WAITING_BALANCE" && rental.BalanceVnd > 0 ? "NOT_CREATED" : null,
             CanCheckout = view.CanCheckout && (!sample || environment.AllowsSampleJob(settings, job?.Id, payment: true)) &&
-                (rental.BalanceConfigurationFailedAt != null ||
+                (checkoutProvider?.ManualCheckoutOnly == true && latest is null || rental.BalanceConfigurationFailedAt != null ||
                 latest is not null && latest.ProviderCode != "00" &&
                 (latest.Status is "FAILED" or "EXPIRED" or "RECONCILIATION_REQUIRED" ||
                     latest.Status == "PENDING" && latest.ExpiresAt <= now)),
