@@ -26,7 +26,6 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
   const [excelSaved, setExcelSaved] = useState(false)
   const [mode, setMode] = useState(locked || products.some(product => product.sku) ? 'manual' : 'excel')
   const [sku, setSku] = useState(products.find(product => product.id === productId)?.sku ?? '')
-  const [productSearch, setProductSearch] = useState('')
   const [newType, setNewType] = useState(!products.some(product => product.sku))
   const [images, setImages] = useState([])
   const [readingImage, setReadingImage] = useState(false)
@@ -151,12 +150,10 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
           <EvidenceImages vietnamese inventoryPhoto maxImages={1} images={images} onChange={setImages} onBusyChange={setReadingImage} />
           <label>Thông số kỹ thuật<textarea name="technicalSpecifications" rows={4} maxLength={2000}
             placeholder="Nhập dải đo, độ chính xác hoặc điều kiện sử dụng theo tài liệu nhà cung cấp" /></label>
-        </> : !locked && <><label>Tìm loại thiết bị<input value={productSearch} onChange={event => setProductSearch(event.target.value)} /></label>
-        <label>Sản phẩm<select required value={sku} onChange={event => setSku(event.target.value)}>
-          <option value="">Chọn sản phẩm</option>{products.filter(entry => entry.sku && (entry.sku === sku ||
-            [entry.sku, entry.title].some(value => value.toLowerCase().includes(productSearch.trim().toLowerCase())))).map(entry =>
+        </> : !locked && <label>Sản phẩm<select required value={sku} onChange={event => setSku(event.target.value)}>
+          <option value="">Chọn sản phẩm</option>{products.filter(entry => entry.sku).map(entry =>
             <option key={entry.id} value={entry.sku}>{entry.title} · {entry.sku}</option>)}
-        </select></label></>}
+        </select></label>}
         {!newType && product && <div className="receiving-product">{product.hasImage ? <CatalogProductImage inventory product={product} /> : <small>Chưa có ảnh</small>}<p>SKU {product.sku} · {product.availableQuantity} khả dụng</p>
           <p>{product.title} · {measurementsText(product.measurementsJson)}</p>
           {!locked && <p className="inventory-specifications-text">{product.technicalSpecifications || 'Chưa có thông số kỹ thuật.'}</p>}</div>}
