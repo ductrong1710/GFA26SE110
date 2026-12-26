@@ -15,7 +15,7 @@ const periods = zones.map((zone, index) => ({
 
 for (const width of [1440, 768, 390]) {
   test('renders balance, overdue actions, retrieval and active terms at ' + width, async ({ browser }, testInfo) => {
-    let stage = 'PENDING'
+    let stage = 'NOT_CREATED'
     let activated = false
     let paid = false
     let cancelled = false
@@ -42,7 +42,7 @@ for (const width of [1440, 768, 390]) {
         const data = path === '/api/auth/me' ? user : path === root ? {
           id: 42, jobId: 7, acceptanceId: 12, admin, document: { version: 1, acceptedAt: startsAt },
           status: cancelled ? 'CANCELLED_AWAITING_RETRIEVAL' : activated ? 'ACTIVE' : paid ? 'ACTIVATION_REQUIRED' : 'WAITING_BALANCE',
-          paymentStage: stage, canCheckout: admin && ['EXPIRED', 'LINK_CREATION_FAILED'].includes(stage),
+          paymentStage: stage, canCheckout: admin && ['NOT_CREATED', 'EXPIRED', 'LINK_CREATION_FAILED'].includes(stage),
           canCancel: admin && !cancelled && stage === 'EXPIRED', balanceVnd: zero ? 0 : 5_000_000, balanceVerifiedAt: paid ? startsAt : null,
           rentalVnd: 8_000_000, depositVnd: 3_000_000, cropFlexVnd: 750_000,
           snapshot: { farmName: 'Farm A', address: 'Cần Thơ', customerName: 'Chủ Farm A', zones, surveyZones: [],
@@ -53,7 +53,7 @@ for (const width of [1440, 768, 390]) {
             contactOutcome: 'UNREACHABLE', forfeitureApplies: false, financialReviewRequired: true, serials: [
               { equipmentScope: 'FARM', stockSerialId: 22, serial }, { zoneId: 1, equipmentScope: 'ZONE', stockSerialId: 23, serial: 'SENSOR-101' },
             ] } : null,
-        } : path === root + '/payments' && !zero && stage !== 'LINK_CREATION_FAILED' ? [
+        } : path === root + '/payments' && !zero && !['NOT_CREATED', 'LINK_CREATION_FAILED'].includes(stage) ? [
           { orderCode: 69, amountVnd: 5_000_000, status: paid ? 'SUCCEEDED' : stage, checkoutUrl: 'https://checkout.invalid/69', actualLinkExpiresAt: expiresAt },
         ] : path === root + '/renewals' ? { admin, zones: [], requests: [] }
           : path === '/api/installation-acceptances/7' ? { zones: [{ id: 1, name: 'Zone A' }], devices: [] } : []
@@ -69,6 +69,14 @@ for (const width of [1440, 768, 390]) {
       await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(name + '-' + width + '.png') })
     }
     try {
+      const issuer = await open(true)
+      const issue = issuer.getByRole('button', { name: 'Thanh toán tiền thuê qua PayOS' })
+      await expect(issue).toBeVisible()
+      await capture(issuer, 'manual-checkout')
+      expect(stage).toBe('NOT_CREATED')
+      await issue.click()
+      await expect(issuer.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toBeVisible()
+      await issuer.close()
       const owner = await open(false)
       await expect(owner.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toBeVisible()
       await owner.reload()

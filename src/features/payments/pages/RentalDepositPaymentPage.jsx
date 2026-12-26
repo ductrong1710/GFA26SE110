@@ -96,6 +96,8 @@ function RentalDepositPayment({ consultationId, proposalId }) {
   const estimate = Number.isInteger(rate) && rate > 0 && rate <= 10000 && Number.isSafeInteger(plan?.rentalTotalVnd)
     ? Number((BigInt(plan.rentalTotalVnd) * BigInt(rate) + 5000n) / 10000n) : null
   const retry = safe && !retiredFee && !waiting && stock?.status === 'Temporary' && ['FAILED', 'LINK_CREATION_FAILED'].includes(paymentStatus)
+  const canStart = safe && data?.manualCheckoutOnly && !retiredFee && !waiting && !transaction &&
+    stock?.status === 'Temporary' && paymentStatus === 'NOT_CREATED' && !details.loading
   const canResume = safe && !retiredFee && waiting && ['Temporary', 'Released'].includes(stock?.status)
   const canCancel = safe && (waiting || currentLink || ['FAILED', 'LINK_CREATION_FAILED', 'CANCELLED', 'EXPIRED'].includes(paymentStatus))
   const canAdjust = actionable && !creating && data?.canRequestAdjustment
@@ -141,7 +143,8 @@ function RentalDepositPayment({ consultationId, proposalId }) {
       } else if (action === 'reconcile') {
         setMessage(paymentLabels[result?.status] ?? 'Đã yêu cầu kiểm tra. Xem trạng thái mới bên dưới.')
       } else if (result?.linkCreated === false) {
-        setMessage('Đã giữ lại thiết bị. liên kết thanh toán chưa được tạo hoặc chưa xác nhận. Kiểm tra trạng thái trước khi thử lại.')
+        setMessage(data?.manualCheckoutOnly ? 'Đã giữ lại thiết bị. Bấm thanh toán đặt cọc để tạo đơn PayOS.'
+          : 'Đã giữ lại thiết bị. Liên kết thanh toán chưa được tạo hoặc chưa xác nhận. Kiểm tra trạng thái trước khi thử lại.')
       } else if (result?.checkoutUrl) {
         setMessage('Đã có liên kết thanh toán.')
       } else {
@@ -198,7 +201,7 @@ function RentalDepositPayment({ consultationId, proposalId }) {
           ['Khách hàng', customer.customerName], ['Số điện thoại', customer.phone],
           ['Trạng thái phương án', proposalLabels[plan.status] ?? plan.status],
           ['Trạng thái thanh toán', <PaymentStatus status={cancelled ? 'CANCELLED' : paid ? 'SUCCEEDED' : paymentStatus === 'LINK_CREATION_FAILED' ? 'FAILED' :
-            unresolved ? 'WARNING' : paymentStatus} label={status} />],
+            unresolved ? 'WARNING' : paymentStatus} label={canStart ? 'Chưa tạo đơn PayOS' : status} />],
         ]} /></SectionCard>
         <SectionCard title="Chi phí đặt cọc" footer={<div className="app-ui-actions">
           <Link to={back + '/survey/' + plan.sourceReportId}>Xem báo cáo đã duyệt</Link>
@@ -219,7 +222,8 @@ function RentalDepositPayment({ consultationId, proposalId }) {
         {retiredFee && safe && (legacy || waiting || stock?.status === 'Temporary') && !currentLink &&
           <p role="status">Phương án cũ có phí CropFlex. Cần điều chỉnh về phương án chỉ gồm tiền thuê trước khi tạo liên kết mới.</p>}
         {canInitialize && <><h3>Phương án chưa được khởi tạo thanh toán.</h3>
-          <p>Hệ thống sẽ kiểm tra tồn kho, xác lập tiền đặt cọc và tạo liên kết thanh toán theo phương án đã duyệt.</p>
+          <p>{data.manualCheckoutOnly ? 'Khởi tạo để giữ kho và xác lập số tiền đặt cọc. Sau đó bấm thanh toán để tạo đơn PayOS.'
+            : 'Hệ thống sẽ kiểm tra tồn kho, xác lập tiền đặt cọc và tạo liên kết thanh toán theo phương án đã duyệt.'}</p>
           <button className="app-ui-button app-ui-button--primary" disabled={busy} onClick={() => {
             setError(''); policy.reload(); setDialog('initialize')
           }}>Khởi tạo thanh toán</button></>}
@@ -229,7 +233,8 @@ function RentalDepositPayment({ consultationId, proposalId }) {
           ...(paid ? [['Số tiền đã thanh toán', formatVnd(transaction.amountVnd)], ['Thời điểm thanh toán', date(transaction.paidAt)]] : []),
         ]} />}
         {waiting && stock?.status === 'Temporary' && <p className="rental-deposit-retained"><strong>Thiết bị vẫn được giữ cho phương án này.</strong> Liên kết cũ đã hết hiệu lực.</p>}
-        {['NOT_CREATED', 'CREATING'].includes(paymentStatus) && !legacy && <p role="status">Hệ thống đang chuẩn bị liên kết thanh toán đợt 1.</p>}
+        {canStart && <p>Chỉ tạo đơn PayOS khi bạn bấm thanh toán. Đây là khoản đặt cọc bằng tiền thật.</p>}
+        {(paymentStatus === 'CREATING' || paymentStatus === 'NOT_CREATED' && !data?.manualCheckoutOnly) && !legacy && <p role="status">Hệ thống đang chuẩn bị liên kết thanh toán đợt 1.</p>}
         {unresolved && !paid && !cancelled && <p>Cần kiểm tra với PayOS trước khi thực hiện thao tác khác.</p>}
         {currentLink && <RentalPaymentLink link={currentLink} remaining={remaining}>
           <div className="consultation-payment__link">
@@ -245,6 +250,7 @@ function RentalDepositPayment({ consultationId, proposalId }) {
         </RentalPaymentLink>}
         <div className="app-ui-actions">
           {reconcileOrder && <button type="button" className="app-ui-button" disabled={busy} onClick={() => act('reconcile')}>Kiểm tra thanh toán với PayOS</button>}
+          {canStart && <button type="button" className="app-ui-button app-ui-button--primary" disabled={busy} onClick={() => act('retry')}>Thanh toán đặt cọc qua PayOS</button>}
           {retry && <button type="button" className="app-ui-button" disabled={busy} onClick={() => act('retry')}>Thử tạo lại liên kết</button>}
           {canResume && <button type="button" className="app-ui-button" disabled={busy} onClick={() => setDialog('resume')}>Cấp lại liên kết đặt cọc</button>}
 
@@ -351,7 +357,8 @@ function RentalDepositPayment({ consultationId, proposalId }) {
           ['Tiền đặt cọc dự kiến', formatVnd(estimate)], ['Tổng thanh toán lần đầu dự kiến', formatVnd(estimate)],
           ['Tiền thuê còn lại dự kiến', formatVnd(plan.rentalTotalVnd - estimate)],
         ]} />}
-        <p>Sau khi xác nhận, hệ thống sẽ kiểm tra và giữ thiết bị trong kho, xác lập tiền đặt cọc và thực hiện tạo liên kết PayOS. Thời hạn thanh toán là 48 giờ kể từ thời điểm khởi tạo yêu cầu tạo liên kết.</p>
+        <p>{data?.manualCheckoutOnly ? 'Xác nhận để giữ kho và tính tiền đặt cọc. Đơn PayOS chỉ được tạo khi bạn bấm thanh toán.'
+          : 'Sau khi xác nhận, hệ thống sẽ kiểm tra và giữ thiết bị trong kho, xác lập tiền đặt cọc và thực hiện tạo liên kết PayOS. Thời hạn thanh toán là 48 giờ kể từ thời điểm khởi tạo yêu cầu tạo liên kết.'}</p>
         <p>Số tiền trên là dự kiến theo chính sách đặt cọc hiện hành. Số tiền chính thức được hệ thống xác lập khi khởi tạo thanh toán.</p>
         <footer><button className="app-ui-button" disabled={busy} onClick={closeDialog}>Hủy</button>
           <button className="app-ui-button app-ui-button--primary" disabled={busy || !canInitialize || estimate == null || Boolean(policy.error)}
@@ -363,7 +370,9 @@ function RentalDepositPayment({ consultationId, proposalId }) {
         event.preventDefault()
         if (dialog === 'resume' ? canResume : canCancel && declined && reason.trim()) void act(dialog)
       }}>
-        {dialog === 'resume' ? <p>Khách hàng xác nhận vẫn có nhu cầu thuê theo phương án đã duyệt. Hệ thống sẽ kiểm tra tồn kho, giữ lại thiết bị và tạo liên kết thanh toán mới nếu đủ điều kiện.</p> : <>
+        {dialog === 'resume' ? <p>Khách hàng xác nhận vẫn có nhu cầu thuê theo phương án đã duyệt. {data?.manualCheckoutOnly
+          ? 'Sau khi giữ kho, bấm thanh toán đặt cọc để tạo đơn PayOS.'
+          : 'Hệ thống sẽ kiểm tra tồn kho, giữ lại thiết bị và tạo liên kết thanh toán mới nếu đủ điều kiện.'}</p> : <>
           <p>Hồ sơ #{consultationId} · Phương án #{proposalId}</p>
           {stock?.status === 'Temporary' && <><p>Thiết bị dự kiến giải phóng</p><ul>{holdLines(stock)}</ul></>}
           <label>Lý do hủy<textarea required maxLength={1000} value={reason} disabled={busy} onChange={event => setReason(event.target.value)} /></label>
