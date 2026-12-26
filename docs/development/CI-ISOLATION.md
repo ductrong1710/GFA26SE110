@@ -24,6 +24,13 @@ Bắt buộc giữ toàn bộ partial cùng class: DeviceIncidentTests có 5 fil
 
 Bằng chứng runtime chính: [ApiFactory](../../tests/FarmMonitoring.IntegrationTests/Fixtures/ApiFactory.cs), [mailbox/module initializer](../../tests/FarmMonitoring.IntegrationTests/Fixtures/TestMailbox.cs), [account helper](../../tests/FarmMonitoring.IntegrationTests/Fixtures/FixtureAccounts.cs), [DI và workers](../../src/FarmMonitoring.Infrastructure/DependencyInjection/DependencyInjection.cs), [video storage](../../src/FarmMonitoring.Infrastructure/Integrations/Media/UavVideoStorage.cs).
 
+## Cập nhật kiểm thử hiệu năng Backend
+
+Đã rà soát thay đổi của `ApiFactory`. Mỗi factory dùng cờ hoàn tất migration riêng để trì hoãn hai worker phân công và hạn kiểm thử. Các bài nâng cấp vẫn tạo database ở checkpoint cũ, hai worker đợi migration hiện hành. Tên database, tài khoản, mailbox và phạm vi fixture không dùng chung qua runner.
+
+- `AlertMonitoringBatchTests` và `SyncBatchLookupTests` thuộc PostgreSQL Auth. Mỗi test tự tạo dữ liệu trong transaction rồi rollback. Không phụ thuộc thứ tự chạy class.
+- `RentalDeadlineFairnessTests` và `RentalSupplementReadTests` tự tạo ApiFactory và seed riêng theo từng ca, dùng PayOS giả khi đối soát. Trọng số khởi tạo chỉ là ước tính đến khi có TRX.
+
 ## Kiểm toán từng class
 
 S = collection fixture trong runner; P = factory riêng do test tạo; S+P = cả hai; P/case = IAsyncLifetime theo case. Tất cả class có namespace FarmMonitoring.IntegrationTests. Cases/paths được quét ở nguồn hiện tại. W là **seed fallback lịch sử**, không phải duration: 55 class từ source inventory baseline e121aaf; hai Inventory class mới tính theo công thức cũ. Không coi W là timing hay snapshot đã refresh.

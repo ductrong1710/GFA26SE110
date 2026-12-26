@@ -1,6 +1,5 @@
 using FarmMonitoring.Api.Authorization;
 using FarmMonitoring.Api.Contracts;
-using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Equipment;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;

@@ -4,6 +4,7 @@
 .local/
 **/App_Data/
 TestResults/
+scripts/ci/__pycache__/
 .env
 .env.*
 !.env.example

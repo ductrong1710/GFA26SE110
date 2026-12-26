@@ -66,7 +66,6 @@ public sealed class InstallationDeviceFault
     public int TripId { get; set; }
     public int StockSerialId { get; set; }
     public int? ReplacementStockSerialId { get; set; }
-    public Guid? ProposedPointKey { get; set; }
     public int? ProposalLineId { get; set; }
     public int? RentalSupplementLineId { get; set; }
     public int? CropConversionLineNo { get; set; }

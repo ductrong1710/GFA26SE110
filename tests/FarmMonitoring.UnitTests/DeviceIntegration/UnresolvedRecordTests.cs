@@ -1,6 +1,5 @@
 using System.Text.Json;
 using FarmMonitoring.Application.Features.Sync;
-using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Entities;
 
@@ -18,9 +17,8 @@ public class UnresolvedRecordTests
         {
             "ActiveGatewayFarmsAsync" => Task.FromResult(new HashSet<int> { 1 }),
             "FindBatchAsync" => Task.FromResult(batches.SingleOrDefault(x => x.BatchKey == (string)args[1]!)),
-            "LockChannelsAsync" => Task.FromResult<IReadOnlyList<SensorChannel>>([]),
-            "FindNodeAsync" => Task.FromResult<SensorNode?>(node),
-            "FindArchivedAsync" => Task.FromResult(stored.SingleOrDefault(x => x.SourceRecordKey == (string)args[1]!)),
+            "LockSensorsAsync" => Task.FromResult(new LockedSyncSources([node], [])),
+            "FindArchivedAsync" => Task.FromResult(stored.ToDictionary(x => (x.SensorNodeId, x.SourceRecordKey))),
             "AddArchived" => Add(stored, (ArchivedSensorRecord)args[0]!),
             "AddBatch" => Add(batches, (SyncBatch)args[0]!),
             "SaveAsync" => Task.CompletedTask,
@@ -60,6 +58,14 @@ public class UnresolvedRecordTests
         Assert.Single(stored);
         var missingPayload = await service.SynchronizeAsync(1, 1, request with { BatchKey = "missing-payload", UnresolvedRecords = [new("node", "node-2", null)] }, default);
         Assert.Equal("REJECTED", Assert.Single(missingPayload.UnresolvedRecords!).Status);
+
+        var second = JsonSerializer.SerializeToElement(new { deviceCode = "node", recordId = "node-2", sequence = 2 });
+        var changed = JsonSerializer.SerializeToElement(new { deviceCode = "node", recordId = "node-2", sequence = 2, temperature = 1 });
+        var mixed = await service.SynchronizeAsync(1, 1, request with { BatchKey = "mixed", UnresolvedRecords =
+            [new("node", "node-1", payload), new("node", "node-2", second),
+             new("node", "node-2", second), new("node", "node-2", changed)] }, default);
+        Assert.Equal(["DUPLICATE", "ACCEPTED", "DUPLICATE", "REJECTED"], mixed.UnresolvedRecords!.Select(x => x.Status));
+        Assert.Equal(2, stored.Count);
     }
     private static object? Add<T>(List<T> list, T item) { list.Add(item); return null; }
 }

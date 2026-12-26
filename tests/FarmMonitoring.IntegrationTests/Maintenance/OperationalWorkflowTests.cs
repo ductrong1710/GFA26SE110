@@ -59,6 +59,8 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         var report=await Data(await technician.PostAsJsonAsync(path+"/reports",new{expectedRevision=4,cause="Broken antenna",work="Replace and test",components="Antenna",testResults="Passed",notes="Paper signed",connectivityPassed=true,operationPassed=true,signedHandover=new[]{Image}}));
         Assert.Null((await db.RentalDeviceAssignments.AsNoTracking().SingleAsync(x=>x.Id==assignment.Id)).ReturnedAt);
         var reportId=report.GetProperty("id").GetInt32();
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(path + "/approve",
+            new { expectedRevision = 5, reportId, note = new string('x', 2001) })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/approve",
             new { expectedRevision = 5, reportId, note = "Signed documents only" })).StatusCode);
         Assert.Equal(ServiceJobStatus.REPORT_SUBMITTED, await db.ServiceJobs.Where(x => x.Id == job.Id).Select(x => x.Status).SingleAsync());
@@ -162,11 +164,15 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         var job=await Data(await admin.PostAsJsonAsync($"/api/installation-requests/{requestId}/jobs",new{technicianId=techIds[0],scheduledAt=start,scheduledEndAt=end,note="Visit"}));var jobId=job.GetProperty("id").GetInt32();var path=$"/api/installation-jobs/{jobId}";
         var from=Uri.EscapeDataString(start.ToString("O"));var to=Uri.EscapeDataString(end.ToString("O"));var available=await Data(await admin.GetAsync($"/api/operations/available-technicians?from={from}&to={to}"));Assert.DoesNotContain(available.GetProperty("technicians").EnumerateArray(),x=>x.GetProperty("id").GetInt32()==techIds[0]);
         await Data(await admin.PostAsJsonAsync(path+"/assignment",new{expectedRevision=1,technicianId=techIds[1],scheduledAt=start,scheduledEndAt=end,note="Original technician unexpectedly busy"}));
+        Assert.Equal(HttpStatusCode.BadRequest, (await tech.PostAsJsonAsync(path + "/start",
+            new { expectedRevision = int.MaxValue })).StatusCode);
         await Data(await tech.PostAsJsonAsync(path+"/start",new{expectedRevision=2}));var lineId=proposal.GetProperty("lines")[0].GetProperty("id").GetInt32();
         await Data(await admin.PutAsJsonAsync(path+"/devices",new{expectedRevision=3,note="Allocated",devices=new[]{new{proposalLineId=lineId,uavId=uav.Id}}}));
         await Data(await tech.GetAsync($"/api/operations/installation/{jobId}/installed-devices"));
         var report=await Data(await tech.PostAsJsonAsync(path+"/reports",new{expectedRevision=4,notes="Tested and handed over",devices=new[]{new{proposalLineId=lineId,uavId=uav.Id,installationLocation="Actual surveyed position",accessoriesChecked=true,connectivityPassed=true,operationPassed=true,testResults="Passed"}},paperwork=new{contract=new[]{Image},handover=new[]{Image},bills=new[]{Image},paperContractNumber="PAPER-01"}}));
         var reportId = report.GetProperty("id").GetInt32();
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(path + "/approve",
+            new { expectedRevision = 5, reportId, note = new string('x', 2001) })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/approve",
             new { expectedRevision = 5, reportId, note = "Signed documents only" })).StatusCode);
         Assert.False(await db.RentalContracts.AnyAsync(x => x.InstallationJobId == jobId));

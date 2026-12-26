@@ -739,6 +739,42 @@
       ],
       "weight": 206,
       "sourceCases": 13
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.SyncBatchLookupTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.SyncBatchLookupTests"
+      ],
+      "weight": 5,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.AlertMonitoringBatchTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.AlertMonitoringBatchTests"
+      ],
+      "weight": 5,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.RentalSupplementReadTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.RentalSupplementReadTests"
+      ],
+      "weight": 162,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.RentalDeadlineFairnessTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.RentalDeadlineFairnessTests"
+      ],
+      "weight": 486,
+      "sourceCases": 3
     }
   ],
   "partitionedCollections": {
@@ -801,13 +837,15 @@
         "FarmMonitoring.IntegrationTests.TokenLockExpiryTests",
         "FarmMonitoring.IntegrationTests.UavServiceTests",
         "FarmMonitoring.IntegrationTests.UserManagementTests",
-        "FarmMonitoring.IntegrationTests.ZoneExpansionTests"
+        "FarmMonitoring.IntegrationTests.ZoneExpansionTests",
+        "FarmMonitoring.IntegrationTests.SyncBatchLookupTests",
+        "FarmMonitoring.IntegrationTests.AlertMonitoringBatchTests"
       ]
     }
   },
   "coLocate": [],
   "fixtureFiles": {
-    "tests/FarmMonitoring.IntegrationTests/Fixtures/ApiFactory.cs": "73ba71931c7e207803cacad75f929cdc3de63495c82564312df60ce7b8ad433c",
+    "tests/FarmMonitoring.IntegrationTests/Fixtures/ApiFactory.cs": "8251ff919f52cd2862487a8b4a880edaf3e4759d89400dc0b74edd631a15d8c6",
     "tests/FarmMonitoring.IntegrationTests/Fixtures/FixtureAccounts.cs": "0e636fe6cd269cf7a56c4d85f954430f41f2f869ddba910253884f32333cae74",
     "tests/FarmMonitoring.IntegrationTests/Fixtures/IncidentBrowserFixture.cs": "61c32fb180e32fc3216b0b1bf55a485bb2df13aabb9be1fe1fd2937f97cef5c1",
     "tests/FarmMonitoring.IntegrationTests/Fixtures/TestMailbox.cs": "d69ac59b0bac493dbf9bc1a3991115e9f1bc239f8f6aa3d3014c5521bf887e2b"

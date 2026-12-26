@@ -9,6 +9,24 @@
       "commandName": "Project",
       "launchBrowser": false,
       "applicationUrl": "http://0.0.0.0:5043"
+    },
+    "device-https": {
+      "commandName": "Project",
+      "launchBrowser": false,
+      "applicationUrl": "https://192.168.100.173:7043;https://localhost:7043;http://localhost:5043",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "Kestrel__Certificates__Default__Path": "%LOCALAPPDATA%/SmartFarm/Development/DeviceHttps/server.pfx"
+      }
+    },
+    "device-hotspot-https": {
+      "commandName": "Project",
+      "launchBrowser": false,
+      "applicationUrl": "https://192.168.137.1:7043;https://localhost:7043;http://localhost:5043",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "Kestrel__Certificates__Default__Path": "%LOCALAPPDATA%/SmartFarm/Development/DeviceHotspotHttps/server.pfx"
+      }
     }
   }
 }

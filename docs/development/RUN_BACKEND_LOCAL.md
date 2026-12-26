@@ -65,6 +65,16 @@ Trên Windows, sau khi restore, dùng script sau để chạy các bài kiểm t
 
 Điều chỉnh đường dẫn theo nơi cài PostgreSQL. Runner tạo cụm tạm và đánh dấu tiến trình kiểm thử. Unit Test dùng test double. Integration Test và fixture trình duyệt PayOS dùng `TestMailbox`, kèm các ca SMTP trên loopback. EF sử dụng `TEST_POSTGRES_CONNECTION` khi chạy ở chế độ kiểm thử và từ chối database nghiệp vụ. GitHub Actions dùng cụm PostgreSQL riêng trong [Backend CI](../../.github/workflows/backend-ci.yml).
 
+Trong `ApiFactory`, hai worker `ConsultationAssignmentWorker` và `InstallationTestDeadlineWorker` chờ migration hoàn tất trước khi truy vấn. Với fixture lịch sử, chúng chỉ bắt đầu khi schema đã lên phiên bản hiện tại. Điều này giữ nguyên thứ tự chạy của bộ công bố driver và cho phép kiểm tra nâng cấp từ các phiên bản cũ. Backend chạy ngoài fixture vẫn yêu cầu áp dụng migration trước khi khởi động.
+
+Để kiểm tra thanh toán đồng thời trên PostgreSQL tạm với PayOS giả lập, chạy từ thư mục Backend sau khi restore.
+
+```powershell
+./scripts/Test-Postgres.ps1 -PostgresBin 'C:/Program Files/PostgreSQL/18/bin' -Configuration Release -NoRestore -TestProject FarmMonitoring.IntegrationTests -Filter 'FullyQualifiedName~B11_owner_signs_before_installation|FullyQualifiedName~PayOsPaymentTests.|FullyQualifiedName~B942_balance_exposes'
+```
+
+Ca B11 thanh toán phần còn lại gửi đồng thời bốn yêu cầu dùng lại cùng một đơn và bốn webhook lặp. Kiểm tra mã đơn, số tiền, số lần tạo link, quyền truy cập của chủ trại khác và kết quả kích hoạt. Ca B942 kiểm tra khôi phục khi mất phản hồi tạo link. Thời gian chạy cả bài gồm khởi tạo database, migration và chuẩn bị dữ liệu nên cần đo riêng từng API khi đánh giá độ trễ.
+
 Các ca kiểm tra upload video trên Windows cần `ffprobe`. Đặt `UavVideos__FfprobePath` cho tiến trình chạy test nếu binary chưa có trong `PATH`. Có thể dùng `-TestProject FarmMonitoring.IntegrationTests` cùng `-Filter` để chạy riêng ca tích hợp. Với Edge, chọn các file bằng `-BrowserSpec` và đặt `E2E_BUILD_PREVIEW=1` để phục vụ bản build Frontend riêng trên loopback.
 
 ### B13: đồng hồ và lịch quay lại trong fixture (UNVERIFIED)

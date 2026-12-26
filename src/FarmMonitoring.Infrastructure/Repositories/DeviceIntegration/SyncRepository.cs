@@ -16,40 +16,119 @@ public sealed class SyncRepository(AppDbContext db) : ISyncRepository
 
     public Task<SyncBatch?> FindBatchAsync(int gatewayId, string key, CancellationToken ct) =>
         db.SyncBatches.SingleOrDefaultAsync(x => x.GatewayId == gatewayId && x.BatchKey == key, ct);
-    public async Task<IReadOnlyList<SensorChannel>> LockChannelsAsync(string[] nodeCodes, CancellationToken ct)
+    public async Task<IReadOnlyList<SensorChannel>> LockChannelsAsync(string[] nodeCodes, CancellationToken ct) =>
+        (await LockSensorsAsync(nodeCodes, ct)).Channels;
+
+    public async Task<LockedSyncSources> LockSensorsAsync(string[] nodeCodes, CancellationToken ct)
     {
-        var nodes = await db.SensorNodes.FromSqlInterpolated($"SELECT * FROM sensor_nodes WHERE device_code = ANY ({nodeCodes}) ORDER BY id FOR UPDATE").ToListAsync(ct);
-        foreach (var node in nodes)
+        if (nodeCodes.Length == 0) return new([], []);
+        // A mission may already track these nodes. A tracking query would reuse their pre-lock values.
+        var nodes = await db.SensorNodes.FromSqlInterpolated(
+            $"SELECT * FROM sensor_nodes WHERE device_code = ANY ({nodeCodes}) ORDER BY id FOR UPDATE")
+            .AsNoTracking().ToArrayAsync(ct);
+        if (nodes.Length == 0) return new([], []);
+        var local = db.SensorNodes.Local;
+        for (var i = 0; i < nodes.Length; i++)
         {
-            await db.Entry(node).ReloadAsync(ct);
-            node.Zone = await db.Zones.SingleAsync(x => x.Id == node.ZoneId, ct);
+            var snapshot = nodes[i];
+            var tracked = local.FindEntry(snapshot.Id);
+            if (tracked is null)
+            {
+                db.SensorNodes.Attach(snapshot);
+                continue;
+            }
+            tracked.CurrentValues.SetValues(snapshot);
+            tracked.OriginalValues.SetValues(snapshot);
+            tracked.State = EntityState.Unchanged;
+            nodes[i] = tracked.Entity;
         }
-        // Consistent ascending channel locks also serialize source-key reuse across different gateways.
-        var channels = await db.SensorChannels.FromSqlInterpolated($"SELECT c.* FROM sensor_channels c JOIN sensor_nodes n ON n.id = c.sensor_node_id WHERE n.device_code = ANY ({nodeCodes}) ORDER BY c.id FOR UPDATE OF c")
+        var zoneIds = nodes.Select(x => x.ZoneId).Distinct().ToArray();
+        await db.Zones.Where(x => zoneIds.Contains(x.Id)).LoadAsync(ct);
+        // Lock channels in ascending order across gateways. EF fixes up their tracked nodes and zones.
+        var nodeIds = nodes.Select(x => x.Id).ToArray();
+        var channels = await db.SensorChannels.FromSqlInterpolated(
+            $"SELECT * FROM sensor_channels WHERE sensor_node_id = ANY ({nodeIds}) ORDER BY id FOR UPDATE")
             .ToListAsync(ct);
-        var ids = channels.Select(x => x.Id).ToArray();
-        return await db.SensorChannels.Include(x => x.SensorNode).ThenInclude(x => x.Zone).Where(x => ids.Contains(x.Id)).ToListAsync(ct);
+        return new(nodes, channels);
     }
-    public async Task<SensorReading?> FindReadingAsync(int channelId, string key, CancellationToken ct) =>
-        db.SensorReadings.Local.SingleOrDefault(x => x.SensorChannelId == channelId && x.SourceRecordKey == key)
-        ?? await db.SensorReadings.Include(x => x.TimeReview).SingleOrDefaultAsync(x => x.SensorChannelId == channelId && x.SourceRecordKey == key, ct);
+
+    public async Task<Dictionary<(int ChannelId, string Key), SensorReading>> FindReadingsAsync(
+        IReadOnlySet<(int ChannelId, string Key)> keys, CancellationToken ct)
+    {
+        if (keys.Count == 0) return [];
+        // Zip the two arrays so shared source keys never load a cross product of unrelated channels.
+        var pairs = keys.ToArray();
+        var ids = pairs.Select(x => x.ChannelId).ToArray();
+        var sources = pairs.Select(x => x.Key).ToArray();
+        // Replay compares the original collection time and returns the current review decision.
+        // The outer projection excludes the full review proof and audit data from the result.
+        var readings = await db.SensorReadings.FromSqlInterpolated($"""
+            SELECT r.* FROM sensor_readings r
+            JOIN unnest({ids}, {sources}) AS k(channel_id, source_key)
+              ON r.sensor_channel_id = k.channel_id AND r.source_record_key = k.source_key
+            """).AsNoTracking().Select(x => new SensorReading
+            {
+                SensorChannelId = x.SensorChannelId, SourceRecordKey = x.SourceRecordKey,
+                Purpose = x.Purpose, InstallationJobId = x.InstallationJobId, MissionId = x.MissionId,
+                Value = x.Value, MeasuredAt = x.MeasuredAt, CollectedAt = x.CollectedAt, QualityStatus = x.QualityStatus,
+                HistoricalFarmId = x.HistoricalFarmId, HistoricalZoneId = x.HistoricalZoneId,
+                HistoricalOwnerId = x.HistoricalOwnerId, HistoricalSensorSerial = x.HistoricalSensorSerial,
+                HistoricalSetupId = x.HistoricalSetupId, HistoricalSerialId = x.HistoricalSerialId,
+                OfflineGrantId = x.OfflineGrantId, CollectionElapsedMilliseconds = x.CollectionElapsedMilliseconds,
+                TimeProofHash = x.TimeProofHash,
+                TimeReview = x.TimeReview == null ? null : new SerialTimeReview
+                {
+                    OriginalCollectedAt = x.TimeReview.OriginalCollectedAt,
+                    Approved = x.TimeReview.Approved
+                }
+            }).ToDictionaryAsync(x => (x.SensorChannelId, x.SourceRecordKey), ct);
+        foreach (var local in db.SensorReadings.Local)
+        {
+            var key = (local.SensorChannelId, local.SourceRecordKey);
+            // A previously tracked reading may not have loaded its review. In that case
+            // keep the original timestamp from the database instead of losing it on retry.
+            if (!keys.Contains(key)) continue;
+            if (local.TimeReview is null && readings.TryGetValue(key, out var stored) && stored.TimeReview is not null)
+                continue;
+            readings[key] = local;
+        }
+        return readings;
+    }
+
     public async Task<IReadOnlyList<CollectionAttempt>> AttemptsAsync(int missionId, CancellationToken ct) =>
         await db.CollectionAttempts.Where(x => x.MissionId == missionId).ToListAsync(ct);
-    public async Task<long> OperationalRecordCountAsync(int missionId, int nodeId, CancellationToken ct)
-    {
-        var saved = await db.SensorReadings.Where(x => x.MissionId == missionId && x.HistoricalSensorNodeId == nodeId && x.Purpose == SensorReadingPurpose.Operational)
-            .Select(x => x.SourceRecordKey).Distinct().ToListAsync(ct);
-        return saved.Concat(db.SensorReadings.Local.Where(x => x.MissionId == missionId && x.HistoricalSensorNodeId == nodeId && x.Purpose == SensorReadingPurpose.Operational)
-            .Select(x => x.SourceRecordKey)).Distinct().LongCount();
-    }
+    public async Task<bool> HasOperationalRecordAsync(int missionId, int nodeId, CancellationToken ct) =>
+        db.SensorReadings.Local.Any(x => x.MissionId == missionId && x.HistoricalSensorNodeId == nodeId &&
+            x.Purpose == SensorReadingPurpose.Operational) ||
+        await db.SensorReadings.AnyAsync(x => x.MissionId == missionId && x.HistoricalSensorNodeId == nodeId &&
+            x.Purpose == SensorReadingPurpose.Operational, ct);
     public void AddReading(SensorReading reading) => db.SensorReadings.Add(reading);
     public void AddAttempt(CollectionAttempt attempt) => db.CollectionAttempts.Add(attempt);
     public void AddBatch(SyncBatch batch) => db.SyncBatches.Add(batch);
-    public Task<SensorNode?> FindNodeAsync(string code, CancellationToken ct) =>
-        db.SensorNodes.Include(x => x.Zone).SingleOrDefaultAsync(x => x.DeviceCode == code, ct);
-    public async Task<ArchivedSensorRecord?> FindArchivedAsync(int nodeId, string key, CancellationToken ct) =>
-        db.ArchivedSensorRecords.Local.SingleOrDefault(x => x.SensorNodeId == nodeId && x.SourceRecordKey == key)
-        ?? await db.ArchivedSensorRecords.SingleOrDefaultAsync(x => x.SensorNodeId == nodeId && x.SourceRecordKey == key, ct);
+    public async Task<Dictionary<(int NodeId, string Key), ArchivedSensorRecord>> FindArchivedAsync(
+        IReadOnlySet<(int NodeId, string Key)> keys, CancellationToken ct)
+    {
+        if (keys.Count == 0) return [];
+        var pairs = keys.ToArray();
+        var ids = pairs.Select(x => x.NodeId).ToArray();
+        var sources = pairs.Select(x => x.Key).ToArray();
+        var archived = await db.ArchivedSensorRecords.FromSqlInterpolated($"""
+            SELECT a.* FROM archived_sensor_records a
+            JOIN unnest({ids}, {sources}) AS k(node_id, source_key)
+              ON a.sensor_node_id = k.node_id AND a.source_record_key = k.source_key
+            """).AsNoTracking().Select(x => new ArchivedSensorRecord
+            {
+                SensorNodeId = x.SensorNodeId, SourceRecordKey = x.SourceRecordKey,
+                MissionId = x.MissionId, PayloadJson = x.PayloadJson
+            }).ToDictionaryAsync(x => (x.SensorNodeId, x.SourceRecordKey), ct);
+        foreach (var local in db.ArchivedSensorRecords.Local)
+        {
+            var key = (local.SensorNodeId, local.SourceRecordKey);
+            if (keys.Contains(key)) archived[key] = local;
+        }
+        return archived;
+    }
+
     public void AddArchived(ArchivedSensorRecord record) => db.ArchivedSensorRecords.Add(record);
     public Task SaveAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
 }

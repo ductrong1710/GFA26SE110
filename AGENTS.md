@@ -809,3 +809,10 @@ For each workflow, document the participants, prerequisites, verified field requ
 - Mọi kiểm thử do Codex thực hiện, kể cả thao tác thủ công bằng trình duyệt, dùng fake sender, API mock hoặc SMTP giả trên loopback không TLS và không xác thực. Áp dụng cả với worker. Bỏ qua cấu hình SMTP nghiệp vụ từ `.env`, User Secrets và biến môi trường kế thừa. Chỉ dùng địa chỉ hư cấu thuộc miền dành riêng như `example.test`.
 - Bất kỳ ca nào ghi dữ liệu đều phải dùng API và database kiểm thử riêng. Xác minh runner, database và mailbox theo [hướng dẫn kiểm thử](docs/development/RUN_BACKEND_LOCAL.md#5-kiểm-thử-trước-khi-push) trước khi thao tác. Nếu môi trường cách ly chưa sẵn sàng, dừng và báo cáo.
 - Coi `localhost:8081`, Cloudflare Tunnel và Backend Docker đang phục vụ người dùng là môi trường nghiệp vụ. Chỉ chẩn đoán ở chế độ đọc, tránh cả các thao tác gián tiếp kích hoạt worker hoặc email. Chỉ kiểm thử Gmail thật khi người dùng cho phép rõ ràng và xác nhận người nhận.
+
+## Sử dụng Graphify và Ponytail
+
+- Luôn dùng skill Graphify khi đọc và phân tích mã. Tra đồ thị của đúng nhánh để xác định nơi gọi và các thành phần phụ thuộc, rồi đối chiếu với mã nguồn hiện tại. Nếu đồ thị thiếu hoặc cũ, kiểm tra trực tiếp các phần liên quan và nêu giới hạn.
+- Luôn dùng skill Ponytail khi chỉnh sửa, tối ưu hoặc dọn dẹp mã. Ưu tiên thay đổi nhỏ nhất đáp ứng đủ yêu cầu, tái sử dụng thành phần sẵn có và tránh thêm mã dư thừa.
+- Giữ nguyên nghiệp vụ, logic và phân quyền trừ khi người dùng yêu cầu thay đổi cụ thể.
+- Sau khi sửa, chạy kiểm thử đúng phạm vi ảnh hưởng, báo cáo kết quả thực tế và ghi rõ phần chưa xác minh.

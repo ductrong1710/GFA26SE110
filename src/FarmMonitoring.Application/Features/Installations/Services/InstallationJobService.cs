@@ -90,7 +90,7 @@ public sealed class InstallationJobService(IInstallationJobRepository repository
     }
     public async Task<JobDetail> StartAsync(int id, JobStartRequest request, CancellationToken ct)
     {
-        if (request.ExpectedRevision <= 0 || request.ExpectedRevision == int.MaxValue) throw new ValidationException("Số phiên bản dự kiến không hợp lệ.");
+        JobValidation.RequireRevision(request.ExpectedRevision);
         await repository.StartAsync(id, Actor, request.ExpectedRevision, clock.GetUtcNow(), ct);
         return await GetAsync(id, ct);
     }

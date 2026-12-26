@@ -6,7 +6,6 @@ using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace FarmMonitoring.IntegrationTests;

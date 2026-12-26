@@ -85,6 +85,23 @@ public class DeviceBootstrapTests
     }
 
     [Fact]
+    public async Task A_transfer_permits_destination_publication_but_never_manual_installation_export()
+    {
+        var (bootstrap, store) = Service();
+        var target = new InstallationBootstrapTarget(41, 99, 1, 2, 5, "ESP-1", 3, 4)
+        {
+            TransferSource = new PreviousEnrollment(1, "OLD", 8, 9) { GatewayId = 10 }
+        };
+        var field = Proxy<IInstallationFieldRepository>((method, _) => method.Name == "InstallationBootstrapTargetsAsync"
+            ? Task.FromResult(new[] { target }) : Task.FromResult(target));
+        var service = new InstallationBootstrapService(bootstrap, store, field, TimeProvider.System);
+        await service.PublishAsync(41, 1, 2, Valid(), default);
+        Assert.Equal(5, store.Value!.Configuration.NodeId);
+        await Assert.ThrowsAsync<ConflictException>(() => service.ReadAsync(41, 99, 7, default));
+        Assert.Equal(0, store.Reads);
+    }
+
+    [Fact]
     public async Task Installation_publish_and_read_keep_schema_and_require_current_scope_every_time()
     {
         var (bootstrap, store) = Service();

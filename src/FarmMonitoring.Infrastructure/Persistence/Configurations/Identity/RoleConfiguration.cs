@@ -13,7 +13,6 @@ public sealed class RoleConfiguration : IEntityTypeConfiguration<Role>
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
         b.Property(x => x.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
-        b.Property(x => x.Description).HasColumnName("description").HasMaxLength(255);
         b.HasIndex(x => x.Name).IsUnique();
         b.HasData(new Role { Id = 1, Name = RoleNames.FarmAdministrator },
             new Role { Id = 3, Name = RoleNames.FarmOwner },

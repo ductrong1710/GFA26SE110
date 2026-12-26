@@ -57,7 +57,7 @@ public sealed record FieldWorkView(int Revision, string Status, bool CanWork, bo
     FieldStockReturnCandidate[]? CropWarehouseReturns = null, bool CanReturnFromException = false,
     FieldShortage[]? SupplementScope = null, FieldWiring[]? Wiring = null, FieldStockReturnCandidate[]? WarehousePending = null,
     FieldStockSummary? StockSummary = null, Dictionary<int, string>? SetupIssues = null, bool CanLinkFarm = false,
-    bool FarmLinked = false);
+    bool FarmLinked = false, bool CanCreateSample = false, bool SampleBasis = false);
 public sealed record FieldReportDetail(FieldReportView Report, FieldTripView Trip, IReadOnlyList<FieldZone> Zones,
     IReadOnlyList<FieldRequirement> Requirements, IReadOnlyList<FieldDevice> Devices, IReadOnlyList<FieldFaultView> Faults,
     EvidenceImageData[] Images, EvidenceImageData[] ArrivalImages, BoundaryPolygon? FarmBoundary = null,
@@ -69,7 +69,7 @@ public sealed record SensorGatewayOption(string Code, string Name);
 
 public interface IInstallationFieldRepository
 {
-    Task<DeviceSetupView> DeviceSetupAsync(int jobId, int serialId, int actor, DateTimeOffset now, CancellationToken ct);
+    Task<(DeviceSetupView View, InstallationBootstrapTarget? Target)> DeviceSetupAsync(int jobId, int serialId, int actor, DateTimeOffset now, CancellationToken ct);
     Task<InstallationBootstrapTarget[]> ManagedSetupTargetsAsync(int gatewayId, DateTimeOffset now, CancellationToken ct);
     Task<DynamicSensorRevision> ReconcileSetupAsync(int gatewayId, int jobId, int serialId, DateTimeOffset now, CancellationToken ct);
     Task<InstallationBootstrapTarget> InstallationBootstrapTargetAsync(int jobId, int serialId, int actor, DateTimeOffset now, CancellationToken ct);
@@ -81,6 +81,7 @@ public interface IInstallationFieldRepository
     Task<InstallationTestRemediation> RemediationDetailAsync(int jobId, int attemptId, Guid requestId, int actor, CancellationToken ct);
     Task<InstallationTestRemediation> RemediateTestAsync(int jobId, int attemptId, int serialId, int actor,
         InstallationTestRemediationInput input, DateTimeOffset now, CancellationToken ct);
+    Task<InstallationTestView> CreateSampleAsync(int jobId, int actor, PrepareInstallationTest input, DateTimeOffset now, CancellationToken ct);
     Task<InstallationTestView> PrepareTestAsync(int jobId, int actor, PrepareInstallationTest input, DateTimeOffset now, CancellationToken ct);
     Task<InstallationTestView> RetryTestAsync(int jobId, int attemptId, int actor, Guid requestId, DateTimeOffset now, CancellationToken ct);
     Task<InstallationTestView[]> PollTestsAsync(int gatewayId, DateTimeOffset now, CancellationToken ct);

@@ -19,6 +19,12 @@ public sealed class GatewaySensorRegistrationsController(GatewaySensorRegistrati
         Ok(ApiResponse<IReadOnlyList<GatewaySensorRegistrationResponse>>.Ok(
             await registrations.ListAsync(uavGatewayId, includeHistory, ct)));
 
+    [HttpGet("esp8266")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ApiResponse<IReadOnlyList<EspRegistration>>> Esp(int uavGatewayId,
+        [FromQuery] bool history = false, CancellationToken ct = default) =>
+        ApiResponse<IReadOnlyList<EspRegistration>>.Ok(await registrations.ListEspAsync(uavGatewayId, history, ct));
+
     [HttpPost]
     [ProducesResponseType<ApiResponse<GatewaySensorRegistrationResponse>>(StatusCodes.Status201Created)]
     public async Task<ActionResult<ApiResponse<GatewaySensorRegistrationResponse>>> Register(

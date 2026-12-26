@@ -18,13 +18,13 @@ internal static class InventoryThreeSheetWorkbook
     private static readonly string[] SerialHeaders = ["SKU", "Mã lô", "Số lượng", "Đơn giá nhập", "Ngày nhập", "Nhà cung cấp", "Ghi chú"];
     private static readonly string[] LegacyHeaders = ["Mã phiếu nhập", "Ngày nhập", "SKU", "Serial", "Giá nhập", "Lô hàng", "Nhà cung cấp", "Ghi chú"];
 
-    public static byte[] Template(StockCategory[] catalog, StockProduct[] stock)
+    public static byte[] Template()
     {
         using var workbook = new XLWorkbook();
         var categories = AddSheet(workbook, Categories, CategoryHeaders);
         // Previously issued workbooks may still include board and firmware columns.
         var products = AddSheet(workbook, Products, ProductHeaders[..^2]);
-        var serials = AddSheet(workbook, Serials, [.. SerialHeaders, "Tên sản phẩm (tự động)", "Loại nhập (tự động)"]);
+        var serials = AddSheet(workbook, Serials, SerialHeaders);
         categories.Cell("A1").CreateComment().AddText("Tạo mỗi danh mục một dòng. Ví dụ mã CAM-BIEN, tên Cảm biến.");
         products.Cell("A1").CreateComment().AddText("Mỗi SKU một dòng. Ví dụ DHT11-01 thuộc CAM-BIEN. SKU có sẵn có thể nhập thẳng ở Nhap_Kho.");
         products.Cell("D1").CreateComment().AddText("Không bắt buộc. Chèn một ảnh PNG hoặc JPEG dạng Đặt trên ô, góc trên trái trong cột D cùng dòng SKU. Để trống để giữ ảnh hiện có.");
@@ -51,77 +51,16 @@ internal static class InventoryThreeSheetWorkbook
         products.Column(7).Style.NumberFormat.Format = "General";
         for (var row = 2; row <= MaxRows + 1; row++)
             products.Cell(row, 7).FormulaA1 = MeasurementsFormula(row);
-        // Keep the original seven import columns stable for previously issued workbooks.
-        var active = stock.Where(x => !string.IsNullOrWhiteSpace(x.Sku)).OrderBy(x => x.Sku).ToArray();
-        products.Columns(18, 20).Hide();
-        for (var i = 0; i < catalog.Length; i++)
-            products.Cell(i + 1, 18).Value = catalog[i].Code;
-        for (var i = 0; i < active.Length; i++)
-        {
-            products.Cell(i + 1, 19).Value = active[i].Sku;
-            products.Cell(i + 1, 20).Value = active[i].Title;
-        }
-        products.Columns(21, 22).Hide();
-        AddCodeList(workbook, products, "InventoryCategoryCodes", Categories, "R", "U", catalog.Length);
-        AddCodeList(workbook, products, "InventoryProductCodes", Products, "S", "V", active.Length);
-        products.Range(2, 2, MaxRows + 1, 2).Style.Font.FontColor = XLColor.Black;
-        serials.Range(2, 1, MaxRows + 1, 1).Style.Font.FontColor = XLColor.Black;
-        serials.Columns(8, 9).Style.NumberFormat.Format = "General";
-        serials.Column(8).Width = 42;
-        serials.Column(9).Width = 26;
-        var end = MaxRows + 1;
-        var saved = $"San_Pham!$S$1:$T${Math.Max(1, active.Length)}";
-        for (var row = 2; row <= end; row++)
-        {
-            var lookup = active.Length == 0 ? "NA()" : $"VLOOKUP(A{row},{saved},2,FALSE)";
-            serials.Cell(row, 8).FormulaA1 = $"IF(A{row}=\"\",\"\",IFERROR({lookup},IFERROR(VLOOKUP(A{row},San_Pham!$A$2:$C${end},3,FALSE),\"\")))";
-            serials.Cell(row, 9).FormulaA1 = $"IF(A{row}=\"\",\"\",IF(ISERROR({lookup}),IF(ISNUMBER(MATCH(A{row},San_Pham!$A$2:$A${end},0)),\"Sản phẩm mới\",\"Không hợp lệ\"),\"Nhập thêm\"))";
-        }
-        var kinds = serials.Range(2, 9, end, 9);
-        kinds.AddConditionalFormat().WhenEquals("Nhập thêm").Fill.SetBackgroundColor(XLColor.FromHtml("#DCFCE7"));
-        kinds.AddConditionalFormat().WhenEquals("Sản phẩm mới").Fill.SetBackgroundColor(XLColor.FromHtml("#DBEAFE"));
-        kinds.AddConditionalFormat().WhenEquals("Không hợp lệ").Fill.SetBackgroundColor(XLColor.FromHtml("#FEE2E2"));
-        // Allow typing codes from a newer catalog.
+        workbook.DefinedNames.Add("InventoryCategoryCodes", categories.Range(2, 1, MaxRows + 1, 1));
+        workbook.DefinedNames.Add("InventoryProductCodes", products.Range(2, 1, MaxRows + 1, 1));
+        // References offer workbook selections while allowing an existing catalog code to be typed.
         products.Range(2, 2, MaxRows + 1, 2).CreateDataValidation().List("=InventoryCategoryCodes");
         serials.Range(2, 1, MaxRows + 1, 1).CreateDataValidation().List("=InventoryProductCodes");
         products.Range(2, 2, MaxRows + 1, 2).GetDataValidation().ShowErrorMessage = false;
         serials.Range(2, 1, MaxRows + 1, 1).GetDataValidation().ShowErrorMessage = false;
-        Hint(categories, "Chỉ nhập danh mục mới. Bỏ qua nếu danh mục đã có trong kho.");
-        Hint(products, "Gõ SKU mới ở cột A và chọn danh mục ở cột B. Với SKU đã có, chuyển thẳng sang Nhap_Kho.");
-        Hint(serials, "Chọn SKU cũ hoặc vừa khai báo. Kiểm tra tên và loại nhập ở cột H và I trước khi tải lên.");
         using var output = new MemoryStream();
         workbook.SaveAs(output);
         return output.ToArray();
-    }
-
-    // Excel treats formulas returning "" as selectable blanks. Number nonempty
-    // entries, compact them after the saved codes and limit the list to that prefix.
-    private static void AddCodeList(XLWorkbook workbook, IXLWorksheet sheet, string name,
-        string source, string codes, string ranks, int saved)
-    {
-        var last = MaxRows + 1;
-        var rankRange = "$" + ranks + "$2:$" + ranks + "$" + last;
-        var codeRange = Products + "!$" + codes + "$1:$" + codes + "$" + (saved + MaxRows);
-        for (var i = 1; i <= MaxRows; i++)
-        {
-            var row = i + 1;
-            var input = $"{source}!A{row}";
-            sheet.Cell(ranks + row).FormulaA1 =
-                $"IF(LEN(TRIM({input}))=0,\"\",COUNT(${ranks}$1:{ranks}{i})+1)";
-            sheet.Cell(codes + (saved + i)).FormulaA1 =
-                $"IFERROR(TRIM(INDEX({source}!$A$2:$A${last},MATCH({i},{rankRange},0))),\"\")";
-        }
-        var length = $"MAX(1,{saved}+COUNT({Products}!{rankRange}))";
-        workbook.DefinedNames.Add(name, $"{Products}!${codes}$1:INDEX({codeRange},{length})");
-    }
-
-    private static void Hint(IXLWorksheet sheet, string text)
-    {
-        var cells = sheet.Range(2, 1, MaxRows + 1, 1);
-        var rule = cells.GetDataValidation() ?? cells.CreateDataValidation();
-        rule.InputTitle = "Hướng dẫn nhập kho";
-        rule.InputMessage = text;
-        rule.ShowInputMessage = true;
     }
 
     private static IXLWorksheet AddSheet(XLWorkbook workbook, string name, string[] headers)
@@ -265,11 +204,7 @@ internal static class InventoryThreeSheetWorkbook
             yield break;
         }
         var data = sheet.CellsUsed().Where(cell => name != Products ||
-            cell.Address.ColumnNumber is not (12 or 13 or 14 or 16 or 17 or 18 or 19 or 20 or 21 or 22))
-            // Display columns never supply data to the import, even when overwritten.
-            .Where(cell => name != Serials || cell.Address.ColumnNumber is not (8 or 9) ||
-                Value(sheet.Cell("H1")) != "Tên sản phẩm (tự động)" || Value(sheet.Cell("I1")) != "Loại nhập (tự động)")
-            .ToArray();
+            cell.Address.ColumnNumber is not (12 or 13 or 14 or 16 or 17)).ToArray();
         var outside = data.FirstOrDefault(x => x.Address.RowNumber > MaxRows + 1 || x.Address.ColumnNumber > headers.Length);
         if (outside is not null)
             issues.Add(new(name, outside.Address.RowNumber, outside.Address.ColumnLetter, "Ô nằm ngoài cấu trúc hoặc giới hạn 500 dòng của sheet."));

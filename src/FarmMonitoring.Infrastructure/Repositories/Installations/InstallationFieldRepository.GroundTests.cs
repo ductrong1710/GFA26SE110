@@ -1,6 +1,5 @@
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Installations;
-using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -46,14 +45,16 @@ public sealed partial class InstallationFieldRepository
     private static int[] Selected(InstallationGroundTestSession s) =>
         Read<GroundScope>(s.SnapshotJson).Targets.Select(t => t.SensorGatewaySerialId).ToArray();
 
-    private async Task<Scope> GroundTechnician(int jobId, int actor, CancellationToken ct)
+    private async Task<Scope> GroundTechnician(int jobId, int actor, CancellationToken ct, bool write = true)
     {
-        var scope = await ScopeAsync(jobId, actor, true, ct);
+        var scope = await ScopeAsync(jobId, actor, write, ct, includeLayout: false);
+        if (!write && scope.Crop is not null)
+            CropConversionInstallation.RequireReady(scope.Crop, clock.GetUtcNow());
         if (!scope.Technician) throw AccessDeniedException.OutsideScope();
         return scope;
     }
 
-    private async Task<GroundReadiness> RefreshGround(InstallationGroundTestSession session, CancellationToken ct)
+    private async Task<GroundReadiness> RefreshGround(InstallationGroundTestSession session, CancellationToken ct, Scope? lockedScope = null)
     {
         if (!Active(session.State) && session.State != GroundTestState.VERIFIED)
             return Block(session.Reason ?? "SESSION_CLOSED");
@@ -66,7 +67,10 @@ public sealed partial class InstallationFieldRepository
         GroundReadiness check;
         try
         {
-            var scope = await GroundTechnician(session.JobId, session.TechnicianId, ct);
+            // A technician history request already locked this job and verified its current assignee.
+            var scope = lockedScope is { Technician: true } && lockedScope.Job.Id == session.JobId &&
+                lockedScope.Job.TechnicianId == session.TechnicianId ? lockedScope :
+                await GroundTechnician(session.JobId, session.TechnicianId, ct);
             check = await GroundScopeAsync(scope, Selected(session), ct);
         }
         catch (Exception ex) when (ex is AccessDeniedException or NotFoundException or ConflictException)
@@ -87,9 +91,9 @@ public sealed partial class InstallationFieldRepository
     }
 
     private async Task<GroundSessionView> GroundView(InstallationGroundTestSession s, GroundReadiness check, CancellationToken ct,
-        bool includeEvaluation = false)
+        bool includeEvaluation = false, string[]? receiptKeys = null)
     {
-        var keys = await db.GroundRecords.Where(r => r.SessionId == s.Id).OrderBy(r => r.SampleKey)
+        var keys = receiptKeys ?? await db.GroundRecords.Where(r => r.SessionId == s.Id).OrderBy(r => r.SampleKey)
             .Select(r => r.SampleKey).ToArrayAsync(ct);
         return new(s.Id, s.ExecutionId, s.JobId, s.State.ToString(), s.Reason, s.CreatedAt, s.ExpiresAt,
             s.StartedAt, s.CollectionEndedAt, s.SealedAt, s.ClosedAt, check.Scope != null &&
@@ -109,17 +113,36 @@ public sealed partial class InstallationFieldRepository
         return Active(active.State);
     }
 
-    public Task<GroundReadiness> ReadinessAsync(int jobId, int actor, int[] serials, CancellationToken ct) =>
-        GroundTransaction(async () =>
+    public async Task<GroundReadiness> ReadinessAsync(int jobId, int actor, int[] serials, CancellationToken ct)
+    {
+        // Preview only. A snapshot cannot grant collection rights. Preparing and starting
+        // a session always revalidate under the inventory and flight reservation locks.
+        await using (var preview = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct))
         {
-            var scope = await GroundTechnician(jobId, actor, ct);
-            if (serials.Length == 0)
-                serials = await Configurations.Where(x => x.JobId == jobId && x.SupersededAt == null)
-                    .Select(x => x.SensorGatewaySetup.StockSerialId).ToArrayAsync(ct);
-            if (serials.Length == 0) return Block("CLUSTER_REQUIRED");
-            var result = await GroundScopeAsync(scope, Selection(serials), ct);
+            await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
+            var result = await CheckAsync(previewOnly: true);
+            if (result.Scope is null || !await OpenGround.AnyAsync(s => s.GatewayId == result.Scope.GatewayId, ct))
+                return result;
+        }
+
+        // Reconciling an open session can expire or close it. Re-read everything, including
+        // assignment and default serial selection, inside the normal writer transaction.
+        return await GroundTransaction(async () =>
+        {
+            var result = await CheckAsync(previewOnly: false);
             return result.Scope != null && await BusyGround(result.Scope.GatewayId, ct) ? Block("SESSION_ACTIVE") : result;
         }, ct);
+
+        async Task<GroundReadiness> CheckAsync(bool previewOnly)
+        {
+            var scope = await GroundTechnician(jobId, actor, ct, write: !previewOnly);
+            var selected = serials.Length != 0 ? serials :
+                await Configurations.Where(x => x.JobId == jobId && x.SupersededAt == null)
+                    .Select(x => x.SensorGatewaySetup.StockSerialId).ToArrayAsync(ct);
+            if (selected.Length == 0) return Block("CLUSTER_REQUIRED");
+            return await GroundScopeAsync(scope, Selection(selected), ct, previewOnly);
+        }
+    }
 
     public Task<GroundSessionView> PrepareGroundAsync(int jobId, int actor, PrepareGroundTest input, Guid? retryOf, CancellationToken ct) =>
         GroundTransaction(async () =>
@@ -157,17 +180,55 @@ public sealed partial class InstallationFieldRepository
             return await GroundView(session, check, ct);
         }, ct);
 
-    public Task<GroundSessionView[]> GroundHistoryAsync(int jobId, int actor, Guid? id, GroundVersion? cancel, CancellationToken ct) =>
-        GroundTransaction(async () =>
+    public async Task<GroundHistoryItem[]> GroundIndexAsync(int jobId, int actor, CancellationToken ct)
+    {
+        // Navigation only. Read the assignment and persisted labels from the same snapshot.
+        // The detail endpoint remains authoritative for expiry, current scope and evidence.
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        await GroundTechnician(jobId, actor, ct, write: false);
+        var index = await db.GroundSessions.AsNoTracking().Where(s => s.JobId == jobId)
+            .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id)
+            .Select(s => new GroundHistoryItem(s.Id, s.CreatedAt, s.State.ToString(), s.SealedAt)).ToArrayAsync(ct);
+        await tx.CommitAsync(ct);
+        return index;
+    }
+
+    public async Task<GroundSessionView[]> GroundHistoryAsync(int jobId, int actor, Guid? id, GroundVersion? cancel, CancellationToken ct)
+    {
+        if (id.HasValue && cancel is null)
+        {
+            // These outcomes are immutable. VERIFIED and active attempts still need live
+            // scope validation and possible lifecycle transitions under the writer locks.
+            var closed = await db.GroundSessions.AsNoTracking().SingleOrDefaultAsync(s =>
+                s.JobId == jobId && s.Id == id && (s.State == GroundTestState.EXPIRED ||
+                s.State == GroundTestState.CANCELLED || s.State == GroundTestState.INVALIDATED ||
+                s.State == GroundTestState.FAILED), ct);
+            if (closed is not null)
+            {
+                await GroundTechnician(jobId, actor, ct, write: false);
+                return [await GroundView(closed, Block(closed.Reason ?? "SESSION_CLOSED"), ct, includeEvaluation: true)];
+            }
+        }
+
+        return await GroundTransaction(async () =>
         {
             var scope = await GroundTechnician(jobId, actor, ct);
             var rows = await db.GroundSessions.Where(s => s.JobId == jobId && (!id.HasValue || s.Id == id))
                 .OrderByDescending(s => s.CreatedAt).ToArrayAsync(ct);
             if (id.HasValue && rows.Length == 0) throw new NotFoundException("SESSION_NOT_FOUND");
             var result = new List<GroundSessionView>();
+            ILookup<Guid, string>? receipts = null;
+            if (rows.Length > 1)
+            {
+                var sessionIds = rows.Select(s => s.Id).ToArray();
+                var keys = await db.GroundRecords.Where(r => sessionIds.Contains(r.SessionId))
+                    .OrderBy(r => r.SessionId).ThenBy(r => r.SampleKey)
+                    .Select(r => new { r.SessionId, r.SampleKey }).ToArrayAsync(ct);
+                receipts = keys.ToLookup(k => k.SessionId, k => k.SampleKey);
+            }
             foreach (var row in rows)
             {
-                var check = await RefreshGround(row, ct);
+                var check = await RefreshGround(row, ct, scope);
                 if (cancel != null)
                 {
                     Require(scope, false, cancel.ExpectedRevision);
@@ -175,13 +236,19 @@ public sealed partial class InstallationFieldRepository
                     if (row.SealedAt.HasValue) throw new ConflictException("EVIDENCE_SEALED");
                     Close(row, GroundTestState.CANCELLED, clock.GetUtcNow(), "TECHNICIAN_CANCELLED");
                 }
-                result.Add(await GroundView(row, check, ct, includeEvaluation: id.HasValue && cancel == null));
+                result.Add(await GroundView(row, check, ct, includeEvaluation: id.HasValue && cancel == null,
+                    receiptKeys: receipts?[row.Id].ToArray()));
             }
             return result.ToArray();
         }, ct);
+    }
 
-    public Task<GroundSessionView?> PollGroundAsync(int gatewayId, Guid? id, CancellationToken ct) =>
-        GroundTransaction<GroundSessionView?>(async () =>
+    public async Task<GroundSessionView?> PollGroundAsync(int gatewayId, Guid? id, CancellationToken ct)
+    {
+        // Empty polls have no session to reconcile. A concurrent prepare becomes visible on
+        // the next poll. Never use this precheck to grant access or return session data.
+        if (!id.HasValue && !await OpenGround.AnyAsync(s => s.GatewayId == gatewayId, ct)) return null;
+        return await GroundTransaction<GroundSessionView?>(async () =>
         {
             var row = await (id.HasValue ? db.GroundSessions.Where(s => s.Id == id) : OpenGround)
                 .SingleOrDefaultAsync(s => s.GatewayId == gatewayId, ct);
@@ -190,4 +257,5 @@ public sealed partial class InstallationFieldRepository
             if (!id.HasValue && !Active(row.State)) return null;
             return await GroundView(row, check, ct);
         }, ct);
+    }
 }

@@ -61,6 +61,7 @@ public class ReportTests(ApiFactory factory)
             Assert.Single(result.GetProperty("recentOwnedSeasonIds").EnumerateArray()).GetInt32());
         Assert.Equal("Visible dashboard farm", Assert.Single(result.GetProperty("recentCultivation").EnumerateArray()).GetProperty("description").GetString());
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync($"/api/dashboard/overview?farmId={farmIds[1]}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync($"/api/reports/alerts?farmId={farmIds[1]}")).StatusCode);
         using var admin = await Login("admin@example.com");
         var adminResult = (await admin.GetFromJsonAsync<JsonElement>($"/api/dashboard/overview?farmId={farmIds[0]}")).GetProperty("data").GetProperty("operations");
         Assert.Equal(2, adminResult.GetProperty("activeSeasons").GetInt32());
@@ -68,6 +69,7 @@ public class ReportTests(ApiFactory factory)
         Assert.Equal(1, activityHistory.EnumerateArray().Single(x => x.GetProperty("category").GetString() == "INSTALLATION_STARTED").GetProperty("count").GetInt32());
         await db.UserFarms.Where(x => x.FarmId == farmIds[0] && x.UserId == ownerId).ExecuteDeleteAsync();
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync($"/api/dashboard/overview?farmId={farmIds[0]}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync($"/api/reports/alerts?farmId={farmIds[0]}")).StatusCode);
     }
 
     [Fact]
@@ -130,6 +132,9 @@ public class ReportTests(ApiFactory factory)
         var history = adminOverview.GetProperty("history").EnumerateArray().ToArray();
         Assert.Equal(2, history.Where(x => x.GetProperty("category").GetString() == "ALERT_OPENED").Sum(x => x.GetProperty("count").GetInt32()));
         Assert.Equal(1, history.Where(x => x.GetProperty("category").GetString() == "MISSION_COMPLETED").Sum(x => x.GetProperty("count").GetInt32()));
+        Assert.Equal(HttpStatusCode.BadRequest, (await op.GetAsync($"/api/reports/alerts?farmId={farmId}&page=0")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await op.GetAsync(
+            $"/api/reports/alerts?farmId={farmId}&from=2026-01-02T00:00:00Z&to=2026-01-01T00:00:00Z")).StatusCode);
         var ownerAlerts = (await op.GetFromJsonAsync<JsonElement>($"/api/reports/alerts?farmId={farmId}")).GetProperty("data");
         Assert.Equal(2, ownerAlerts.GetArrayLength());
         using var engineer = await Login("engineer@example.com");

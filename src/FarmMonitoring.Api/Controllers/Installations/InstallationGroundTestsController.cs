@@ -4,19 +4,19 @@ using FarmMonitoring.Api.Contracts;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Installations;
 using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace FarmMonitoring.Api.Controllers;
 
-// Phase 2 is an isolated test contract. No deployment switch can enable this outside Testing.
 [AttributeUsage(AttributeTargets.Class)]
 internal sealed class GroundTestPreviewAttribute : Attribute, IResourceFilter
 {
     public void OnResourceExecuting(ResourceExecutingContext context)
     {
-        if (!context.HttpContext.RequestServices.GetRequiredService<IHostEnvironment>().IsEnvironment("Testing"))
+        if (!context.HttpContext.RequestServices.GetRequiredService<IHostEnvironment>().AllowsInstallationGroundTests())
             context.Result = new NotFoundResult();
     }
 
@@ -34,6 +34,10 @@ public sealed class InstallationGroundTestsController(IInstallationGroundTests t
     [HttpGet]
     public async Task<ApiResponse<GroundSessionView[]>> List(int jobId, CancellationToken ct) =>
         ApiResponse<GroundSessionView[]>.Ok(await tests.GroundHistoryAsync(jobId, Actor, null, null, ct));
+
+    [HttpGet("history")]
+    public async Task<ApiResponse<GroundHistoryItem[]>> History(int jobId, CancellationToken ct) =>
+        ApiResponse<GroundHistoryItem[]>.Ok(await tests.GroundIndexAsync(jobId, Actor, ct));
 
     [HttpGet("readiness")]
     public async Task<ApiResponse<GroundReadiness>> Readiness(int jobId, [FromQuery] int[] sensorGatewaySerialIds, CancellationToken ct) =>

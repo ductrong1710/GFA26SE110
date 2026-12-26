@@ -30,7 +30,8 @@ public sealed partial class RentalRetrievalRepository(AppDbContext db, TimeProvi
     public sealed record SchedulePreview(InstallationTripPlan Plan, TechnicianOption[] Technicians);
     public sealed record RevisitInput(int TechnicianId, InstallationTripRequest Trip, int Revision);
     public sealed record ItemView(int Id, Asset Device, string Outcome, string? Note, EvidenceImageData[] Images,
-        DateTimeOffset? RemovedAt, DateTimeOffset? ReceivedAt, string? Inspection, DateTimeOffset? InspectedAt);
+        DateTimeOffset? RemovedAt, DateTimeOffset? ReceivedAt, string? Inspection, DateTimeOffset? InspectedAt,
+        bool CanApproveRedeployment, DateTimeOffset? RedeploymentApprovedAt);
     public sealed record EventView(int Revision, int ActorId, DateTimeOffset At, string Action, JsonElement? Data);
     public sealed record FlightView(int Id, string Status, int? ZoneId, DateTimeOffset? CompletedAt, int TargetCount,
         int CollectedTargets, int ValidReadings, string? FailureReason);

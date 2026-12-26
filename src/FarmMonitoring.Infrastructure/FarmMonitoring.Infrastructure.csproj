@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <EmbeddedResource Include="Persistence/Seeders/esp8266-1.3.0.json" LogicalName="SmartFarm.ESP8266.1.3.0.json" />
     <InternalsVisibleTo Include="FarmMonitoring.IntegrationTests" />
     <EmbeddedResource Include="Integrations/Email/SmartFarmLogo.png" LogicalName="SmartFarm.Email.Logo.png" />
     <EmbeddedResource Include="Integrations/Documents/SmartFarmRentalTermsV3.txt" LogicalName="SmartFarm.Rental.Terms.V3.txt" />

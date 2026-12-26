@@ -145,7 +145,7 @@ public sealed partial class InstallationDossierRepository
         if (await BlockingDeposits(db).AnyAsync(x => x.RentalProposalId == proposal.Id, ct) ||
             await ConsultationRepository.SupersededPayments(db).AnyAsync(x => x.RentalProposal!.ConsultationId == proposal.ConsultationId, ct))
             throw new ConflictException("Cần đối soát giao dịch đặt cọc trước khi xác nhận hồ sơ.");
-        var payments = await VerifiedDeposits(db).Where(x => x.ProposalId == proposal.Id).Take(2).ToArrayAsync(ct);
+        var payments = await VerifiedDeposits(db).Where(x => x.ProposalId == proposal.Id).OrderBy(x => x.OrderCode).Take(2).ToArrayAsync(ct);
         if (payments.Length != 1) throw new ConflictException("Cần một giao dịch PayOS đã xác nhận và giữ kho hợp lệ.");
         var paid = payments[0];
         var survey = ConsultationRepository.ReadContent(report);

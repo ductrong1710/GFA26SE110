@@ -97,8 +97,27 @@ public sealed class InstallationBootstrapService(DeviceBootstrapService bootstra
     public async Task<DeviceBootstrap> ReadAsync(int jobId, int serialId, int actor, CancellationToken ct)
     {
         var target = await field.InstallationBootstrapTargetAsync(jobId, serialId, actor, clock.GetUtcNow(), ct);
+        if (target.RequiresWirelessTransfer)
+            throw new ConflictException("ESP8266 chuyển sang Pi khác cần ghép nối không dây với xác nhận trên thiết bị.");
+        return await ReadTargetAsync(target, ct);
+    }
+
+    public async Task<DeviceSetupView> SetupAsync(int jobId, int serialId, int actor, CancellationToken ct)
+    {
+        var (view, target) = await field.DeviceSetupAsync(jobId, serialId, actor, clock.GetUtcNow(), ct);
+        if (!view.CanEdit || target is null || target.RequiresWirelessTransfer) return view;
+        try
+        {
+            await ReadTargetAsync(target, ct);
+            return view with { BootstrapReady = true };
+        }
+        catch (Exception e) when (e is ConflictException or AccessDeniedException) { return view; }
+    }
+
+    private async Task<DeviceBootstrap> ReadTargetAsync(InstallationBootstrapTarget target, CancellationToken ct)
+    {
         var stored = await bootstrap.ReadStoredAsync(target.SensorNodeId, ct);
-        if (stored.InstallationJobId != jobId || stored.InstallationSerialId != serialId || stored.GatewayId != target.GatewayId ||
+        if (stored.InstallationJobId != target.JobId || stored.InstallationSerialId != target.SerialId || stored.GatewayId != target.GatewayId ||
             stored.SensorGatewayId != target.SensorGatewayId || !Matches(stored.Configuration, target))
             throw new ConflictException("Pi chưa publish bootstrap cho mapping hiện tại của công việc. Chạy publish-setup với --job-id của công việc này.");
         return stored.Configuration;

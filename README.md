@@ -182,6 +182,28 @@ dotnet run --project src/FarmMonitoring.Api --launch-profile https
 
 Open [Swagger](https://localhost:7043/swagger). API HTTPS address: `https://localhost:7043`. The HTTP listener on port 5043 redirects to HTTPS. Swagger is enabled only in Development.
 
+### Raspberry Pi HTTPS on a development LAN (Windows)
+
+The `device-https` profile binds HTTPS to the configured Wi-Fi IPv4 and localhost on port 7043. HTTP port 5043 stays on loopback. The development API and Swagger are reachable from the allowed LAN. Use a trusted lab network and reserve the PC address in DHCP.
+
+1. Check the first URL under `device-https` in `src/FarmMonitoring.Api/Properties/launchSettings.json`. Use the same HTTPS origin for the Pi's `backend_url`, without `/api`.
+2. From the Backend root, use PowerShell 7.4+ as the user who runs the API. Run `./scripts/New-DeviceHttpsCertificate.ps1` once. The signing key is ephemeral. Keep the ACL-protected `server.pfx` on the PC only. No Windows trust store is changed.
+3. Build the Debug API. Run `./scripts/Set-DeviceHttpsFirewall.ps1` from an elevated PowerShell on that PC. The rules cover the Debug executable on the Wi-Fi adapter, TCP 7043, Private and Public profiles and the specified local IP. They permit the 192.168.x.0/24 LAN and block off-subnet sources on this endpoint even if the app already has a broader allow rule.
+4. Stop the previous development API. Run `dotnet run --project src/FarmMonitoring.Api --launch-profile device-https`. Check the listening addresses in the startup log.
+5. Transfer only `%LOCALAPPDATA%\SmartFarm\Development\DeviceHttps\SmartFarm-Device-CA.crt` to the Pi over SSH. Compare `sha256sum SmartFarm-Device-CA.crt` with the file hash printed in step 2 before trusting it. On Raspberry Pi OS, the following commands install the CA for the whole Pi. Check that the Pi clock is synchronized.
+
+```sh
+sudo install -m 0644 SmartFarm-Device-CA.crt /usr/local/share/ca-certificates/smartfarm-device.crt
+sudo update-ca-certificates
+curl -sS -o /dev/null -w '%{http_code}\n' https://192.168.100.173:7043/api/device/installation-configurations
+```
+
+An unauthenticated request should return HTTP 401. Check the private Pi environment and restart `gateway.service` after updating its configuration. Keep certificate validation enabled. If the address changes or the server certificate expires, update both URLs, run the certificate script with `-Renew`, reapply the firewall script and replace the CA on the Pi. Keep private keys and device credentials out of Git.
+
+### Windows Mobile Hotspot
+
+If the Pi joins this PC's hotspot on wlan1, use `device-hotspot-https` and `https://192.168.137.1:7043` instead of the Wi-Fi LAN address. Enable Mobile Hotspot first. The hotspot profile has a separate certificate in `%LOCALAPPDATA%\SmartFarm\Development\DeviceHotspotHttps`. Run `./scripts/New-DeviceHttpsCertificate.ps1 -Hotspot` once and trust only its public CA on the Pi. The gateway service can use `SSL_CERT_FILE=/etc/pi-gateway/SmartFarm-Device-CA.crt` in its private environment. From an elevated PowerShell run `./scripts/Set-DeviceHttpsFirewall.ps1 -HotspotPi 192.168.137.168` with the Pi's current DHCP address. Repeat the firewall command after an address change. Start the API with `dotnet run --project src/FarmMonitoring.Api --launch-profile device-hotspot-https`.
+
 ### Frontend origin and CORS
 
 The named `Frontend` CORS policy runs before authentication and authorization.

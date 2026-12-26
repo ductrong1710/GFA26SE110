@@ -19,6 +19,12 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace FarmMonitoring.IntegrationTests;
 
+public static class InstallationBrowserFixture
+{
+    public static Task RunAsync(Action<IWebHostBuilder, int, HttpClient> configure, Func<int, Task> wait) =>
+        OnlineConsultationReportTests.RunInstallationSandboxAsync(configure, wait);
+}
+
 public sealed class OnlineConsultationReportTests : IAsyncLifetime
 {
     private sealed class ReceiptMailbox : IEmailSender
@@ -36,6 +42,24 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
     private readonly ApiFactory factory = new() { EnableFarmRentalTesting = true };
 
     public ApiFactory BrowserFixtureFactory => factory;
+
+    // Only the interactive test executable supplies this hook. The xUnit paths run unchanged.
+    private Func<int, HttpClient, Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program>, Task>? sandbox;
+
+    internal static async Task RunInstallationSandboxAsync(Action<IWebHostBuilder, int, HttpClient> configure, Func<int, Task> wait)
+    {
+        var scenario = new OnlineConsultationReportTests();
+        await using var ownedFactory = scenario.BrowserFixtureFactory;
+        await scenario.InitializeAsync();
+        scenario.sandbox = async (jobId, device, host) =>
+        {
+            await using var app = host.WithWebHostBuilder(builder => configure(builder, jobId, device));
+            app.UseKestrel(options => options.Listen(IPAddress.Loopback, 5191));
+            app.StartServer();
+            await wait(jobId);
+        };
+        await scenario.AssignedEngineerCanResubmitAndAdminApprovesWithoutOperationalSideEffects(false, true, null);
+    }
 
     public Task InitializeAsync() => factory.InitializeAsync();
     public Task DisposeAsync() => factory.DisposeAsync().AsTask();
@@ -111,8 +135,9 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
     [InlineData(false, true, "MISMATCH")]
     [InlineData(false, true, null, true)]
     [InlineData(false, true, null, true, true)]
+    [InlineData(false, true, null, true, false, true)]
     public async Task AssignedEngineerCanResubmitAndAdminApprovesWithoutOperationalSideEffects(bool onlineCheckout, bool farmDevices,
-        string? verifyActivation, bool linkFromStock = false, bool groundTest = false)
+        string? verifyActivation, bool linkFromStock = false, bool groundTest = false, bool sampleTest = false)
     {
         var paymentProvider = new PayOsRentalDepositTests.AdjustedCheckoutProvider();
         using var paymentHost = verifyActivation is null ? null : factory.WithWebHostBuilder(builder =>
@@ -374,7 +399,8 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             var signed = await Read(await ownerClient.GetAsync(endpoint));
             Assert.Equal(2, signed.GetProperty("snapshot").GetProperty("farmEquipment").GetProperty("devices").GetArrayLength());
             Assert.True((await Read(await admin.GetAsync(assignmentPath))).GetProperty("canAssign").GetBoolean());
-            if (checkPlacement) await IssueFarmStockAsync(requestId, db, verifyActivation is null ? null : paymentProvider, verifyActivation == "MISMATCH", linkFromStock, groundTest);
+            if (checkPlacement) await IssueFarmStockAsync(requestId, db, verifyActivation is null ? null : paymentProvider, verifyActivation == "MISMATCH", linkFromStock, groundTest, sampleTest);
+            if (sandbox is not null) return;
             var activation = await db.Set<ElectronicRental>().Where(row => row.Id == contract.Id).Select(row => row.ActivatedAt).SingleAsync();
             Assert.Equal(verifyActivation is not null, activation.HasValue);
             return;
@@ -1152,7 +1178,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         await CheckAvailability(1, requested);
     }
 
-    private async Task IssueFarmStockAsync(int requestId, AppDbContext db, IPayOsClient? paymentProvider, bool verifyMismatch, bool linkFromStock, bool groundTest)
+    private async Task IssueFarmStockAsync(int requestId, AppDbContext db, IPayOsClient? paymentProvider, bool verifyMismatch, bool linkFromStock, bool groundTest, bool sampleTest)
     {
         var clock = new PaidInstallationWorkflowTests.TestClock { FixedUtcNow = DateTimeOffset.UtcNow };
         using var host = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
@@ -1172,7 +1198,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         }));
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("B931_BROWSER_SCRIPT"))) host.UseKestrel(0);
         using var admin = await Login("admin@example.com", host);
-        var email = $"farm-stock-{Guid.NewGuid():N}@example.test";
+        var email = sandbox is null ? $"farm-stock-{Guid.NewGuid():N}@example.test" : "tech@example.test";
         var technician = await Read(await factory.CreateFixtureUserAsync(admin,
             new { email, fullName = "KTV kho Farm", password = "Test-password-123!", roles = new[] { "Technician" } }));
         using var tech = await Login(email, host);
@@ -1257,12 +1283,12 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         var reportId = issue.GetProperty("report").GetProperty("id").GetInt32();
         Assert.Equal(entries.Sum(entry => entry.Serials.Length), await db.Set<StockMovement>().CountAsync(x => x.InstallationStockReportId == reportId));
         clock.FixedUtcNow = appointment.AddMinutes(-40);
-        await VerifyFieldPlacementAsync(tech, admin, host, db, jobId, technician.GetProperty("id").GetInt32(), clock.GetUtcNow(), paymentProvider is not null, verifyMismatch, linkFromStock, groundTest);
+        await VerifyFieldPlacementAsync(tech, admin, host, db, jobId, technician.GetProperty("id").GetInt32(), clock.GetUtcNow(), paymentProvider is not null, verifyMismatch, linkFromStock, groundTest, sampleTest);
     }
 
     private async Task VerifyFieldPlacementAsync(HttpClient tech, HttpClient admin,
         Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> host, AppDbContext db,
-        int jobId, int actor, DateTimeOffset now, bool verifyActivation, bool verifyMismatch, bool linkFromStock, bool groundTest)
+        int jobId, int actor, DateTimeOffset now, bool verifyActivation, bool verifyMismatch, bool linkFromStock, bool groundTest, bool sampleTest)
     {
         var path = $"/api/installation-jobs/{jobId}/field-work";
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
@@ -1334,9 +1360,20 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                 new(0, "sensor", null, 10.7015m, 106.8055m, [], false, null)));
             FieldWiring[] wires = [new(board.SerialId, probe.SerialId, "GPIO5"), new(board.SerialId, secondProbe.SerialId, "GPIO4"),
                 new(southBoard.SerialId, southProbe.SerialId, "GPIO5")];
+            var first = await guardedTech.PutAsJsonAsync(path + "/reports/draft",
+                new FieldReportInput(await Revision(guardedTech), false, null, null, null, null, Wiring: [wires[0]]));
+            Assert.True(first.IsSuccessStatusCode, await first.Content.ReadAsStringAsync());
+            var partialDraft = await Work(guardedTech);
+            Assert.Equal(wires[0], Assert.Single(partialDraft.Wiring!));
+            Assert.Contains("Raspberry Pi", Assert.Single(partialDraft.SetupIssues!).Value);
             var save = await guardedTech.PutAsJsonAsync(path + "/reports/draft",
-                new FieldReportInput(await Revision(guardedTech), false, null, null, null, null, Wiring: wires));
+                new FieldReportInput(partialDraft.Revision, false, null, null, null, null, Wiring: wires));
             Assert.True(save.IsSuccessStatusCode, await save.Content.ReadAsStringAsync());
+            var beforePi = await Work(guardedTech);
+            Assert.Equal(wires, beforePi.Wiring);
+            Assert.All(new[] { board.SerialId, southBoard.SerialId }, id =>
+                Assert.Contains("Raspberry Pi", beforePi.SetupIssues?.GetValueOrDefault(id)));
+            Assert.False(await verifyDb.Set<InstallationGatewayConfiguration>().AnyAsync(c => c.JobId == jobId));
             var assign = path + "/connections/assign-uav";
             var link = new FieldUavAssignment(await Revision(guardedTech), uav.SerialId, gateway.SerialId, ConfirmFarm: true);
             Assert.Equal(HttpStatusCode.Conflict, (await guardedTech.PutAsJsonAsync(assign, link with { UavGatewaySerialId = spare.SerialId })).StatusCode);
@@ -1346,6 +1383,31 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             Assert.True(confirmation.IsSuccessStatusCode, await confirmation.Content.ReadAsStringAsync());
             var prepared = await Work(guardedTech);
             Assert.False(prepared.FarmLinked);
+            foreach (var (gatewaySerial, expectedSensors) in new[]
+            {
+                (board.SerialId, new[] { probe.SerialId, secondProbe.SerialId }),
+                (southBoard.SerialId, new[] { southProbe.SerialId })
+            })
+            {
+                var status = await Read(await guardedTech.GetAsync($"/api/installation-jobs/{jobId}/device-setup/{gatewaySerial}"));
+                Assert.False(status.TryGetProperty("deviceSecret", out _));
+                Assert.False(status.TryGetProperty("provisioningSecret", out _));
+                var options = status.Deserialize<DeviceSetupView>(json)!;
+                Assert.True(options.CanEdit);
+                Assert.Equal(gatewaySerial, options.SerialId);
+                Assert.Equal(expectedSensors.Order(), options.Sensors.Select(x => x.SerialId).Order());
+                foreach (var sensorId in expectedSensors)
+                {
+                    var placedSensor = prepared.Devices.Single(x => x.SerialId == sensorId);
+                    Assert.False(placedSensor.Passed);
+                    Assert.Equal(2, placedSensor.LatestReadings!.Count);
+                    Assert.All(placedSensor.LatestReadings, sample =>
+                    {
+                        Assert.Null(sample.Value);
+                        Assert.Null(sample.MeasuredAt);
+                    });
+                }
+            }
             Assert.True(prepared.Devices.Single(d => d.SerialId == gateway.SerialId).PositionConfirmed);
             var receiver = await verifyDb.Gateways.AsNoTracking().SingleAsync(g => g.SerialNumber == gateway.Serial);
             Assert.Null(receiver.UavId);
@@ -1362,18 +1424,153 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                 Assert.Null(offer.Configuration.MountedUavId);
                 Assert.Equal("GROUND_COMMISSIONING", offer.Configuration.CommissioningScope);
                 Assert.Equal(gateway.SerialId, offer.Configuration.UavGatewaySerialId);
+                Assert.Equal(offer.Configuration.Sensors.Length, offer.Configuration.SetupSensors?.Length);
             });
             Assert.Empty(await fields.DeviceConfigurationsAsync(setupGateway.Id, now, default));
             Assert.Equal(HttpStatusCode.Conflict, (await guardedTech.PostAsJsonAsync(path + "/tests",
                 new { expectedRevision = prepared.Revision, executionId = Guid.NewGuid() })).StatusCode);
+            if (sampleTest)
+            {
+                var endpoint = path + "/tests/sample";
+                var command = new PrepareInstallationTest(Guid.NewGuid(), prepared.Revision);
+                Assert.False(prepared.CanCreateSample);
+                Assert.Equal(HttpStatusCode.Forbidden, (await guardedTech.PostAsJsonAsync(endpoint, command)).StatusCode);
+                using var enabled = guardedHost.WithWebHostBuilder(builder =>
+                    builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["TestFixture:SimulationJobId"] = jobId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    })));
+                using var client = enabled.CreateClient();
+                client.DefaultRequestHeaders.Authorization = admin.DefaultRequestHeaders.Authorization;
+                Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(endpoint, command)).StatusCode);
+                client.DefaultRequestHeaders.Authorization = tech.DefaultRequestHeaders.Authorization;
+                Assert.True((await Work(client)).CanCreateSample);
+                Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(endpoint, command with { ExpectedRevision = -1 })).StatusCode);
+                Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(endpoint, command)).StatusCode);
+                var otherBoard = view.Devices.Single(d => d.ZoneId == north && d.TypeId == board.TypeId && d.SerialId != board.SerialId);
+                var third = view.Devices.Single(d => d.ZoneId == north && d.TypeId == probe.TypeId &&
+                    d.SerialId != probe.SerialId && d.SerialId != secondProbe.SerialId);
+                Assert.Equal(HttpStatusCode.NoContent, await Configure(client, otherBoard,
+                    new(0, "gateway", null, 10.7025m, 106.8012m, [], false, null, PhysicalSerialId: otherBoard.SerialId)));
+                Assert.Equal(HttpStatusCode.NoContent, await Configure(client, third,
+                    new(0, "sensor", null, 10.702m, 106.8015m, [], false, null)));
+                var sampleWork = await Work(client);
+                var confirmations = sampleWork.Verification!.Checks.Where(check => check.Required && check.Kind != "boundary" &&
+                        !sampleWork.Verification.Results.Any(result => result.Id == check.Id))
+                    .Select(check => new VerificationInput(check.Id, "VERIFIED", check.SurveyValue ?? "Confirmed on site")).ToArray();
+                var saved = await client.PutAsJsonAsync(path + "/reports/draft",
+                    new FieldReportInput(sampleWork.Revision, false, null, null, null, null, Verification: confirmations,
+                        Wiring: [.. wires, new(otherBoard.SerialId, third.SerialId, "GPIO5")]));
+                Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+                await Read(await admin.PostAsync($"/api/gateways/{receiver.Id}/credential", null));
+                command = command with { ExpectedRevision = await Revision(client) };
+                var before = await verifyDb.SensorReadings.CountAsync();
+                var response = await client.PostAsJsonAsync(endpoint, command);
+                Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+                var simulated = (await Read(response)).Deserialize<InstallationTestView>(json)!;
+                Assert.Equal(InstallationTestState.Simulated, simulated.State);
+                Assert.Null(simulated.FlightStartedAt);
+                Assert.Null(simulated.FlightEndedAt);
+                Assert.Equal(uav.SerialId, simulated.Snapshot.SampleUavSerialId);
+                Assert.Equal(4, simulated.Results!.Length);
+                Assert.All(simulated.Results, result =>
+                {
+                    Assert.Equal(InstallationTestSensorStatus.Passed, result.Status);
+                    Assert.Equal(2, result.Observations.Count);
+                    Assert.Single(result.Observations.Select(o => o.SampleKey).Distinct());
+                });
+                Assert.Equal(simulated.Id, (await Read(await client.PostAsJsonAsync(endpoint, command))).GetProperty("id").GetInt32());
+                Assert.Equal(simulated.Id, (await Read(await client.PostAsJsonAsync(endpoint, command with { ExecutionId = Guid.NewGuid() }))).GetProperty("id").GetInt32());
+                var after = await Work(client);
+                Assert.True(after.SampleBasis);
+                Assert.True(after.CanComplete, after.ReportReadiness?.Reason);
+                Assert.False(after.FarmLinked);
+                Assert.False((await Work(guardedTech)).CanComplete);
+                Assert.Single(await verifyDb.Set<InstallationTestAttempt>().Where(a => a.InstallationJobId == jobId).ToArrayAsync());
+                Assert.Equal(before, await verifyDb.SensorReadings.CountAsync());
+                Assert.Empty(await fields.PollTestsAsync(receiver.Id, now, default));
+                Assert.False(await verifyDb.GroundSessions.AnyAsync(g => g.JobId == jobId));
+                Assert.False(await verifyDb.Set<InstallationGatewayConfiguration>().AnyAsync(g => g.JobId == jobId &&
+                    (g.SensorGatewayAcknowledgedAt != null || g.UavGatewayAcknowledgedAt != null)));
+
+                var photo = new EvidenceImageData("image/png", "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=");
+                var submit = await client.PostAsJsonAsync(path + "/reports",
+                    new FieldReportInput(after.Revision, true, "Sample results", null, null, [photo]));
+                Assert.True(submit.IsSuccessStatusCode, await submit.Content.ReadAsStringAsync());
+                Assert.Empty(await fields.DeviceConfigurationsAsync(receiver.Id, now, default));
+                var reportRow = await verifyDb.InstallationReports.AsNoTracking().SingleAsync(r => r.JobId == jobId);
+                Assert.Equal(simulated.Id, JsonDocument.Parse(reportRow.FieldSnapshotJson!).RootElement.GetProperty("basisTestId").GetInt32());
+                Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync(path + "/trip/start-return",
+                    new FieldVersion(await Revision(client)))).StatusCode);
+                var decision = new FieldDecision(await Revision(client), reportRow.Id, true, null);
+                Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/reports/review", decision)).StatusCode);
+                client.DefaultRequestHeaders.Authorization = admin.DefaultRequestHeaders.Authorization;
+                var review = await client.PostAsJsonAsync(path + "/reports/review", decision);
+                Assert.True(review.IsSuccessStatusCode, await review.Content.ReadAsStringAsync());
+                using var sampleOwner = await Login("owner@example.com", enabled);
+                var acceptancePath = $"/api/installation-acceptances/{jobId}";
+                var acceptanceView = await Read(await sampleOwner.GetAsync(acceptancePath));
+                Assert.True(acceptanceView.GetProperty("sampleBasis").GetBoolean());
+                Assert.False(acceptanceView.GetProperty("canAcceptSample").GetBoolean());
+                var roundView = acceptanceView.GetProperty("round");
+                var accept = new AcceptanceDecision(roundView.GetProperty("id").GetInt32(), reportRow.Revision, true, null,
+                    AcknowledgeSamplePayment: true);
+                var decidePath = acceptancePath + "/decision";
+                Assert.Equal(HttpStatusCode.Conflict, (await sampleOwner.PostAsJsonAsync(decidePath, accept)).StatusCode);
+                var provider = new PayOsRentalDepositTests.AdjustedCheckoutProvider();
+                using var paymentsEnabled = enabled.WithWebHostBuilder(builder =>
+                {
+                    builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["TestFixture:SimulationPaymentJobId"] = jobId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    }));
+                    builder.ConfigureServices(services => services.AddSingleton<IPayOsClient>(provider));
+                });
+                using var buyer = paymentsEnabled.CreateClient();
+                buyer.DefaultRequestHeaders.Authorization = tech.DefaultRequestHeaders.Authorization;
+                Assert.Equal(HttpStatusCode.Forbidden, (await buyer.PostAsJsonAsync(decidePath, accept)).StatusCode);
+                buyer.DefaultRequestHeaders.Authorization = sampleOwner.DefaultRequestHeaders.Authorization;
+                Assert.True((await Read(await buyer.GetAsync(acceptancePath))).GetProperty("canAcceptSample").GetBoolean());
+                Assert.Equal(HttpStatusCode.BadRequest, (await buyer.PostAsJsonAsync(decidePath,
+                    accept with { AcknowledgeSamplePayment = false })).StatusCode);
+                Assert.Equal(HttpStatusCode.Conflict, (await buyer.PostAsJsonAsync(decidePath,
+                    accept with { ReportRevision = accept.ReportRevision + 1 })).StatusCode);
+                Assert.Equal(0, provider.Creates);
+                var accepted = await buyer.PostAsJsonAsync(decidePath, accept);
+                Assert.True(accepted.IsSuccessStatusCode, await accepted.Content.ReadAsStringAsync());
+                Assert.Equal(HttpStatusCode.Conflict, (await buyer.PostAsJsonAsync(decidePath, accept)).StatusCode);
+                Assert.Equal(1, provider.Creates);
+                var paidRental = await verifyDb.Set<ElectronicRental>().AsNoTracking().SingleAsync(r => r.AcceptanceId == accept.RoundId);
+                var contractPath = $"/api/electronic-rentals/{paidRental.Id}";
+                Assert.True((await Read(await buyer.GetAsync(contractPath))).GetProperty("sampleBasis").GetBoolean());
+                var balance = Assert.Single((await Read(await buyer.GetAsync(contractPath + "/payments"))).EnumerateArray());
+                Assert.Equal("PENDING", balance.GetProperty("status").GetString());
+                Assert.Equal(paidRental.BalanceVnd, balance.GetProperty("amountVnd").GetInt64());
+                Assert.Null(paidRental.BalanceVerifiedAt);
+                var verifiedPayment = new PayOsVerifiedWebhook(true, "00", balance.GetProperty("orderCode").GetInt64(),
+                    paidRental.BalanceVnd, balance.GetProperty("paymentLinkId").GetString()!, "sample-balance", now.ToString("O"));
+                using var callbackClient = paymentsEnabled.CreateClient();
+                for (var repeat = 0; repeat < 2; repeat++)
+                    Assert.Equal(HttpStatusCode.OK, (await callbackClient.PostAsJsonAsync("/api/payments/payos/webhook",
+                        verifiedPayment, new JsonSerializerOptions())).StatusCode);
+                var reconciled = await verifyDb.Set<ElectronicRental>().AsNoTracking().SingleAsync(r => r.Id == paidRental.Id);
+                Assert.NotNull(reconciled.BalanceVerifiedAt);
+                Assert.Null(reconciled.ActivatedAt);
+                Assert.Equal(1, provider.Creates);
+                Assert.Equal(before, await verifyDb.SensorReadings.CountAsync());
+                return;
+            }
             if (groundTest)
             {
                 using var device = guardedHost.CreateClient();
-                await VerifyGroundTest(guardedTech, admin, device, verifyDb, path, jobId, receiver, actor, now,
+                await VerifyGroundTest(guardedHost, guardedTech, admin, device, verifyDb, path, jobId, receiver, actor, now,
                     offers.Single(x => x.Configuration.SensorGatewaySerialId == southBoard.SerialId),
                     (PaidInstallationWorkflowTests.TestClock)groundScope.ServiceProvider.GetRequiredService<TimeProvider>());
                 return;
             }
+            // Exercise the unavailable-driver path explicitly now that startup publishes DHT11.
+            await verifyDb.SensorDriverDefinitions.Where(d => d.DriverCode == "DHT11" && d.Release.BoardType == "ESP8266")
+                .ExecuteUpdateAsync(u => u.SetProperty(d => d.Status, "DEPRECATED"));
             for (var i = 0; i < 2; i++)
             {
                 var response = await guardedTech.PutAsJsonAsync(assign, link with { ExpectedRevision = await Revision(guardedTech) });
@@ -1516,12 +1713,83 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.NoContent, await Configure(tech, item, new FieldSetup(0, "gateway", device.Code,
                 latitude, longitude, [], false, null)));
         }
+        if (sandbox is not null)
+        {
+            // Bind the fixture identities to the actual replacement and issued receiver.
+            setupUav.SerialNumber = replacement.Serial;
+            setupGateway.SerialNumber = gateway.Serial;
+            await verifyDb.SaveChangesAsync();
+        }
         await VerifyInstallationConnectionsAsync(tech, guardedTech, admin, host, verifyDb, path, jobId,
             replacement.SerialId, gateway.SerialId, gatewayRows, gateways.ToArray(), zoneDevices, otherZone, setupGateway, foreignSerial,
             thirdSensor, verifyMismatch);
     }
 
-    private static async Task VerifyGroundTest(HttpClient technician, HttpClient admin, HttpClient pi, AppDbContext db,
+    // Exercise the same pending Farm and session with real HTTP authorization and an isolated encrypted store.
+    private static async Task VerifyCommissioningEnvironments(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> host,
+        HttpClient technician, Gateway receiver, string key, string path, int jobId, int serial, Guid sessionId)
+    {
+        var directory = Directory.CreateTempSubdirectory("mf01-bootstrap-");
+        try
+        {
+            foreach (var name in new[] { "Development", "Production" })
+            {
+                using var scoped = host.WithWebHostBuilder(builder => builder.UseEnvironment(name)
+                    .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["DeviceBootstrap:Directory"] = directory.FullName
+                    })));
+                using var tech = scoped.CreateClient();
+                using var pi = scoped.CreateClient();
+                Assert.Equal(name, scoped.Services.GetRequiredService<Microsoft.Extensions.Hosting.IHostEnvironment>().EnvironmentName);
+                tech.DefaultRequestHeaders.Authorization = technician.DefaultRequestHeaders.Authorization;
+                pi.DefaultRequestHeaders.Add("X-Gateway-Code", receiver.Code);
+                pi.DefaultRequestHeaders.Add("X-Api-Key", key);
+                var gateway = $"/api/device/gateways/{receiver.Id}";
+                var bootstrap = $"{path}/sensor-gateways/{serial}/bootstrap";
+                var session = await tech.GetAsync($"{path}/ground-tests/{sessionId}");
+                var next = await pi.GetAsync($"{gateway}/installation-ground-tests/next");
+                var targets = (await Read(await pi.GetAsync($"{gateway}/installation-setup-targets"))).EnumerateArray();
+                var configs = (await Read(await pi.GetAsync($"{gateway}/sensor-configurations"))).EnumerateArray();
+                Assert.Equal(HttpStatusCode.Forbidden, (await pi.GetAsync($"{gateway}/collection-targets")).StatusCode);
+                if (name == "Production")
+                {
+                    Assert.Equal(HttpStatusCode.NotFound, session.StatusCode);
+                    Assert.Equal(HttpStatusCode.NotFound, next.StatusCode);
+                    Assert.Empty(targets);
+                    Assert.Empty(configs);
+                    Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync(bootstrap)).StatusCode);
+                    continue;
+                }
+
+                Assert.Equal(sessionId, (await Read(session)).GetProperty("sessionId").GetGuid());
+                Assert.Equal(sessionId, (await Read(next)).GetProperty("sessionId").GetGuid());
+                Assert.Single(configs);
+                var target = Assert.Single(targets, item => item.GetProperty("serialId").GetInt32() == serial)
+                    .Deserialize<InstallationBootstrapTarget>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+                Assert.Equal(jobId, target.JobId);
+                var publish = $"{gateway}/installation-jobs/{jobId}/sensor-bootstrap/{target.SensorGatewayId}";
+                var payload = new
+                {
+                    schemaVersion = 1, deviceCode = target.SensorNodeCode, nodeId = target.SensorNodeId,
+                    target.FarmId, target.ZoneId, gatewaySsid = "test-network", gatewayBaseUrl = "http://192.168.4.1",
+                    gatewayPassword = Guid.NewGuid().ToString("N"), deviceSecret = Guid.NewGuid().ToString("N"),
+                    provisioningSecret = Guid.NewGuid().ToString("N")
+                };
+                Assert.Equal(HttpStatusCode.OK, (await pi.PutAsJsonAsync(publish, payload)).StatusCode);
+                var result = await tech.GetAsync(bootstrap);
+                Assert.True(result.Headers.CacheControl?.NoStore);
+                Assert.Equal(target.SensorNodeId, (await Read(result)).GetProperty("nodeId").GetInt32());
+                var cipher = await File.ReadAllTextAsync(Assert.Single(directory.GetFiles("*.protected")).FullName);
+                Assert.DoesNotContain(payload.deviceSecret, cipher);
+                Assert.DoesNotContain(payload.provisioningSecret, cipher);
+            }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    private static async Task VerifyGroundTest(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> host,
+        HttpClient technician, HttpClient admin, HttpClient pi, AppDbContext db,
         string path, int jobId, Gateway receiver, int actor, DateTimeOffset now, FieldConfigurationVersion offer,
         PaidInstallationWorkflowTests.TestClock clock)
     {
@@ -1540,6 +1808,9 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         var root = path + "/ground-tests";
         var device = $"/api/device/gateways/{receiver.Id}/installation-ground-tests";
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(root)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(root + "/history")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await technician.GetAsync(
+            "/api/installation-jobs/2147483647/field-work/ground-tests/history")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await pi.GetAsync(device + "/next")).StatusCode);
         var key = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(48));
         db.GatewayCredentials.Add(new GatewayCredential { GatewayId = receiver.Id, KeyPrefix = key[..8], CreatedAt = now,
@@ -1578,10 +1849,31 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         Assert.True(board.GetProperty("positionConfirmed").GetBoolean());
         Assert.True(board.GetProperty("lineId").GetInt32() > 0);
         Assert.Equal("SENSOR_GATEWAY", board.GetProperty("deploymentRole").GetString());
+        // An idle Pi must not queue behind inventory/configuration writers on a different connection.
+        await using (var writer = await db.Database.BeginTransactionAsync())
+        {
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7040501)");
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            Assert.Equal(JsonValueKind.Null, (await Read(await pi.GetAsync(device + "/next", deadline.Token))).ValueKind);
+            // A readiness preview without a live session must also avoid the global writer locks.
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(74611001)");
+            var preview = await Read(await technician.GetAsync(root + "/readiness?sensorGatewaySerialIds=" + serial, deadline.Token));
+            Assert.True(preview.GetProperty("canPrepare").GetBoolean());
+            await writer.RollbackAsync();
+        }
         var ready = await Read(await technician.GetAsync(root + "/readiness?sensorGatewaySerialIds=" + serial));
         Assert.True(ready.GetProperty("canPrepare").GetBoolean(), ready.ToString() + " " +
             (await Read(await technician.GetAsync(path))).GetProperty("setupIssues").ToString());
         Assert.False(ready.GetProperty("canStart").GetBoolean());
+        var reconcile = $"{gatewayPath}/installation-jobs/{jobId}/sensor-bootstrap/{serial}/reconcile";
+        var originalRevision = await Revision();
+        var firstReconcile = await Read(await pi.PostAsJsonAsync(reconcile, new { }));
+        var repeated = await Read(await pi.PostAsJsonAsync(reconcile, new { }));
+        Assert.Equal(firstReconcile.GetProperty("id").GetInt32(), repeated.GetProperty("id").GetInt32());
+        Assert.Equal(firstReconcile.GetProperty("payloadHash").GetString(), repeated.GetProperty("payloadHash").GetString());
+        Assert.Equal(originalRevision, await Revision());
+        Assert.Equal(HttpStatusCode.Forbidden, (await pi.PostAsJsonAsync(
+            $"{gatewayPath}/installation-jobs/2147483647/sensor-bootstrap/{serial}/reconcile", new { })).StatusCode);
         // A valid registration must not authorize a different Zone, even on the same Farm.
         var zone = offer.Configuration.ZoneId;
         var otherZone = await db.Zones.Where(z => z.FarmId == offer.Configuration.FarmId && z.Id != zone)
@@ -1628,6 +1920,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         Assert.Equal(target.PayloadHash, published.GetProperty("payloadHash").GetString());
         Assert.Contains((await Read(await pi.GetAsync(gatewayPath + "/installation-setup-targets"))).EnumerateArray(),
             item => item.GetProperty("serialId").GetInt32() == serial && item.GetProperty("jobId").GetInt32() == jobId);
+        await VerifyCommissioningEnvironments(host, technician, receiver, key, path, jobId, serial, id);
         var ackPath = provisioning + "/" + target.SensorConfigurationId + "/ack";
         var ack = new SensorProvisioningAck(target.SensorVersion, target.PayloadHash, target.SensorGatewayId, target.SensorNodeId, "APPLIED", null);
         var credentials = db.GatewayCredentials.Where(x => x.GatewayId == receiver.Id);
@@ -1807,6 +2100,25 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         var beforeExpiry = clock.GetUtcNow();
         clock.FixedUtcNow = beforeExpiry.AddMinutes(15);
         Assert.Equal("EXPIRED", (await Read(await pi.GetAsync(device + "/" + expired))).GetProperty("state").GetString());
+        // Browsing closed attempts must not contend with the Pi or inventory writers.
+        await using (var writer = await db.Database.BeginTransactionAsync())
+        {
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7040501)");
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var index = await Read(await technician.GetAsync(root + "/history", deadline.Token));
+            var items = index.EnumerateArray().ToArray();
+            Assert.Equal(await db.GroundSessions.CountAsync(s => s.JobId == jobId), items.Length);
+            Assert.All(items, item => Assert.Equal(4, item.EnumerateObject().Count()));
+            Assert.Equal("VERIFIED", items.Single(s => s.GetProperty("sessionId").GetGuid() == id).GetProperty("state").GetString());
+            Assert.Equal("EXPIRED", items.Single(s => s.GetProperty("sessionId").GetGuid() == expired).GetProperty("state").GetString());
+            var detail = await Read(await technician.GetAsync(root + "/" + expired, deadline.Token));
+            Assert.Equal("EXPIRED", detail.GetProperty("state").GetString());
+            Assert.False(detail.GetProperty("current").GetBoolean());
+            Assert.False(detail.GetProperty("canCollect").GetBoolean());
+            Assert.Equal(JsonValueKind.Object, detail.GetProperty("evaluation").ValueKind);
+            await writer.RollbackAsync();
+        }
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(root + "/" + expired)).StatusCode);
         var history = await Read(await pi.GetAsync(url));
         Assert.Equal("VERIFIED", history.GetProperty("state").GetString());
         Assert.Equal(sealedResult.GetProperty("session").GetProperty("sealedAt").GetDateTimeOffset(),
@@ -2060,6 +2372,18 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             await Read(await thirdClient.PostAsJsonAsync(configurations + $"/{thirdDigital.Id}/acknowledge", ack));
             await Read(await uavClient.PostAsJsonAsync(configurations + $"/{thirdDigital.Id}/acknowledge", ack));
             synchronizedConfigurations = [.. synchronizedConfigurations, thirdDigital];
+        }
+        if (sandbox is not null)
+        {
+            var work = (await Read(await tech.GetAsync(path))).Deserialize<FieldWorkView>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+            var checks = work.Verification!.Checks.Where(check => check.Required && check.Kind != "boundary" &&
+                !work.Verification.Results.Any(result => result.Id == check.Id))
+                .Select(check => new VerificationInput(check.Id, "VERIFIED", check.SurveyValue ?? "Dữ liệu thử nghiệm")).ToArray();
+            if (checks.Length > 0)
+                Assert.Equal(HttpStatusCode.NoContent, (await tech.PutAsJsonAsync(path + "/reports/draft",
+                    new FieldReportInput(work.Revision, true, null, null, null, null, Verification: checks))).StatusCode);
+            await sandbox(jobId, uavClient, host);
+            return;
         }
         var execution = Guid.NewGuid();
         var prepare = new PrepareInstallationTest(execution, revision);

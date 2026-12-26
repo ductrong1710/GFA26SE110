@@ -12,7 +12,6 @@ using FarmMonitoring.Infrastructure.BackgroundJobs;
 using FarmMonitoring.Infrastructure.Authentication;
 using FarmMonitoring.Infrastructure.Persistence;
 using FarmMonitoring.Infrastructure.Persistence.Repositories;
-using FarmMonitoring.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -125,6 +124,7 @@ public static class DependencyInjection
         services.AddScoped<ISensorRepository, SensorRepository>();
         services.AddScoped<IEquipmentRepository, EquipmentRepository>();
         services.AddScoped<IGatewayCredentialRepository, GatewayCredentialRepository>();
+        services.AddScoped<IGatewayPairingRepository, GatewayPairingRepository>();
         services.AddScoped<IGatewaySensorRegistrationRepository, GatewaySensorRegistrationRepository>();
         services.AddScoped<IThresholdRepository, ThresholdRepository>();
         services.AddScoped<IMissionRepository, MissionRepository>();

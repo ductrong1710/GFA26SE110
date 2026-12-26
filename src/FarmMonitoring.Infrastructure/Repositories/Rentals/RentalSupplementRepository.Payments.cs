@@ -140,6 +140,20 @@ public sealed partial class RentalSupplementRepository
         return PaymentView(payment, clock.GetUtcNow());
     }
 
+    private static bool MatchesPaidProvider(PayOsTransaction row, PayOsProviderStatus? provider) =>
+        provider is not null && provider.Status == "Paid" && provider.OrderCode == row.OrderCode &&
+        provider.AmountVnd == row.AmountVnd && provider.AmountPaid == row.AmountVnd &&
+        (row.PaymentLinkId is null || provider.PaymentLinkId == row.PaymentLinkId);
+
+    private static void RecordProviderDetails(PayOsTransaction row, PayOsVerifiedWebhook callback)
+    {
+        row.ProviderCode = callback.Code;
+        row.ProviderReference = callback.Reference;
+        row.ProviderAmountVnd = callback.Amount;
+        row.ProviderPaymentLinkId = callback.PaymentLinkId;
+        row.ProviderTransactionDateTime = callback.TransactionDateTime;
+    }
+
     internal static async Task<bool> ApplyPaymentAsync(AppDbContext db, int quoteId, PayOsVerifiedWebhook callback,
         PayOsProviderStatus? provider, DateTimeOffset now, CancellationToken ct)
     {
@@ -172,14 +186,8 @@ public sealed partial class RentalSupplementRepository
         {
             var previouslyReported = row.ProviderCode == "00" && row.ProviderAmountVnd == callback.Amount &&
                 row.ProviderPaymentLinkId == callback.PaymentLinkId && row.ProviderReference == callback.Reference;
-            var identity = provider is not null && provider.Status == "Paid" && provider.OrderCode == row.OrderCode &&
-                provider.AmountVnd == row.AmountVnd && provider.AmountPaid == row.AmountVnd &&
-                (row.PaymentLinkId is null || provider.PaymentLinkId == row.PaymentLinkId);
-            row.ProviderCode = callback.Code;
-            row.ProviderReference = callback.Reference;
-            row.ProviderAmountVnd = callback.Amount;
-            row.ProviderPaymentLinkId = callback.PaymentLinkId;
-            row.ProviderTransactionDateTime = callback.TransactionDateTime;
+            var identity = MatchesPaidProvider(row, provider);
+            RecordProviderDetails(row, callback);
             var other = await ServiceAttempts(db, quoteId).AnyAsync(x => x.Id != row.Id && (x.Status == "PENDING" ||
                 x.Status == "CREATING" || x.Status == "RECONCILIATION_REQUIRED" || x.Status == "SUCCEEDED"), ct);
             var matches = quote.AcceptedAt.HasValue && callback.Amount == row.AmountVnd &&

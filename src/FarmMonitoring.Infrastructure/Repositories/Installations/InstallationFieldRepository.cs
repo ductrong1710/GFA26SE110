@@ -33,24 +33,41 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
     private const string Approved = "APPROVED";
     private const string Returned = "RETURNED";
 
-    private async Task<Scope> ScopeAsync(int jobId, int actor, bool write, CancellationToken ct, bool returning = false)
+    private async Task<Scope> ScopeAsync(int jobId, int actor, bool write, CancellationToken ct, bool returning = false,
+        bool includeLayout = true)
     {
         if (write)
         {
             await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actor} FOR NO KEY UPDATE").LoadAsync(ct);
             await CropConversionInstallation.LockForJobAsync(db, jobId, ct);
         }
-        var roles = await db.UserRoles.Where(x => x.UserId == actor && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
-        var job = await (write
-                ? db.InstallationJobs.FromSqlInterpolated($"SELECT * FROM installation_jobs WHERE id = {jobId} FOR UPDATE")
-                : db.InstallationJobs.AsNoTracking()).SingleOrDefaultAsync(x => x.Id == jobId, ct)
-            ?? throw new NotFoundException("Không tìm thấy nhiệm vụ lắp đặt.");
+        var rolesQuery = db.UserRoles.Where(x => x.UserId == actor && x.User.IsActive).Select(x => x.Role.Name);
+        InstallationJob job;
+        string[] roles;
+        if (write)
+        {
+            roles = await rolesQuery.ToArrayAsync(ct);
+            job = await db.InstallationJobs.FromSqlInterpolated($"SELECT * FROM installation_jobs WHERE id = {jobId} FOR UPDATE")
+                .SingleOrDefaultAsync(x => x.Id == jobId, ct)
+                ?? throw new NotFoundException("Không tìm thấy nhiệm vụ lắp đặt.");
+        }
+        else
+        {
+            var access = await db.InstallationJobs.AsNoTracking().Where(x => x.Id == jobId)
+                .Select(x => new { Job = x, Roles = rolesQuery.ToArray() }).SingleOrDefaultAsync(ct)
+                ?? throw new NotFoundException("Không tìm thấy nhiệm vụ lắp đặt.");
+            (job, roles) = (access.Job, access.Roles);
+        }
         var technician = roles.Contains(RoleNames.Technician) && job.TechnicianId == actor;
         var admin = roles.Contains(RoleNames.FarmAdministrator);
         if (!technician && !admin) throw AccessDeniedException.OutsideScope();
-        var request = await db.InstallationRequests.AsNoTracking().Include(x => x.Farm)
-            .Include(x => x.Proposal).ThenInclude(x => x.Lines)
-            .SingleAsync(x => x.Id == job.InstallationRequestId, ct);
+        // Ground sessions and Pi provisioning use the approved proposal header only.
+        // Joining its lines would repeat the Farm and proposal snapshots for each item.
+        IQueryable<InstallationRequest> requests = db.InstallationRequests.AsNoTracking().Include(x => x.Farm);
+        requests = includeLayout
+            ? requests.Include(x => x.Proposal).ThenInclude(x => x.Lines)
+            : requests.Include(x => x.Proposal);
+        var request = await requests.SingleAsync(x => x.Id == job.InstallationRequestId, ct);
         if ((request.SurveyZoneLinksJson is null && request.RentalSupplementId is null && request.CropConversionEstimateId is null) || job.TripPlanJson is null)
             throw new ConflictException("Nhiệm vụ này thuộc luồng lắp đặt lịch sử.");
         var expansion = await ZoneExpansionRepository.ForProposalAsync(db, request.ProposalId, ct);
@@ -58,7 +75,7 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
         if (write && crop is not null && !returning)
             CropConversionInstallation.RequireReady(crop, clock.GetUtcNow());
         FarmPair? pair = null;
-        if (expansion is null && crop is null && request.RentalSupplementId is null &&
+        if (includeLayout && expansion is null && crop is null && request.RentalSupplementId is null &&
             request.Proposal?.ApprovedRentalFarmJson is not null)
         {
             var lines = request.Proposal.Lines.Where(l => l.EquipmentScope == "FARM").Select(l => l.Id).ToArray();
@@ -69,7 +86,7 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
                 g.Uav != null && g.Uav.IsActive && g.SerialNumber != null && g.Uav.SerialNumber != null &&
                 issued.Contains(g.SerialNumber) && issued.Contains(g.Uav.SerialNumber) && g.SerialNumber != g.Uav.SerialNumber &&
                 Setups.Any(s => s.StockSerial.Report.JobId == jobId && s.ReleasedAt == null && s.GatewayId == g.Id))
-                .Select(g => new FarmPair(g.SerialNumber!, g.Code, g.Uav!.SerialNumber!, g.Uav.Code)).Take(2).ToArrayAsync(ct);
+                .OrderBy(g => g.Id).Select(g => new FarmPair(g.SerialNumber!, g.Code, g.Uav!.SerialNumber!, g.Uav.Code)).Take(2).ToArrayAsync(ct);
             if (pairs.Length == 1) pair = pairs[0];
         }
         return new(job, request, technician, admin, expansion, crop, pair);
@@ -247,13 +264,32 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
         await transaction.CommitAsync(ct);
     }
 
+    // The overview needs the plan for every trip, but only the technician edits the latest draft.
+    internal static IQueryable<InstallationTrip> OverviewTrips(AppDbContext context, int jobId, bool technician)
+    {
+        var trips = context.Set<InstallationTrip>().AsNoTracking().Where(x => x.JobId == jobId);
+        return trips.OrderBy(x => x.Number).Select(t => new InstallationTrip
+        {
+            Id = t.Id, Number = t.Number, PlanJson = t.PlanJson,
+            DepartedAt = t.DepartedAt, ArrivedAt = t.ArrivedAt, InstallationStartedAt = t.InstallationStartedAt,
+            InstallationCompletedAt = t.InstallationCompletedAt, ReturnStartedAt = t.ReturnStartedAt, ReturnedAt = t.ReturnedAt,
+            ReportDraftJson = technician && t.Number == trips.Max(x => x.Number) ? t.ReportDraftJson : null
+        });
+    }
+
     public async Task<FieldWorkView> GetAsync(int jobId, int actor, DateTimeOffset now, CancellationToken ct)
     {
         var scope = await ScopeAsync(jobId, actor, false, ct);
         var layout = await LayoutAsync(scope, ct);
-        var trips = await Trips.AsNoTracking().Where(x => x.JobId == jobId).OrderBy(x => x.Number).ToArrayAsync(ct);
+        var trips = await OverviewTrips(db, jobId, scope.Technician).ToArrayAsync(ct);
         var reports = await db.InstallationReports.AsNoTracking().Where(x => x.JobId == jobId && x.FieldTripId != null)
-            .OrderByDescending(x => x.Revision).ToArrayAsync(ct);
+            .OrderByDescending(x => x.Revision).Select(r => new InstallationReport
+            {
+                Id = r.Id, FieldTripId = r.FieldTripId, Revision = r.Revision, FieldComplete = r.FieldComplete,
+                Notes = r.Notes, Issues = r.Issues, ProposedReturnVisitAt = r.ProposedReturnVisitAt, Approved = r.Approved,
+                ReviewNote = r.ReviewNote, CreatedAt = r.CreatedAt, TechnicianId = r.TechnicianId, ReviewedAt = r.ReviewedAt,
+                FieldSnapshotJson = r.FieldSnapshotJson
+            }).ToArrayAsync(ct);
         var draft = scope.Technician ? Draft(trips.LastOrDefault()?.ReportDraftJson) : null;
         var latestReport = reports.FirstOrDefault();
         var stored = Snapshot(latestReport?.FieldSnapshotJson);
@@ -275,7 +311,8 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             cropActions: draft?.Report.CropActions ?? stored?.CropActions);
         if (scope.Crop is null && scope.Expansion is null && scope.Request.RentalSupplementId is null)
             devices = await EvaluateFieldResultsAsync(devices, attempt, ct);
-        var attempts = attempt is null ? [] : await TestAttempts.AsNoTracking().Where(row => row.InstallationJobId == jobId).ToArrayAsync(ct);
+        var attempts = attempt is null ? [] : await TestAttempts.AsNoTracking().Where(row => row.InstallationJobId == jobId)
+            .Select(row => new InstallationTestAttempt { ResultsJson = row.ResultsJson }).ToArrayAsync(ct);
         var result = attempt is null ? null : Evidence(attempt).Results;
         var entries = attempts.SelectMany(row => Evidence(row).Remediations ?? []).ToArray();
         var reporting = attempt?.State is not (InstallationTestState.Prepared or InstallationTestState.Flying or InstallationTestState.Syncing);
@@ -322,7 +359,8 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             required, actual, layout.Survey, verification, CanConfigureFarm(scope), readiness, stockReturns, retained,
             layout.Crop is null ? null : CropRequirements(layout.Crop), cropReturns, canReturnAfterExpiry, stored?.Shortages,
             draft?.Report.Wiring ?? stored?.Wiring, await WarehousePendingAsync(jobId, ct), summary, draft?.SetupIssues,
-            CanLinkFarm(scope, layout), scope.Pair is not null);
+            CanLinkFarm(scope, layout), scope.Pair is not null, CanCreateSample(scope),
+            attempt?.State == InstallationTestState.Simulated);
     }
 
     private bool CanConfigureFarm(Scope scope) =>

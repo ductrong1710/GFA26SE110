@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Features.Rentals;
@@ -105,7 +104,7 @@ public sealed partial class ZoneExpansionRepository
                 quote.AcceptanceId != accepted.Id || quote.ExpiresAt <= now || quote.RentDate != SupplementRent.VietnamDate(now) ||
                 quote.AmountVnd <= 0)
                 throw new ConflictException("Xác nhận báo giá chính thức còn hiệu lực trước khi thanh toán.");
-            var current = await Unresolved(Attempts(db, id)).Take(2).ToArrayAsync(ct);
+            var current = await Unresolved(Attempts(db, id)).OrderBy(x => x.Id).Take(2).ToArrayAsync(ct);
             if (current is [{ Status: "PENDING" } active] && active.ZoneExpansionQuoteId == quote.Id && active.ExpiresAt > now)
             {
                 await tx.CommitAsync(ct);

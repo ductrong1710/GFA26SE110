@@ -1,20 +1,5 @@
 # API.md
 
-## Quản trị kho và thiết bị đã cho thuê
-
-Các đường dẫn dưới đây dùng tiền tố `/api/admin/inventory`, yêu cầu quyền quản trị `ManageUsers`.
-
-- `GET /categories` trả danh mục và số SKU đang hoạt động. Nếu gặp 404, kiểm tra phiên bản API sau proxy.
-- `PUT /products/{id}` cập nhật SKU đã ẩn theo hợp đồng dữ liệu hiện có. Khi có serial đã xuất, không được đổi vai trò, board hoặc driver.
-- `PUT /devices/{id}` nhận `{"supplier":"Smart Farm","note":"Đã kiểm tra"}`. Gửi cả hai trường, tối đa 200 và 1.000 ký tự. Serial, lô, giá, ngày nhập và trạng thái giữ nguyên. Chặn serial đang giữ, đã xuất hoặc đã ngừng sử dụng.
-- `DELETE /products/{id}` ngừng sử dụng SKU và ghi biến động cho từng serial chưa nghỉ. Giữ lại lịch sử và định danh, không tái sử dụng mã. Chặn khi còn lượng giữ, serial đã cấp, đã xuất hoặc chờ sửa.
-
-Ba lệnh ghi trả 204 khi thành công, 404 nếu không tìm thấy hoặc SKU đã xóa, 409 nếu đang công khai hoặc có xung đột nghiệp vụ. Máy chủ khóa SKU rồi kiểm tra trạng thái trong giao dịch.
-
-Để ngừng chào thuê mới, Admin dùng `POST /api/admin/public-devices/{id}/unpublish` với `expectedRevision` và ID bài đăng. Có thể ẩn kể cả khi hết hàng hoặc đã cho thuê. Thao tác này giữ nguyên hợp đồng, phân bổ, trạng thái thiết bị và cấu hình trên vườn. Không gọi DELETE khi chỉ muốn ẩn.
-
-Kiểm chứng bằng `InventoryApiTests` và `PublicContentApiTests` trên PostgreSQL tạm.
-
 ### Hình thức xử lý và báo cáo khảo sát
 - `POST /api/consultation-location/reverse` nhận `{latitude,longitude}` và trả `{address,approximateAddress}`. Docker local và production đọc `CONSULTATION_NOMINATIM_BASE_URL` cho dịch vụ riêng. API chặn Nominatim công cộng. Khi chỉ xác định được khu vực, AE có thể dùng gợi ý để bổ sung địa chỉ. Nếu để trống URL hoặc thiếu dữ liệu, AE nhập thủ công. Cache 24 giờ và bộ đếm lưu theo tiến trình API. Mặc định cách nhau 1,05 giây và tối đa 200 lượt gọi upstream theo ngày Việt Nam. Một cache miss có thể cần hai lượt gọi.
 - `POST /api/consultations/{id}/site-visit/proposals` nhận `visitNotes` tùy chọn, tối đa 1000 ký tự, cùng `gardenAddress`. Báo cáo hiện tại và lịch sử trả ghi chú theo từng phiên bản.
@@ -28,7 +13,7 @@ Kiểm chứng bằng `InventoryApiTests` và `PublicContentApiTests` trên Post
 - Báo cáo khảo sát sử dụng API `online-report` hiện có. Lưu nháp và gửi báo cáo kèm `expectedProcessingVersion` từ trạng thái lúc mở bản soạn. Backend lưu `surveyChannel` trong nội dung mỗi phiên bản và chỉ cho phép nguồn `ON_SITE_OBSERVED` khi khảo sát tại vườn đã hoàn thành. Phiên bản cũ mặc định là `ONLINE`.
 
 - `POST /api/consultation-location/google-maps` nhận `{ link }` (tối đa 2048 ký tự), dành cho AE. Trả `{ latitude, longitude, isValid }` khi xác định được điểm ghim. Mã 400 cho liên kết không hợp lệ, 422 khi thiếu tọa độ đáng tin cậy, 502 khi lỗi kết nối và 504 khi quá thời gian. Endpoint chỉ phân giải vị trí và không sửa hồ sơ tư vấn.
-- `GET /api/consultation-location/search?q=...` dành cho AE với từ khóa 3–200 ký tự. Trả tối đa 6 mục `{ name, address, latitude, longitude, extent }`, ưu tiên Việt Nam. `extent` có thể rỗng hoặc chứa `[west, north, east, south]` theo Photon. Mã 200 với danh sách rỗng khi không có kết quả, 400 khi từ khóa không hợp lệ, 429 khi bận hoặc upstream giới hạn, 502 khi upstream lỗi, 503 khi thiếu cấu hình và 504 khi quá thời gian. Docker local dùng Photon demo theo mặc định. Production cấu hình endpoint Photon qua `CONSULTATION_PHOTON_SEARCH_URL`. API cache theo tiến trình và gửi các request upstream cách nhau ít nhất 1,05 giây.
+- `GET /api/consultation-location/search?q=...` dành cho AE với từ khóa 3–200 ký tự. Trả tối đa 6 mục `{ name, address, latitude, longitude, extent }`, ưu tiên Việt Nam. `extent` có thể rỗng hoặc chứa `[west, north, east, south]` theo Photon. Mã 200 với danh sách rỗng khi không có kết quả, 400 khi từ khóa không hợp lệ, 429 khi bận hoặc upstream giới hạn, 502 khi upstream lỗi, 503 khi thiếu cấu hình và 504 khi quá thời gian. Docker local và dotnet run trong Development dùng Photon demo theo mặc định. Đặt `CONSULTATION_PHOTON_SEARCH_URL` khi chạy Compose hoặc `ConsultationGeocoding__PhotonSearchUrl` khi chạy ASP.NET trực tiếp để dùng dịch vụ riêng. Khởi động lại API sau khi đổi cấu hình. Production cần cấu hình endpoint riêng. API cache theo tiến trình và gửi các request upstream cách nhau ít nhất 1,05 giây.
 
 - `GET /api/consultations?pendingOnlineReview=true` lọc hàng đợi Admin. Danh sách Admin kèm thông tin khách, địa điểm, AE, kênh, trạng thái báo cáo, ngày gửi và `onlineReportSubmittedByName` của phiên bản báo cáo đang hiển thị. Tên lấy từ lịch sử gửi hoặc từ kỹ sư lưu trong phiên bản cũ. Trường rỗng nếu phiên bản chưa được gửi.
 - `GET /api/consultations/{id}/online-report` trả các phiên bản mới nhất trước cho Admin hoặc AE được giao. Bản nháp riêng của AE không xuất hiện trong lịch sử đọc của Admin.
@@ -1164,7 +1149,7 @@ All four routes require JWT Bearer and the existing **ManageDevices** policy (Fa
 | DELETE | /api/gateways/{gatewayId}/credential | 204, idempotent soft revocation |
 | GET | /api/gateways/{gatewayId}/credential/status | 200, metadata only |
 
-No request body is required. Issuance returns `{ gatewayId, gatewayCode, apiKey, createdAt }`. The raw `apiKey` appears only in this create/rotate response and must be copied immediately. There is no key-retrieval endpoint. Status returns `{ gatewayId, gatewayCode, hasCredential, isActive, createdAt, lastUsedAt, revokedAt, keyPrefix }`; dates/prefix are null before first issuance. `hasCredential` includes revoked history; `isActive` also requires an active gateway. Status never contains `apiKey` or `keyHash`.
+No request body is required. Issuance returns `{ gatewayId, gatewayCode, apiKey, createdAt }`. The raw `apiKey` appears only in this create/rotate response and must be copied immediately. There is no key-retrieval endpoint. Status returns `{ gatewayId, gatewayCode, hasCredential, isActive, createdAt, lastUsedAt, revokedAt, keyPrefix, pairedAt }`. Dates and prefix are null before first issuance. The optional timestamp `pairedAt` reports when the Pi acknowledged saving the current active credential for the matching gateway ID, code and inventory serial. Manual credentials and revoked keys have no pairing timestamp. `hasCredential` includes revoked history; `isActive` also requires an active gateway. Status never contains `apiKey` or `keyHash`.
 
 Missing gateway: 404. Create/rotate on inactive gateway: 422. Create while a credential is active: 409. Rotate without an active credential: 409 (create instead). Revoke works on inactive gateways and is idempotent. Creating again after revocation is supported. Concurrent changes are serialized and cannot leave multiple active credentials.
 
@@ -1920,6 +1905,8 @@ The Admin terms endpoint reports `videoPolicyVersion`. Saving terms creates a ne
 
 Admin JWT/ManageDevices: GET `/api/admin/sensor-drivers`, GET `/{driverCode}`, POST `/manifests`, PATCH `/{driverCode}/status`, GET `/reports/latest`, GET `/audit/events` under that root. DeviceKey: PUT `/api/device/gateways/{gatewayId}/driver-catalog`. Device reports never publish trusted catalog entries. Static capability hashes and immutable numeric firmware versions prevent duplicate or stale replacement; driver lifecycle uses expectedRevision. Published releases are visible offline.
 
+API startup automatically publishes the [pinned physical ESP8266 1.3.0 release](../devices/DRIVER_CATALOG.md#official-esp8266-release) after migration. GET `/api/admin/sensor-drivers/audit/events` returns `action=SYSTEM_PUBLISHED` with `actorUserId=null` for the system publication. Manual POST and PATCH authorization and device report semantics remain unchanged.
+
 See [DRIVER_CATALOG](../devices/DRIVER_CATALOG.md) for complete request/response shapes, validation limits, authorization, trusted Admin publication, source registration, idempotency, demo and rollback constraints. No Pi synchronization/provisioning endpoint is implied. Existing node/channel/registration/collection APIs remain unchanged.
 # Phase 7 — Driver firmware ở cấp SKU (05/12/2026)
 
@@ -2248,7 +2235,7 @@ Không gửi UAV, tọa độ hoặc ghi chú ở bước này. Khi đã ghép v
 
 ## MF01 Installation Ground Test
 
-**IMPLEMENTED trong môi trường `Testing`**. Ngoài môi trường này controller từ chối trước xử lý nghiệp vụ (404 sau xác thực). Không bật Testing trên máy triển khai. Đây là giao thức thử tại mặt đất trước nghiệm thu, độc lập với installation flight test, mission và `collection-targets`. Không gửi các bản ghi này qua `sync` vận hành.
+**IMPLEMENTED trong `Development` và `Testing`**. Giới hạn cũ chỉ dành cho Testing đã được thay thế. Trong các môi trường khác, cả controller KTV và controller Pi trả 404 sau xác thực. Giữ nguyên JWT, DeviceKey và kiểm tra phạm vi trên từng yêu cầu. Không đổi môi trường triển khai để mở API. Đây là giao thức thử tại mặt đất trước nghiệm thu, độc lập với installation flight test, mission và `collection-targets`. Không gửi các bản ghi này qua `sync` vận hành.
 
 ### Kỹ thuật viên
 
@@ -2257,6 +2244,7 @@ Dùng JWT của KTV phụ trách và tiền tố `/api/installation-jobs/{jobId}
 | Thao tác | Đầu vào | data |
 |---|---|---|
 | GET | Không có | Mảng Session mới nhất trước |
+| GET /history | Không có | Mảng `{sessionId,createdAt,state,sealedAt}` mới nhất trước, chỉ cho KTV phụ trách. Trạng thái đã lưu dùng để chọn lượt. Mở `GET /{sessionId}` để đối chiếu hiệu lực, thời hạn và kết quả trước khi thao tác. |
 | GET /readiness | Lặp query `sensorGatewaySerialIds=41` hoặc bỏ để xét mọi cụm hiện hành | `{canPrepare,canStart,blockers,scope}` |
 | POST | `{"expectedRevision":7,"executionId":"8a2b5b17-9f36-434d-af60-d9bcd6cb7991","sensorGatewaySerialIds":[41]}` | Session |
 | GET /{sessionId} | Không có | Session kèm evaluation theo từng cảm biến |
@@ -2346,13 +2334,84 @@ Ví dụ cấu trúc POST /records (thay các ID, hash và giá trị minh họa
 - payloadHash ngoài cùng là SHA-256 hex chữ thường trên UTF-8 canonical của `{"action":"records","input":GroundCommand}` với action là tên thao tác chữ thường. Dùng DTO Web camelCase đã parse, GUID chữ thường, bổ sung records, receiptKeys, errorCode thiếu thành null và endCollection thiếu thành false. DynamicSensorRules.Canonical sắp khóa đệ quy theo Ordinal, giữ thứ tự mảng, decimal G29 InvariantCulture, Utf8JsonWriter mặc định, không khoảng trắng. Hash nguồn tính riêng trên từng GroundSource. Khác với clusterHash và payloadHash của cấu hình ESP.
 - Vector đối chiếu cho start. Chuỗi canonical `{"action":"start","input":{"endCollection":false,"errorCode":null,"executionId":"8a2b5b17-9f36-434d-af60-d9bcd6cb7991","receiptKeys":null,"records":null,"requestId":"dc86b6eb-f4ab-4d98-a38c-c00ddf80222f"}}` có SHA-256 `a92271de9a791fb7c5db204260dbd4722e8708d239cb2d4ad7311e1fdd72d27f`.
 - Giữ nguyên payload và requestId trong outbox khi mất phản hồi. Lặp cùng sessionId + requestId + hash trả lại receipt đã lưu và **trạng thái hiện tại**, kể cả sau đóng. Lô lỗi rollback toàn bộ. Một nguồn đã lưu cùng phiên, cùng nội dung có thể được đối soát trong lô khác khi RUNNING. Không tái sử dụng khóa sau reset trong cùng registration. Không di chuyển mẫu qua phiên khác.
-- Hạn thu tính từ createdAt, không gia hạn. `InstallationGroundTest:WindowMinutes` mặc định 15 phút trong Testing, cần xác nhận trước triển khai. Pi dùng expiresAt do Backend trả về. Backend kiểm tra khi truy cập, không có bộ quét riêng. Hết hạn → EXPIRED, hủy → CANCELLED, mất phạm vi hoặc đổi snapshot → INVALIDATED. Phiên đóng không mở lại. Giữ outbox để đối soát, không nạp thêm mẫu muộn. Phiên niêm phong nhả khóa Pi, ra khỏi /next và giữ kết quả sau hạn thu. Hủy sau niêm phong trả 409 EVIDENCE_SEALED. Đối soát bằng GET /{sessionId} hoặc replay đúng requestId của complete. Thử lại bằng phiên mới.
+- Hạn thu tính từ createdAt, không gia hạn. `InstallationGroundTest:WindowMinutes` mặc định 15 phút trong Development và Testing. Pi dùng expiresAt do Backend trả về. Backend kiểm tra khi truy cập, không có bộ quét riêng. Hết hạn → EXPIRED, hủy → CANCELLED, mất phạm vi hoặc đổi snapshot → INVALIDATED. Phiên đóng không mở lại. Giữ outbox để đối soát, không nạp thêm mẫu muộn. Phiên niêm phong nhả khóa Pi, ra khỏi /next và giữ kết quả sau hạn thu. Hủy sau niêm phong trả 409 EVIDENCE_SEALED. Đối soát bằng GET /{sessionId} hoặc replay đúng requestId của complete. Thử lại bằng phiên mới.
 - HTTP 400 cho sai mẫu/lệnh, 401/403 sai xác thực hoặc quyền, 404 không tìm thấy, 409 xung đột như `REQUEST_REUSED`, `EXECUTION_REUSED`, `SOURCE_REUSED`, `DUPLICATE_SAMPLE`, `CONFIGURATION_MISMATCH`, `INVALID_TRANSITION`, `SESSION_CLOSED`, `RECEIPT_MISMATCH`. Dùng GET chi tiết để đối soát. Không retry mù khi 4xx.
 
 ### MF01 2.1 — Provisioning trước kích hoạt
 
-Chỉ trong môi trường Testing, Backend cho phép ngoại lệ với Farm chưa kích hoạt thuộc hồ sơ MF01 lắp mới đã duyệt. Kiểm tra đúng chủ Farm có tài khoản và vai trò hiệu lực, tư vấn, đề xuất SUBMITTED, Zone có trong ánh xạ khảo sát, hồ sơ thuê điện tử chưa hủy, chưa nghiệm thu, chưa kích hoạt, Farm chưa từng có hợp đồng thuê. Không dùng ngoại lệ cho bổ sung, mở rộng, chuyển đổi cây trồng hay MF03. Job IN_PROGRESS, đúng KTV, chuyến mới nhất đang lắp, Pi chưa ghép UAV có credential, serial đã phát chưa thu hồi hoặc báo lỗi, đúng registration, cụm và thiết bị. Không kích hoạt Farm, Zone hoặc hợp đồng.
+Chỉ trong Development và Testing, Backend cho phép ngoại lệ với Farm chưa kích hoạt thuộc hồ sơ MF01 lắp mới đã duyệt. Kiểm tra đúng chủ Farm có tài khoản và vai trò hiệu lực, tư vấn, đề xuất SUBMITTED, Zone có trong ánh xạ khảo sát, hồ sơ thuê điện tử chưa hủy, chưa nghiệm thu, chưa kích hoạt, Farm chưa từng có hợp đồng thuê. Không dùng ngoại lệ cho bổ sung, mở rộng, chuyển đổi cây trồng hay MF03. Job IN_PROGRESS, đúng KTV, chuyến mới nhất đang lắp, Pi chưa ghép UAV có credential, serial đã phát chưa thu hồi hoặc báo lỗi, đúng registration, cụm và thiết bị. Không kích hoạt Farm, Zone hoặc hợp đồng.
 
 1. KTV phụ trách dùng bootstrap theo job. Pi xác thực bằng DeviceAuthentication ở `/api/device/gateways/{gatewayId}`. GET `/installation-setup-targets` và GET `/installation-jobs/{jobId}/bootstrap-targets` chỉ cấp phạm vi thiết lập. PUT `/installation-jobs/{jobId}/sensor-bootstrap/{sensorGatewayId}` giữ schema cũ. Không dùng endpoint quản trị để lấy quyền tạm.
 2. Báo capability vật lý qua luồng hiện tại. POST `/installation-jobs/{jobId}/sensor-bootstrap/{serialId}/reconcile` sau khi có manifest phù hợp. GET `/sensor-configurations` và POST `/sensor-configurations/{configurationId}/ack` kiểm tra lại phạm vi. Không thay đổi version, hash, chữ ký hoặc nonce. Không tự nhận APPLIED.
 3. Mất điều kiện thì offer không còn được cấp, ACK bị từ chối. Khi gặp 401/403, 404/409 hoặc không còn target, dừng cấp mới và đối soát phiên. Không chuyển bản ghi qua danh tính khác. Chỉ thu theo phiên RUNNING có canCollect. Với Pi chưa có quyền thuê, GET collection-targets và POST sync online bị từ chối HTTP 403. Không cấp phép mission thương mại hoặc bay. Farm đã kích hoạt giữ kiểm tra hiện hành.
+
+### MF01 – Dữ liệu mô phỏng trên công việc Development
+
+`POST /api/installation-jobs/{jobId}/field-work/tests/sample` nhận `{ "executionId": "b987af45-6301-4c9a-b04e-c75661983984", "expectedRevision": 15 }`. Client sinh UUID mới theo thao tác và dùng revision hiện tại. Chỉ mở trong Development khi `InstallationSimulation__JobId` khớp job. TestServer dùng cấu hình fixture riêng. GET field-work trả canCreateSample và sampleBasis. Quyền được kiểm tra lại khi ghi. Ngoài phạm vi trả 403, sai revision hoặc cấu hình không đủ trả 409.
+
+Trả InstallationTestView có state Simulated. Lượt lưu trong installation_test_attempts của database đang cấu hình. Lặp executionId trả lại kết quả cũ. Cùng chuyến và cấu hình còn hiệu lực dùng lại lượt mẫu. Không phát lệnh bay, sửa ACK, ghi SensorReadings hoặc thay đổi phiên IoT. Endpoint /tests/mock của PaidBrowser vẫn chỉ dành cho fixture độc lập.
+
+#### Nghiệm thu mẫu có thanh toán thật
+
+GET /api/installation-acceptances/{jobId} trả sampleBasis và canAcceptSample. Chỉ hiển thị xác nhận mẫu khi canDecide và canAcceptSample đúng. POST /api/installation-acceptances/{jobId}/decision giữ roundId, reportRevision, agree, note và các trường phản ánh. Riêng agree=true cho báo cáo mẫu yêu cầu thêm acknowledgeSamplePayment=true. Thiếu xác nhận trả 400. Chỉ đúng chủ trại mới được quyết định. Ngoài phạm vi trả 403. Sai phiên bản hoặc chưa bật cả hai cấu hình InstallationSimulation__JobId và InstallationSimulation__PaymentJobId cho đúng công việc Development trả 409. Không yêu cầu cờ này với báo cáo thật hoặc phản ánh.
+
+GET /api/electronic-rentals/{id} có sampleBasis để hiển thị cảnh báo. Checkout tiền thuê còn lại tự động và cấp lại theo quyền Admin đều kiểm tra phạm vi trước khi tạo link mẫu. Không có endpoint giả thanh toán. Không thay đổi webhook, đối soát hay điều kiện kích hoạt. Link PayOS đã tạo có thể thu tiền thật dù sau đó tắt cờ. TestServer dùng TestFixture:SimulationJobId và TestFixture:SimulationPaymentJobId riêng với provider giả lập.
+
+## Tái cấp phát bộ thu
+
+- POST /api/rental-retrievals/{id}/items/{item}/approve-redeployment dành cho Admin. Body mẫu {"revision":3,"note":"Đã kiểm tra cặp thiết bị"}. Dùng revision của hồ sơ đang xem. Thành công trả 204, gửi lại cùng mục đã duyệt không ghi thêm lịch sử. Khi gặp 409, tải lại và kiểm tra ràng buộc trước khi duyệt. Chi tiết từng mục có canApproveRedeployment và redeploymentApprovedAt.
+- GET /api/device/gateways/{gatewayId}/installation-setup-targets dùng khóa Pi hiện tại. Khi cấp lại với cùng Pi, previousEnrollment chứa sensorNodeCode, sensorNodeId, farmId và zoneId của lần lắp đã thu hồi. Chỉ Pi quản lý cũ trong phạm vi lắp đặt hợp lệ nhận thông tin này. Trường vắng hoặc null với thiết bị mới. Không dùng dữ liệu này làm quyền đọc cảm biến.
+- Trạng thái thiết lập có kiểm tra redeployment khi dùng lại Pi và wirelessTransfer khi đổi Pi, với WAITING hoặc SUCCESS. Đổi Pi chặn đọc bootstrap cài đặt thủ công. Target của Pi mới có requiresWirelessTransfer=true, không trả định danh hoặc khóa cũ. ACK cấu hình mới không phải kết quả đo.
+
+## Ghép nối Pi lần đầu
+
+Các API quản trị yêu cầu ManageDevices, phản hồi không lưu cache. Dùng giao diện HTTPS hoặc localhost.
+
+- GET /api/gateways/pairings trả danh sách phiên mở chưa hết hạn. Trạng thái PREPARED, PENDING, OFFLINE hoặc APPROVED, kèm số sê-ri, lần liên lạc và hạn.
+- POST /api/gateways/{gatewayId}/pairings nhận gatewayCode, serialNumber. Phản hồi duy nhất chứa pairingId, ticket, expiresAt. Chỉ giao vé cho người chuẩn bị Pi. Không ghi log hoặc lưu vào bộ nhớ trình duyệt.
+- POST /api/gateways/{gatewayId}/pairings/{id}/approve nhận gatewayCode, serialNumber, boardSerial. DELETE /api/gateways/{gatewayId}/pairings/{id} hủy phiên còn mở. Cả hai trả 204 khi thành công.
+- POST /api/device/pi-pairings/{id}/poll chỉ qua HTTPS. Pi gửi boardSerial (16 ký tự hex thường), proof (64 ký tự hex thường ngẫu nhiên do Pi giữ), ticket khi nhận diện lần đầu bằng tệp. Pi được duyệt qua Auto Discovery gửi proof của chính khóa đã thông báo, không gửi ticket. Không dùng JWT người dùng. Phản hồi trong data gồm status, gatewayId, gatewayCode. PENDING chưa cấp khóa. DELIVER kèm apiKey chỉ trả về Pi sau khi duyệt. Gửi lại cùng proof để nhận lại cùng khóa nếu mất phản hồi. Pi lưu bền vững rồi gửi thêm receivedKey trong body để kích hoạt. PAIRED không gửi lại khóa. Nếu mất xác nhận cuối, gửi lại receivedKey của chính khóa đang hoạt động để kiểm tra.
+- HTTP 403 khi quyền hoặc bằng chứng không hợp lệ, 409 khi có xung đột định danh hay khóa, 429 khi vượt giới hạn. Không ghi body hay thông tin xác thực vào proxy, telemetry hoặc log. Sau khi ghép nối tiếp tục dùng X-Gateway-Code và X-Api-Key cho các API thiết bị.
+
+**TESTED** GatewayCredentialTests dùng PostgreSQL tạm kiểm tra phân quyền, hết hạn, hủy, thay đổi thủ công, giao lại sau mất ACK và heartbeat. gateway-types.spec.js kiểm tra đăng ký, tải tệp và hủy với Backend thử nghiệm. **UNVERIFIED** ghép nối xuyên suốt trên bo Pi thật.
+
+### Auto Discovery trên image chung
+
+Các đường dẫn thiết bị chỉ nhận HTTPS, giới hạn theo IP. Phản hồi nằm trong data. Không đưa khóa riêng, proof, pattern hay nội dung ghép nối vào log. Các thao tác quản trị vẫn yêu cầu ManageDevices và không lưu cache.
+
+- POST \`/api/device/pi-discovery/challenge\` nhận publicKey dạng SPKI P-256 DER Base64. Trả challenge ngẫu nhiên 64 ký tự hex hoa, dùng một lần trong 45 giây. Fingerprint là SHA-256 của SPKI DER, hex hoa.
+- POST \`/api/device/pi-discovery/announce\` nhận publicKey, challenge, boardSerial, model, proofHash, canBlink, shown và signature. Pi giữ proof ngẫu nhiên 32 byte dạng 64 ký tự hex thường. proofHash là SHA-256 của chuỗi ASCII đó, hex hoa. Chữ ký ECDSA P-256 SHA-256 dạng DER Base64 trên chuỗi ASCII gồm các dòng \`SmartFarm-Pi-v1\`, challenge, boardSerial, model, proofHash, canBlink (1 hoặc 0), shown (UUID chữ thường có gạch nối hoặc chuỗi rỗng). Nối bằng LF. Không thêm LF sau trường cuối. Trả WAITING, IDENTIFY kèm verificationId và pattern cho Pi, hoặc APPROVED kèm pairingId, gatewayId, gatewayCode để tiếp tục đường poll đã có. Sau khi nháy đủ, Pi ký lại với shown bằng verificationId.
+- GET \`/api/gateways/discoveries\` trả các Pi đã ký trong 60 giây gần nhất, chưa gắn phiên ghép còn hiệu lực hoặc khóa đã cấp. Chỉ Admin yêu cầu nhận diện thấy verificationId, targetId, shown và verifyUntil của lượt đó. Không trả pattern hay proofHash.
+- POST \`/api/gateways/{gatewayId}/discoveries/{fingerprint}/identify\` nhận gatewayCode và serialNumber kho, yêu cầu Pi nháy bốn nhóm trong 120 giây. POST cùng đường dẫn kết thúc bằng \`/confirm\` thay cho \`/identify\` nhận thêm boardSerial, verificationId, pattern (chuỗi bốn chữ số 1–4). Cả hai trả 204. Sai số lần nháy trả 409 và hủy mã. Sau khi duyệt, chỉ Pi chứng minh được proof mới nhận khóa. Khi ghép lần đầu và LED không khả dụng, dùng vé dự phòng.
+
+Web dùng verifyUntil để đếm ngược ACT và expiresAt để nhận biết phiên ghép hết hạn. Sau 409 do sai mã, thao tác Nhận diện lại gọi identify cho đúng bo. Khi mất phản hồi, Thử lại chỉ tải lại danh sách discoveries, pairings và trạng thái credential của bộ thu đã chọn. HTTP 204 của confirm chưa phải xác nhận Pi đã lưu khóa. Không thay đổi DTO hoặc quyền truy cập.
+
+**TESTED** GatewayCredentialTests dùng PostgreSQL tạm kiểm tra chữ ký, phát lại, quyền, mã sai, xác nhận và giao khóa. **UNVERIFIED** đèn ACT, mạng và ghép xuyên suốt trên Pi thật.
+
+### Ghép lại Raspberry Pi
+
+Cùng quyền ManageDevices và các đường dẫn Auto Discovery. Không thay đổi giao thức Pi.
+
+1. GET `/api/gateways/discoveries` trả thêm `boundGatewayId` khi đã biết Gateway từng ghép với bo và `rePair` cho lượt nhận diện của Admin hiện tại. Sau khi cài lại, Pi dùng fingerprint mới. Fingerprint đã nhận khóa không được dùng lại.
+2. POST `/api/gateways/{gatewayId}/discoveries/{fingerprint}/identify` gửi `gatewayCode`, `serialNumber`, `rePair: true`. POST cùng đường dẫn kết thúc bằng `/confirm` gửi lại ba trường này cùng `boardSerial`, `verificationId` và `pattern` do Admin quan sát. Trả 204. Bỏ qua trường rePair hoặc gửi false chỉ phù hợp với ghép lần đầu. Vé tệp không dùng để thay khóa.
+3. GET `/api/gateways/pairings` trả thêm `rePair` cho phiên đang mở. Có thể DELETE phiên trước khi Pi xác nhận. Quyền sai trả 403. Trạng thái khóa, bo hoặc phiên không phù hợp trả 409. Nếu xác thực phiên thiết bị thất bại hoặc phiên đã hủy, Pi không nhận được khóa.
+4. POST `/api/device/pi-pairings/{id}/poll` tiếp tục dùng proof và receivedKey qua HTTPS. DELIVER chỉ trả khóa dự kiến cho Pi. PAIRED xác nhận giao dịch đã hoàn tất. Không chuyển khóa cho trình duyệt. Các yêu cầu lặp với khóa đã lưu không tạo khóa thứ hai.
+
+## MF01 – Ghép ESP8266 mới qua Pi
+
+Hai endpoint POST dùng ApiResponse, NoStore, thân JSON tối đa 1024 byte. SessionId là mã ngẫu nhiên 32 ký tự hex. Phiên nằm trong bộ nhớ **một tiến trình** Backend và hết hạn sau bốn phút. Khởi động lại làm mất phiên. Mọi bước sau start trừ poll gửi sessionId. Khi đã chọn, Pi gửi chip trong mọi bước trừ poll. Không gửi khóa hoặc mật khẩu vào các endpoint này.
+
+- `/api/installation-jobs/{jobId}/device-setup/{serialId}/wireless` dùng OperationalUser và kiểm tra KTV được phân công theo job, serial kho, Farm, Zone, registration và cấu hình. `{"action":"start"}` tạo hoặc nối lại phiên. Pi phải poll trong 45 giây qua. `status` đọc trạng thái. `select` gửi chip trong danh sách tìm thấy. `confirm` gửi chip và pattern bảy chữ số 1–5 vừa so sánh trên ESP. `cancel` được phép trước khi cấp quyền truyền.
+- `/api/device/gateways/{gatewayId}/wireless-setup` dùng xác thực gateway chính xác. `poll` trả IDLE hoặc trạng thái kèm target theo InstallationBootstrapTarget. `found` nhận candidates gồm 1–16 Chip ID khác nhau, sáu ký tự hex viết hoa. `compare` gửi pattern. Sau xác nhận vật lý, `authorize` đối chiếu lại KTV, managed targets, serial, version, hash và trạng thái hiện hành trước khi cấp DELIVER một lần. `saved` chỉ gửi khi Pi đã kiểm chứng biên nhận. `fail` dùng mã lỗi giới hạn, không chứa payload.
+- Trình tự SCANNING → FOUND → CONNECTING → COMPARE → BUTTON → DELIVER → SAVED. Có thể kết thúc bằng FAILED, CANCELLED hoặc hết hạn. Sai phạm vi bị từ chối. Phiên hết hạn, sai bước hoặc đã đổi cấu hình trả xung đột. UNKNOWN_SAVE yêu cầu đối soát. SAVED không cập nhật đăng ký, ACK cấu hình, dữ liệu đo, nghiệm thu hay quyền vận hành.
+
+Khi requiresWirelessTransfer=true, authorize bắt buộc gửi thêm linkSalt và boardProof (64 ký tự hex thường mỗi trường). Backend xác minh mã phiên, chip, phiên trao đổi, định danh cũ và chứng minh từ board. Chỉ phản hồi DELIVER cho Pi xác thực mới có transferPermit gắn đủ định danh, Wi-Fi và khóa đích. Không trả giấy phép qua status hoặc poll. Mã lỗi TRANSFER yêu cầu đối soát. Hồ sơ mã hóa cũ chỉ phục vụ xác minh nội bộ cho lần thu hồi đã duyệt. Giữ hạn 24 giờ cho đọc bootstrap và cho cấu hình đích. Không ghi log các trường chứng minh hoặc giấy phép.
+
+Endpoint bootstrap và quy trình tái cấp phát cũ vẫn hoạt động riêng. Khi mở rộng nhiều instance cần điều phối phiên chung cho cả web và Pi trước khi bật tính năng.
+
+## Xem ESP8266 theo Raspberry Pi
+
+- `GET /api/gateways/{uavGatewayId}/sensor-gateways/esp8266` yêu cầu `ManageDevices` như danh sách đăng ký hiện có. Phản hồi `no-store`. Mặc định chỉ trả các đăng ký chưa thu hồi của Pi được chọn. Thêm `?history=true` để chỉ lấy những lượt đã thu hồi, mới nhất trước.
+- Mỗi dòng trong `data` có `id` đăng ký, `uavGatewayId`, `sensorGatewayId`, `sensorGatewayCode`, `sensorGatewayName`, `serialNumber`, `sensorNodeId`, `sensorNodeCode`, `farmName`, `zoneName`, `registeredAt`, `revokedAt`, `status`, `lastSeenAt`, `chipId`, `firmwareVersion`, `lastDataAt`, `lastGroundTestAt`, `sensors` (serial, driver, pin). Trường chưa ghi nhận có thể null. Không trả bí mật, IP hay cấu hình gốc.
+- `POST /api/device/gateways/{gatewayId}/sensor-presence` dùng xác thực thiết bị của chính Pi. Body là mảng 1–20 quan sát khác nhau theo `sensorGatewayId`, tối đa 12 KiB. Mỗi phần tử gồm `sensorGatewayId`, `deviceCode` của nút, `farmId`, `zoneId`, `firmwareVersion`, `chipId` tùy chọn (6 ký tự hex in hoa), `seenAt` UTC trong khoảng từ 45 giây trước đến 5 giây sau giờ máy chủ.
+- `data` trả số đăng ký thực sự cập nhật. Bỏ qua mẫu trùng, cũ, sai phạm vi, khác Chip ID đã biết hoặc đã thu hồi. Thiếu xác thực bị từ chối, sai Pi bị cấm, lô sai định dạng hoặc quá hạn bị từ chối. Endpoint không thay đổi heartbeat, ACK, quyền thu mẫu hay trạng thái nghiệm thu.

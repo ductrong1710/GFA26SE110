@@ -1216,7 +1216,7 @@ Phiên bản điều khoản mới ghi nhận 3 chuyến thu thập dữ liệu 
 
 ## IoT Phase 5 — Driver publication and capability observations
 
-Only a current FarmAdministrator publishes a reviewed firmware manifest with an artifact/source reference. Gateway credentials permit observations only, never global publication or lifecycle updates. An unreported published release remains visible to Admin; a reported but unpublished capability remains a separate untrusted observation. Hash matching is not hardware attestation.
+The Admin-only publication rule is superseded solely for the [bundled physical ESP8266 release](../devices/DRIVER_CATALOG.md#official-esp8266-release). API startup may publish the pinned DHT11 and SOIL_MOISTURE definitions once with a system audit. All manual publications still require a current FarmAdministrator and a reviewed artifact/source reference. Gateway credentials permit observations only, never global publication or lifecycle updates. An unreported published release remains visible to Admin; a reported but unpublished capability remains a separate untrusted observation. Hash matching is not hardware attestation.
 
 Board+firmware releases are immutable and version advancement is numeric major.minor.patch. Changed metadata requires appropriate new firmware/driver versions; stale reports cannot replace newer observations. ACTIVE/DEPRECATED is scoped to a published driver entry, with expectedRevision, actor/reason/time audit; no hard delete of history and no implicit disable/reconfigure of deployed nodes. A relayed sensor report requires active gateways, correct UAV_GATEWAY/SENSOR_GATEWAY roles and a current registration; it grants no rental or collection entitlement. No SensorInstance, inventory type link, provisioning or new measurement protocol is introduced.
 
@@ -1377,7 +1377,7 @@ Admin xác nhận điều khoản mới bằng cách lưu một phiên bản. B�
 KTV đang được phân công được đọc bootstrap chỉ cho ESP8266 được cấp cho chính job IN_PROGRESS và chuyến đang lắp đặt. Mapping serial/Node/Zone/Pi và snapshot phải hiện hành, Pi publish theo job, TTL 24 giờ. Quyền này không cấp sensor management, operational collection, activation hoặc acceptance. Owner/AE và KTV khác bị từ chối. Export Administrator vận hành giữ nguyên guard. Chi tiết tiền điều kiện, ngoại lệ và tác động dữ liệu trong mục Thiết lập ESP8266 của MF01.
 
 ### Managed setup intent
-Chỉ KTV được phân công đang lắp đặt được xác nhận intent thiết lập. Identity IoT từ serial đã xác nhận không đồng nghĩa enrollment thành công. Pi sở hữu credential managed bền vững và chỉ gửi qua HTTPS bootstrap; Copy không rotate. Thay assignment làm intent cũ hết hiệu lực. Reconcile recheck hash dưới job lock; APPLIED phải khớp revision/identity/capability hiện hành. Installation setup lease không cấp operational collection. Xem DEVICE_SETUP_WORKFLOW để biết giới hạn kiểm thử mặt đất trong Testing.
+Chỉ KTV được phân công đang lắp đặt được xác nhận intent thiết lập. Identity IoT từ serial đã xác nhận không đồng nghĩa enrollment thành công. Pi sở hữu credential managed bền vững và chỉ gửi qua HTTPS bootstrap; Copy không rotate. Thay assignment làm intent cũ hết hiệu lực. Reconcile recheck hash dưới job lock; APPLIED phải khớp revision/identity/capability hiện hành. Installation setup lease không cấp operational collection. Xem DEVICE_SETUP_WORKFLOW để biết giới hạn kiểm thử mặt đất trong Development và Testing.
 
 ## Master Phase 2 · Bàn giao vật lý
 
@@ -1395,10 +1395,38 @@ Thay thế yêu cầu ghép trước khi cấu hình đối với lắp mới. P
 
 Theo [MF01-UC-016](MF01_BUSINESS_WORKFLOWS.md), mỗi Pi chỉ có một phiên mở. Chỉ RUNNING với quyền online hiện hành được thu mẫu. Phiên mất hiệu lực khi thay đổi phạm vi, registration, phần cứng hoặc ghép UAV. Receipt chứng minh đã lưu bản ghi, không chứng minh cảm biến đạt. Không đưa bằng chứng thử vào số liệu vận hành.
 
-**MF01 2.1 (Testing)**. Ngoại lệ trước kích hoạt chỉ áp dụng cho bootstrap và provisioning theo hồ sơ lắp mới hợp lệ trong MF01-UC-016. Tái kiểm tra khi tải và ACK. Thu hồi khi mất phạm vi. Không cấp quyền thuê, đồng bộ vận hành hoặc bay. Chỉ phiên chưa niêm phong chiếm khóa Pi và chịu thời hạn thu. Niêm phong không phải nghiệm thu.
+**MF01 2.1 (Development và Testing)**. Quy tắc chỉ dành cho Testing đã được thay thế. Chỉ hai môi trường này mở API kiểm thử IoT mặt đất theo công việc cho KTV và Pi. Ngoại lệ trước kích hoạt chỉ áp dụng cho bootstrap và provisioning theo hồ sơ lắp mới hợp lệ trong MF01-UC-016. Tái kiểm tra khi tải và ACK. Thu hồi khi mất phạm vi. Không cấp quyền thuê, đồng bộ vận hành hoặc bay. Chỉ phiên chưa niêm phong chiếm khóa Pi và chịu thời hạn thu. Niêm phong không phải nghiệm thu.
 
-**MF01 Giai đoạn 6 (Testing) — Đánh giá cảm biến**
+**MF01 Giai đoạn 6 (Development và Testing) — Đánh giá cảm biến**
 
 - Backend chốt sau khi kiểm tra lại quyền, phạm vi, phiên bản, hash, ACK và đúng tập receipt không rỗng. Pi không gửi kết luận đạt. Chỉ đánh giá dữ liệu của phiên, từ lúc start đến khi kết thúc thu, đã nhận trước hạn.
 - Từng serial dùng bản ghi mới nhất có điểm đo của chính nó trong cùng registration. Ưu tiên measuredAt, sau đó sequence lớn hơn. DHT11 phải có cả nhiệt độ và độ ẩm trong cùng bản ghi. Không ghép kênh giữa mẫu, không thay mẫu mới lỗi bằng mẫu cũ. Đối chiếu cấu hình, driver và kênh đã xác nhận. Mọi kênh phải có giá trị VALID. Giá trị 0 hợp lệ theo schema. Không thêm ngưỡng nông học.
 - Chỉ VERIFIED khi tất cả cảm biến đạt. Bất kỳ cảm biến nào không đạt sau khi chốt dẫn tới FAILED với SENSOR_TEST_FAILED. Phiên chưa chốt, bị hủy, mất phạm vi, lỗi hoặc hết hạn không sinh kết quả đạt. Khi phạm vi thay đổi sau khi đã đánh giá, giữ kết quả lịch sử theo snapshot. Thử lại tạo phiên riêng. Kết quả không cấp quyền bay, thu vận hành hoặc nghiệm thu.
+
+### MF01 – Giới hạn dữ liệu mô phỏng
+
+Chỉ lượt Simulated được bật riêng cho công việc Development mới được dùng thử lập và duyệt báo cáo mà chưa cần ghép UAV. Chỉ khi InstallationSimulation__PaymentJobId và InstallationSimulation__JobId cùng khớp công việc Development, chủ trại mới được xác nhận nghiệm thu mẫu và tiếp tục thanh toán qua PayOS thật. Cần xác nhận riêng rủi ro thu tiền. Giữ kiểm tra quyền, hợp đồng, đặt cọc, số tiền và đối soát. Lượt mẫu không chứng minh kiểm thử phần cứng và không kích hoạt quyền thuê, kể cả khi đã thu đủ. Các điều kiện bay thật và kiểm thử IoT giữ nguyên. Xem MF01_BUSINESS_WORKFLOWS.md.
+
+## Tái cấp phát bộ thu
+
+Chỉ Admin được xác nhận từng bộ thu đã tháo, kiểm định khả dụng và trả kho trong hồ sơ đã hoàn tất. Lần xác nhận chỉ áp dụng cho lần lắp gần nhất của cùng thiết bị. Không cấp nếu còn liên kết, phân bổ, quyền ngoại tuyến, phiên kiểm thử hoặc nhiệm vụ xung đột. Giữ danh tính và khóa API còn hiệu lực của Pi. Thay điều kiện bắt buộc dùng lại Pi cũ bằng phê duyệt riêng theo từng sê-ri ESP. Mỗi lần cấp lại tạo SensorNode mới. Nếu khác Pi, bắt buộc đối chiếu hồ sơ bảo mật cũ, ghép với Pi đích thuộc công việc, xác nhận đèn và FLASH trên đúng ESP. Không cho sao chép bootstrap cài đặt để chuyển định danh. Lịch sử và số đo cũ vẫn thuộc Farm cũ. Việc xác nhận tại kho không cấp quyền thu thập, bay hoặc nghiệm thu.
+
+## Điều kiện ghép nối Pi
+
+Quyền ManageDevices của FarmAdministrator áp dụng khi xem, tạo, hủy và duyệt phiên ghép nối. Một bộ thu chỉ có một phiên mở. Không tái sử dụng phiên cho sê-ri khác, cho SENSOR_GATEWAY hoặc để thay thế khóa đã cấp. Chỉ duyệt khi Pi báo trong vòng 60 giây và đúng bộ thu đã chọn. Pi chỉ được kích hoạt khóa sau khi Admin duyệt và Pi xác nhận đã lưu. Không cho ghép cùng sê-ri bo mạch đã được duyệt còn hiệu lực với bộ thu khác. Trường hợp khai báo sai phần cứng cần quản trị viên đối soát. Sê-ri do Pi báo không phải bằng chứng xác thực phần cứng. Bảo vệ thẻ nhớ và vé một lần trước khi sử dụng. Ghép nối không cho phép đọc dữ liệu trang trại hay thực hiện chuyến bay.
+
+**Nhận diện tự động trước ghép nối.** Image chung thay yêu cầu chuẩn bị vé riêng trên từng thẻ. Tệp smartfarm-pairing.json còn hiệu lực như phương thức dự phòng. Chữ ký chỉ chứng minh Pi đang giữ khóa riêng. Sê-ri bo mạch do Pi khai báo và khác với sê-ri vật tư. Chỉ Admin đã yêu cầu nhận diện mới có thể xác nhận đúng bo, đúng Gateway và đúng lượt sau khi Pi báo đã phát tín hiệu. Admin phải trực tiếp kiểm tra đèn. Nhập sai hủy mã hiện tại. Không duyệt tự động. Ghép lần đầu không cấp lại khóa. Không thay đổi phân quyền lắp đặt, quản lý kho, thuê, thu thập hoặc bay.
+
+**Ghép lại trên cùng bo.** Thay quy định chặn tuyệt đối đối với bộ thu đã từng có khóa bằng một thao tác riêng của Admin qua Auto Discovery và đèn ACT. Khi đã có lịch sử ghép thành công, chỉ cho phép cùng sê-ri bo, cùng Gateway và cùng sê-ri kho. Với khóa thủ công chưa gắn sê-ri bo, Admin phải kiểm tra vật lý, đối chiếu kho và xác nhận ACT. Không chuyển bo đã ghép sang bộ thu khác. Khóa bị thu hồi vẫn vô hiệu. Chỉ đổi khóa đang dùng sau khi Pi xác nhận đã lưu khóa mới. Thu hồi quyền ngoại tuyến theo cùng quy tắc đổi khóa thủ công. Các lần ghép bị hủy, hết hạn hoặc xung đột không làm mất khóa đang dùng.
+
+**Hiển thị kết quả ghép Pi.** Chỉ báo thành công khi khóa đang hoạt động gắn với phiên đã hoàn tất của đúng bộ thu và sê-ri kho. Khi còn chờ xác nhận hoặc đang nhận diện lại cùng bo, không báo thành công cho lượt mới. Thời điểm dùng khóa gần nhất và tình trạng trực tuyến là thông tin riêng.
+
+**Phản hồi khi ghép Pi.** Thời hạn do máy chủ quyết định. Đồng hồ và kiểm tra định dạng trên web chỉ hỗ trợ nhập liệu. Nhận diện lại yêu cầu một lượt ACT mới. Thử lại khi có lỗi đường truyền chỉ đọc trạng thái, không tự duyệt, gửi lại mã, hủy phiên hay đổi khóa. Khi theo dõi phiên mới, không dùng xác nhận cũ để kết luận đã ghép lại.
+
+### MF01 – Quyền chuyển cấu hình không dây
+
+Chỉ KTV phụ trách công việc đang lắp đặt được chọn board mới và xác nhận so sánh đèn cho đúng serial ESP8266, Farm, Zone và Pi đã phân công. Mã chip chỉ giúp chọn board. Pi cần xác thực, target hiện hành và quyền chuyển một lần từ Backend. Cấu hình đã thay đổi, thiếu quyền, có dấu tái cấp phát hoặc đã đăng ký phần cứng đều chặn truyền lần đầu. Chuyển Pi dùng phiên có xác minh bổ sung theo quy tắc trên. Không đổi quyền quản lý thiết bị, khóa, hợp đồng, điều kiện thu thập hoặc điều kiện bay. Biên nhận lưu không được sử dụng làm kết quả kiểm thử.
+
+## Trạng thái ESP8266 trên từng Pi
+
+Danh sách dựa vào đăng ký, có bằng chứng loại ESP8266 từ hồ sơ phần cứng, cấu hình, báo cáo driver hoặc báo cáo của Pi. `UNKNOWN` khi chưa nhận báo cáo liên lạc. `ONLINE` khi các thiết bị còn hoạt động và lần liên lạc với Pi nằm trong 90 giây vừa qua, nếu đã có báo cáo nhưng không đủ điều kiện thì `OFFLINE`. `REVOKED` chỉ xuất hiện trong lịch sử. Tên thiết bị và địa điểm lấy từ hồ sơ liên quan. Trạng thái không cấp quyền thu dữ liệu, ghép lại, điều khiển UAV hoặc vận hành thương mại.

@@ -26,12 +26,7 @@ public sealed class DeviceBootstrapController(DeviceBootstrapService bootstrap, 
     public async Task<ApiResponse<DeviceSetupView>> Setup(int jobId, int serialId, CancellationToken ct)
     {
         var actor = current.UserId ?? throw new AuthException("Cần đăng nhập.");
-        var view = await field.DeviceSetupAsync(jobId, serialId, actor, clock.GetUtcNow(), ct);
-        // Return readiness only. Credential values are never part of polling responses.
-        if (view.CanEdit)
-            try { await installation.ReadAsync(jobId, serialId, actor, ct); view = view with { BootstrapReady = true }; }
-            catch (Exception e) when (e is ConflictException or AccessDeniedException) { }
-        return ApiResponse<DeviceSetupView>.Ok(view);
+        return ApiResponse<DeviceSetupView>.Ok(await installation.SetupAsync(jobId, serialId, actor, ct));
     }
 
     [HttpPost("api/installation-jobs/{jobId:int}/device-setup/{serialId:int}/prepare")]
@@ -42,6 +37,24 @@ public sealed class DeviceBootstrapController(DeviceBootstrapService bootstrap, 
         if (input.SetupSensors is null) throw new FluentValidation.ValidationException("Cần xác nhận cảm biến và GPIO.");
         return ApiResponse<FieldConfigurationVersion>.Ok(await field.SaveClusterAsync(jobId, serialId,
             current.UserId ?? throw new AuthException("Cần đăng nhập."), input, clock.GetUtcNow(), ct));
+    }
+
+    [HttpPost("api/installation-jobs/{jobId:int}/device-setup/{serialId:int}/wireless")]
+    [Authorize(Policy = AccessPolicies.OperationalUser)]
+    [RequestSizeLimit(1024)]
+    public async Task<ApiResponse<EspPairingView>> Wireless(int jobId, int serialId, EspPairingCommand input,
+        [FromServices] EspPairingService pairing, CancellationToken ct) =>
+        ApiResponse<EspPairingView>.Ok(await pairing.TechnicianAsync(jobId, serialId,
+            current.UserId ?? throw new AuthException("Cần đăng nhập."), input, ct));
+
+    [HttpPost("api/device/gateways/{gatewayId:int}/wireless-setup")]
+    [Authorize(AuthenticationSchemes = DeviceAuthenticationHandler.SchemeName)]
+    [RequestSizeLimit(1024)]
+    public async Task<ApiResponse<EspPairingView>> WirelessDevice(int gatewayId, EspPairingCommand input,
+        [FromServices] EspPairingService pairing, CancellationToken ct)
+    {
+        RequireGateway(gatewayId);
+        return ApiResponse<EspPairingView>.Ok(await pairing.PiAsync(gatewayId, input, ct));
     }
 
     [HttpGet("api/device/gateways/{gatewayId:int}/installation-setup-targets")]

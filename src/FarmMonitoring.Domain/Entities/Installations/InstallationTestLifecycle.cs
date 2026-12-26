@@ -1,7 +1,7 @@
 namespace FarmMonitoring.Domain.Entities;
 
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<InstallationTestState>))]
-public enum InstallationTestState { Prepared, Flying, Syncing, RetryAvailable, Synchronized, SyncFailed }
+public enum InstallationTestState { Prepared, Flying, Syncing, RetryAvailable, Synchronized, SyncFailed, Simulated }
 public enum InstallationTestSyncState { Pending, Processing, Succeeded, Failed }
 
 public sealed class InstallationTestLifecycle

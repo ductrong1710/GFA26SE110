@@ -119,9 +119,4 @@ internal static class FarmAccessQuery
                 farms.Contains(x.SensorChannel != null ? x.SensorChannel.SensorNode.Zone.FarmId : x.SensorNode!.Zone.FarmId)
             : x.Mission != null && farms.Contains(x.Mission.FarmId));
     }
-
-    // All alert queries and resource checks use the same deterministic association.
-    public static readonly Expression<Func<Alert, int?>> AlertFarm = x => x.SensorChannel != null || x.SensorNode != null
-        ? x.HistoricalFarmId ?? (x.SensorChannel != null ? x.SensorChannel.SensorNode.Zone.FarmId : x.SensorNode!.Zone.FarmId)
-        : x.Mission != null ? x.Mission.FarmId : null;
 }

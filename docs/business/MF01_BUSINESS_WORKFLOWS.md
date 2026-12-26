@@ -1728,6 +1728,12 @@ Khi bắt đầu lắp đặt hoặc sửa chữa theo luồng cũ, Backend ki�
 **Dữ liệu đầu vào** Serial, SKU, phạm vi, tọa độ gốc, điểm xác nhận và lý do.\
 **Kết quả và điều kiện kết thúc** Điểm dự kiến → điểm xác nhận → cần xác nhận lại nếu thay thế.
 
+**Xem lại công tác và khôi phục nháp**
+
+1. Khi mở chi tiết, hệ thống kiểm tra quyền xem công việc rồi hiển thị kế hoạch và các mốc thời gian theo thứ tự chuyến.
+2. KTV có quyền thao tác nhận bản nháp của chuyến cuối. Nếu chuyến cuối chưa có nháp, hệ thống không lấy nháp chuyến trước thay thế. Người chỉ có quyền xem không nhận nội dung nháp.
+3. Khi cần xem ảnh đến nơi, người dùng mở ảnh của đúng chuyến. Hệ thống kiểm tra lại quyền và phạm vi công việc. Nếu mất quyền, dừng xem và liên hệ người điều phối. Việc tải chi tiết không thay đổi hồ sơ, trạng thái hay lịch sử các chuyến.
+
 #### MF01-UC-015 · Đối chiếu ranh giới theo phạm vi (v2)
 
 1. KTV được giao mở công việc đang lắp đặt hoặc chỉnh sửa. Dùng ranh giới AE theo đúng Farm và mã Zone trong hồ sơ. Với nhiệm vụ mở rộng, Farm chính thức chỉ để tham chiếu.
@@ -1790,9 +1796,11 @@ Nếu tọa độ nằm ngoài phạm vi, sửa vị trí hoặc xử lý sai l�
 **Xác nhận thiết bị theo Zone (IMPLEMENTED).** Trong lúc lắp đặt MF01 có đo ranh giới, KTV được phân công mở **Tổng quan vị trí lắp đặt** tại `?work=devices`. Tổng quan giữ bản đồ đối chiếu AE và KTV, bộ lọc phạm vi và dữ liệu thiết bị đã lắp. Nút **Xác nhận vị trí lắp đặt thiết bị** mở trang riêng `/app/installation-jobs/:jobId/devices/placement` thay cho biểu mẫu trên tổng quan. Nếu đã lọc Zone, trang mở đúng Zone đó. **Về tổng quan vị trí lắp đặt** giữ Zone đang chọn. Điều hướng không ghi dữ liệu. Trang theo serial vẫn phục vụ trường hợp đặc biệt như chọn gateway dự phòng.
 
 1. Chọn Zone. Bản đồ chỉ dùng ranh giới thực tế đã xác nhận của Farm và Zone, giữ Farm chính thức chỉ đọc khi mở rộng. Nếu thiếu ranh giới Zone, KTV chọn **Đo và xác minh ranh giới** rồi quay lại. Hệ thống chưa ghi vị trí.
-2. KTV chọn Sensor Gateway theo tên và serial rồi xác nhận vị trí. Hai danh sách riêng chỉ gồm thiết bị chính của Zone đang chọn và dự phòng khả dụng cùng loại cho Zone đó hoặc dùng chung. Gateway dự phòng thay dòng chính chưa lắp. Với cảm biến dự phòng, chọn cảm biến cần thay rồi bấm **Báo lỗi và thay cảm biến** để mở biểu mẫu có sẵn. Chỉ chọn dự phòng chưa ghi thay đổi. Sau khi thay thành công, chọn lại serial đã được cấp vào Zone.
-3. Chọn cảm biến chưa nối hoặc đã nối với Gateway đang chọn. KTV nhập riêng vị trí từng thiết bị bằng GPS hoặc thủ công trong Zone, ghi chú tùy chọn tối đa 2.000 ký tự. Nếu GPS lỗi, đo lại hoặc nhập tay. Ngoài Zone thì không lưu được. Chọn chân trống tương thích trên Gateway này (độ ẩm đất dùng A0, DHT11 dùng chân digital trong catalog). Nếu thiếu cấu hình hoặc hết chân, hệ thống hiển thị lý do và khóa lưu kết nối. KTV kiểm tra cấu hình hoặc chọn Gateway khác. Lưu xong vẫn giữ Gateway để chọn tiếp cảm biến. Chuyển Zone xóa lựa chọn tạm.
-4. FE dùng PUT `/devices/{serialId}` trong `field-work` khi cần lưu vị trí, đọc lại phiên bản rồi dùng PUT `/reports/draft` để lưu chân nối theo serial và giữ các kết nối khác. Nếu bước sau lỗi, thông báo **Đã lưu vị trí. Chưa lưu chân nối.** kèm lỗi API. KTV kiểm tra và lưu lại kết nối với vị trí đã có.
+2. Khi KTV mở Zone có đúng một Sensor Gateway chính hợp lệ, hệ thống chọn sẵn serial đó và hiển thị tọa độ KTV đã xác nhận nếu có. Giữ danh sách chọn để đổi Gateway hoặc chọn dự phòng. Khi có nhiều Gateway chính, KTV chọn theo tên và serial hoặc bấm ghim Gateway. Không tự chọn thiết bị dự phòng, thiết bị báo lỗi, bộ thu cấp Farm hoặc thiết bị của Zone khác. Nếu chưa có Gateway, kiểm tra cấp phát. Nếu chưa có vị trí, KTV chọn điểm trong Zone và xác nhận. Hai danh sách riêng chỉ gồm thiết bị chính của Zone đang chọn và dự phòng khả dụng cùng loại cho Zone đó hoặc dùng chung. Gateway dự phòng thay dòng chính chưa lắp. Với cảm biến dự phòng, chọn cảm biến cần thay rồi bấm **Báo lỗi và thay cảm biến** để mở biểu mẫu có sẵn. Chỉ chọn dự phòng chưa ghi thay đổi. Sau khi thay thành công, chọn lại serial đã được cấp vào Zone.
+3. Sau khi Gateway có vị trí, KTV xem cảm biến chờ kết nối và các kết nối đã lưu. Chọn cảm biến từ danh sách hoặc bấm ghim trên bản đồ. Ghim cảm biến đã nối mở đúng Gateway theo serial trong sơ đồ nối chân. Cảm biến chưa nối cần Gateway đã chọn và đã xác nhận vị trí. Khi bấm ghim khác trong lúc có thay đổi chưa lưu, KTV xác nhận bỏ thay đổi hoặc giữ nguyên biểu mẫu. Biểu mẫu hiển thị vị trí, ghi chú và chân đã lưu, dùng loại cảm biến từ SKU và danh mục phần cứng. Chỉ tự chọn chân khi profile có duy nhất một chân tương thích và chân đó còn trống. KTV xác nhận đúng dây trước khi lưu. KTV nhập riêng vị trí từng thiết bị bằng GPS hoặc thủ công trong Zone, ghi chú tùy chọn tối đa 2.000 ký tự. Nếu GPS lỗi, đo lại hoặc nhập tay. Ngoài Zone thì không lưu được. Chọn chân trống tương thích trên Gateway này (độ ẩm đất dùng A0, DHT11 dùng chân digital trong catalog). Nếu thiếu cấu hình hoặc hết chân, hệ thống hiển thị lý do và khóa lưu kết nối. KTV kiểm tra cấu hình hoặc chọn Gateway khác. Lưu xong vẫn giữ Gateway để chọn tiếp cảm biến. Chuyển Zone xóa lựa chọn tạm.
+4. Khi mở trang hoặc chọn thiết bị, hệ thống chỉ hiển thị dữ liệu đã lưu. KTV phải xác nhận trước khi ghi vị trí hoặc chân nối. Việc chọn thiết bị không cấp quyền IoT. Giữ GPS gốc và lý do chỉnh khi dùng lại vị trí đã lưu. FE dùng PUT `/devices/{serialId}` trong `field-work` khi cần lưu vị trí, đọc lại phiên bản rồi dùng PUT `/reports/draft` để lưu chân nối theo serial và giữ các kết nối khác. Nếu bước sau lỗi, thông báo **Đã lưu vị trí. Chưa lưu chân nối.** kèm lỗi API. KTV kiểm tra và lưu lại kết nối với vị trí đã có.
+
+TESTED trong `installation-jobs.test.jsx` với một và nhiều Gateway, chọn đúng Gateway theo ghim cảm biến đã nối, giữ GPS gốc khi sửa ghi chú và không chọn thay KTV giữa nhiều chân digital. Kịch bản `b913-field-placement.spec.js` trên Edge 390, 768 và 1440 px dùng API mô phỏng đã xác minh danh sách cảm biến chờ nối, tọa độ, ghi chú, A0, đổi Zone và không tự ghi vị trí. UNVERIFIED trên công việc và phần cứng thật.
 
 TESTED bằng Vitest (`installation-jobs.test.jsx`) và Edge 1440, 768, 390 px với API mô phỏng, gồm mở trang và quay lại đúng Zone, tọa độ sai, chuyển Zone thiếu ranh giới, chân trùng và thử lại khi lưu nháp lỗi. UNVERIFIED với thiết bị và API thật.
 
@@ -1896,17 +1904,19 @@ Serial phải thuộc lượt xuất chính đang hiệu lực và đúng SKU. N
 
 **Mức kiểm chứng** — Đã kiểm thử xác nhận Pi và đổi sang cặp UAV bằng PostgreSQL cách ly, giao diện với API fixture. Kiểm tra heartbeat, capability và ACK độc lập với kết quả đo. Worker Pi dùng outbox riêng để đối soát từng mẫu với Backend trong Testing. Chưa kiểm chứng trên thiết bị thật. Nghiệm thu UAV vẫn cần bằng chứng bay riêng.
 
-#### Kiểm thử IoT trước khi ghép UAV (Giai đoạn 2–7, chỉ trong Testing)
+#### Kiểm thử IoT trước khi ghép UAV (Giai đoạn 2–7, Development và Testing)
 
-1. KTV được phân công mở **Công việc lắp đặt → Chi tiết → Lắp đặt → Kiểm thử → Kiểm thử IoT mặt đất**. Từ mục **Thiết bị**, sau khi xác nhận Pi, có thể chọn **Mở kiểm thử IoT mặt đất**. Chỉ công việc lắp mới có quyền liên kết thiết bị cấp nông trại, đang lắp và chưa ghép UAV mới cho tạo phiên. Người duyệt báo cáo không có thao tác này.
+**Phạm vi cập nhật.** Giới hạn cũ chỉ dành cho Testing đã được thay thế. KTV được phân công và Pi được xác thực có thể làm theo quy trình dưới đây trong Development và Testing. Các môi trường khác giữ chặn cả hai nhóm API kiểm thử và ngoại lệ cấp cấu hình trước kích hoạt. Trước khi bắt đầu, người vận hành kiểm tra [HTTPS và kho bootstrap mã hóa](../DEVICE_SETUP_WORKFLOW.md). Khi kho không khả dụng, sửa đường dẫn và quyền của tài khoản chạy API rồi để Pi gửi lại. Không thay đổi trạng thái Farm hoặc hợp đồng để xử lý lỗi.
+
+1. KTV được phân công mở **Công việc lắp đặt → Chi tiết → Lắp đặt → Kiểm thử → Kiểm thử IoT mặt đất**. Từ mục **Thiết bị**, sau khi xác nhận Pi, có thể chọn **Mở kiểm thử IoT mặt đất**. Màn hình ưu tiên phiên đang mở. Khi không có phiên mở, màn hình hiển thị kết quả lượt gần nhất. Các lượt cũ vẫn được lưu để đối soát. Chỉ công việc lắp mới có quyền liên kết thiết bị cấp nông trại, đang lắp và chưa ghép UAV mới cho tạo phiên. Người duyệt báo cáo không có thao tác này.
 2. Chọn 1–20 bộ thu cảm biến theo khu vực và số sê-ri kho. Danh sách chỉ xét thiết bị chính đã xác nhận vị trí, không có sự cố. Kiểm tra tín hiệu Pi, thông tin phần cứng, phiên bản phần mềm nhúng và phản hồi áp dụng cấu hình. Điều kiện kết nối là của cả nhóm đã chọn. Khi máy chủ cho phép chuẩn bị đúng tập sê-ri, bấm **Bắt đầu kiểm thử mặt đất**. Web gửi mã thực hiện mới, phiên bản công việc và danh sách ID sê-ri. Không nhập lại ID nút cảm biến.
 3. Backend tạo phiên theo thời hạn cấu hình (mặc định thử nghiệm 15 phút) và lưu phạm vi bất biến. Chờ heartbeat, capability thật, ACK cụm của Pi và APPLIED của ESP đúng phiên bản trước khi cho Pi bắt đầu.
 4. Pi gửi bằng chứng theo [hợp đồng API](../api/API.md#mf01-installation-ground-test). Backend lưu riêng từng bản ghi, trả receipt và niêm phong sau khi đối soát đủ khóa.
 5. Backend kiểm tra lại phạm vi, ACK và bằng chứng. Mỗi serial phải có đủ kênh hợp lệ trong cùng mẫu mới nhất của serial đó. Nếu đạt tất cả, phiên chuyển VERIFIED. Khi một cảm biến thiếu mẫu, thiếu kênh hoặc báo lỗi, phiên đã chốt chuyển FAILED và vẫn giữ kết quả riêng của các cảm biến còn lại.
-6. KTV theo dõi phiên đang mở, số cảm biến có mẫu, số bản ghi máy chủ đã nhận và trạng thái chốt đồng bộ. Xem kết quả, giá trị gần nhất, giờ đo và kênh thiếu hoặc lỗi theo từng sê-ri. Chọn **Lịch sử kiểm thử mặt đất** khi có nhiều phiên. Kết quả mất hiệu lực chỉ dùng để tra cứu.
+6. KTV theo dõi phiên đang mở, số cảm biến có mẫu, số bản ghi máy chủ đã nhận và trạng thái chốt đồng bộ. Xem kết quả, giá trị gần nhất, giờ đo và kênh thiếu hoặc lỗi theo từng sê-ri. Kết quả mất hiệu lực chỉ dùng để tra cứu.
 7. Sau khi khắc phục, mở **Chuẩn bị lượt tiếp theo**. Giữ cùng tập bộ thu để **Kiểm thử lại** theo phiên đã chọn. Đổi tập bộ thu để tạo phiên độc lập. Mỗi lượt có mã thực hiện riêng. Việc đánh giá không hoàn tất kiểm thử bay, nghiệm thu hay cấp quyền vận hành.
 
-Trong Testing, Farm chưa kích hoạt chỉ được provisioning theo hồ sơ lắp mới đã duyệt, đúng chủ và phạm vi khảo sát, hồ sơ thuê điện tử chưa hủy, chưa nghiệm thu và chưa có hợp đồng vận hành. Nếu không đủ điều kiện, kiểm tra hồ sơ và phân công, không tự kích hoạt Farm. Nếu đổi cấu hình, ghép UAV, thu hồi registration hoặc đóng chuyến, dừng thu và xem lý do mất hiệu lực. Khi hết hạn hoặc thất bại, giữ lịch sử, khắc phục nguyên nhân và thử lại bằng phiên mới. KTV có thể hủy phiên đang mở trước khi niêm phong. Sau khi chốt, kết quả lịch sử giữ nguyên, không hết hạn theo cửa sổ thu và không giữ khóa Pi.
+Trong Development và Testing, Farm chưa kích hoạt chỉ được provisioning theo hồ sơ lắp mới đã duyệt, đúng chủ và phạm vi khảo sát, hồ sơ thuê điện tử chưa hủy, chưa nghiệm thu và chưa có hợp đồng vận hành. Nếu không đủ điều kiện, kiểm tra hồ sơ và phân công, không tự kích hoạt Farm. Nếu đổi cấu hình, ghép UAV, thu hồi registration hoặc đóng chuyến, dừng thu và xem lý do mất hiệu lực. Khi hết hạn hoặc thất bại, giữ lịch sử, khắc phục nguyên nhân và thử lại bằng phiên mới. KTV có thể hủy phiên đang mở trước khi niêm phong. Sau khi chốt, kết quả lịch sử giữ nguyên, không hết hạn theo cửa sổ thu và không giữ khóa Pi.
 
 **Ngoại lệ trên web**
 
@@ -1914,6 +1924,8 @@ Trong Testing, Farm chưa kích hoạt chỉ được provisioning theo hồ sơ
 - Khi chờ tín hiệu hoặc xác nhận cấu hình, KTV kiểm tra kết nối. Nếu được phép tạo phiên, thời hạn tính ngay lúc tạo. Web không gửi lệnh bắt đầu thu mẫu thay Pi.
 - Khi cần dừng, KTV chọn **Hủy phiên → Xác nhận hủy** trước khi chốt hoặc **Giữ phiên** để tiếp tục. Phiên đã đóng giữ nguyên bằng chứng. Khi mất phản hồi, web tải lại danh sách trước khi cho thao tác tiếp và dùng lại mã cho cùng yêu cầu trong màn hình hiện tại.
 - Nếu máy chủ chưa mở API hoặc phiên không tồn tại, màn hình thông báo và cho tải lại. Khi mất quyền, KTV kiểm tra lại phân công với quản trị viên. Không chuyển sang kiểm thử bay để thay thế.
+
+**Kiểm chứng phạm vi Development.** Ca HTTP với PostgreSQL tạm đã kiểm tra cấp bootstrap mã hóa, đọc cấu hình và truy cập phiên trước nghiệm thu trong Development, đối chiếu từ chối trong Production và giữ chặn thu vận hành. [Bằng chứng và giới hạn](../devices/HANDOVER_MF02_BACKEND_DELTA.md#mf01--thiết-lập-trước-nghiệm-thu-trong-development). Thiết bị vật lý còn UNVERIFIED.
 
 **Truy vết và mức kiểm chứng Giai đoạn 7**
 
@@ -3558,5 +3570,137 @@ Quy tắc Administrator-only ở mục trên tiếp tục áp dụng cho export 
 
 **Dữ liệu và giới hạn:** giữ nguyên schema 10 trường, registration, signed provisioning, collection/ACK, measurement queue và LittleFS. Không migration. Quyền setup không phải quyền kiểm thử hay thu thập chính thức; collection-targets vận hành không thay đổi. Không tạo credential giả hoặc cấp quyền khi Pi unavailable. AP/ESP vật lý và HTTP PostgreSQL của luồng mới chưa được xác minh.
 
+### Công bố driver cho bộ thu ESP8266
+
+**Đã triển khai.** Yêu cầu Admin công bố thủ công được thay thế riêng cho [firmware vật lý ESP8266 1.3.0](../devices/DRIVER_CATALOG.md#official-esp8266-release). Tác nhân là Backend lúc khởi động, người quản lý kho khi khai báo SKU và KTV được phân công khi lắp đặt.
+
+1. Sau migration `SystemDriverPublisher`, Backend kiểm tra board, phiên bản, chế độ vật lý và hash của manifest đóng gói. Hệ thống lưu DHT11 và SOIL_MOISTURE ở trạng thái ACTIVE cùng lịch sử công bố. Khởi động lại giữ nguyên ID, phiên bản và trạng thái.
+2. Người quản lý kho chọn đúng loại cảm biến cho SKU. KTV xác nhận serial và chân thực tế trong bước thiết lập.
+3. Khi Pi chuyển báo cáo thật, Backend đối chiếu phiên bản và hash. Chỉ tiếp tục cấu hình khi driver hợp lệ. Vẫn cần ACK của thiết bị và kiểm thử riêng.
+
+Nếu thiếu migration, áp dụng migration rồi khởi động lại. Nếu gói sai hash, thay bằng bản dựng đã xác minh trước khi chạy API. Nếu trùng phiên bản khác hash, có bản mới hơn hoặc mã đã tồn tại ở bản khác, hệ thống cảnh báo và giữ nguyên dữ liệu. Admin đối chiếu danh mục và liên kết SKU trước khi xử lý ngoại lệ. Driver đã ngừng dùng không tự kích hoạt lại. Khi báo cáo không khớp, kiểm tra firmware thật và gửi lại báo cáo qua Pi.
+
+**Xác minh kỹ thuật.** DriverCatalogApiTests trên PostgreSQL 18 tạm kiểm tra khởi động khi chưa có tài khoản, giữ lịch sử, xử lý xung đột và quyền công bố thủ công. Đối chiếu với báo cáo từ thiết bị vật lý còn UNVERIFIED.
+
 ### Wizard thiết lập ESP8266 và enrollment tự động
-Luồng thao tác rời rạc trước đây được thay bằng nút **Thiết lập thiết bị** và ba bước Cấu hình/Kết nối/Kiểm tra. KTV đúng assignment xác nhận serial/GPIO; Prepare tái sử dụng SaveCluster transaction tạo identity/registration/channel, lưu setup intent. Pi opt-in poll targets theo gateway, lưu credential managed rồi publish, reconcile sau capability thật; ESP signed ACK mới xác nhận applied. Không thay acceptance/rental/collection guards. Chi tiết tác nhân, tiền điều kiện, luồng chính, từng ngoại lệ, nâng cấp và PENDING/UNVERIFIED ở [Device Setup Workflow](../DEVICE_SETUP_WORKFLOW.md). Đây là tài liệu kỹ thuật bổ sung, MF01 vẫn là đặc tả nghiệp vụ chính. Các endpoint bootstrap thủ công cũ còn là fallback. Kiểm thử mặt đất trước nghiệm thu chỉ có trong Testing. Không giả lập bay để hoàn thành kiểm thử.
+Với công việc xác nhận vị trí trên bản đồ, KTV được phân công dùng **Copy cấu hình ESP8266** ngay dưới serial trong **Tổng quan vị trí lắp đặt**. Chỉ cho sao chép khi Backend xác nhận quyền theo công việc và cấu hình Pi còn hiệu lực cho đúng thiết bị. Khi chưa sẵn sàng, KTV kiểm tra trạng thái bên dưới serial. Thao tác chỉ đọc, không thay đổi cấu hình hay kết quả kiểm thử. Kiểm chứng giao diện bằng fixture trong `tests/installation-bootstrap.test.jsx` và `tests/device-bootstrap.browser.mjs` của Frontend.
+
+Luồng thao tác rời rạc trước đây được thay bằng nút **Thiết lập thiết bị** và ba bước Cấu hình/Kết nối/Kiểm tra. KTV đúng assignment xác nhận serial/GPIO; Prepare tái sử dụng SaveCluster transaction tạo identity/registration/channel, lưu setup intent. Pi opt-in poll targets theo gateway, lưu credential managed rồi publish, reconcile sau capability thật; ESP signed ACK mới xác nhận applied. Không thay acceptance/rental/collection guards. Chi tiết tác nhân, tiền điều kiện, luồng chính, từng ngoại lệ, nâng cấp và PENDING/UNVERIFIED ở [Device Setup Workflow](../DEVICE_SETUP_WORKFLOW.md). Đây là tài liệu kỹ thuật bổ sung, MF01 vẫn là đặc tả nghiệp vụ chính. Các endpoint bootstrap thủ công cũ còn là fallback. Kiểm thử mặt đất trước nghiệm thu chỉ có trong Development và Testing. Không giả lập bay để hoàn thành kiểm thử.
+
+### Thử luồng sau kiểm thử MF01 trên PostgreSQL riêng
+
+Chỉ dùng khi phát triển. Từ thư mục BackEnd, chạy `./scripts/Test-Postgres.ps1 -Configuration Release -InstallationSandbox` bằng PowerShell. Cần .NET, PostgreSQL cục bộ, FFmpeg và thư mục FrontEnd đã cài phụ thuộc. Có thể truyền `-PostgresBin` và `-FrontendPath` nếu khác bố cục mặc định. Script tạo cụm PostgreSQL tạm trên cổng riêng, chạy migration, mở API và giao diện thử trên `http://127.0.0.1:5191`. Chờ dòng `Sandbox ready`. Không chạy đồng thời với PaidBrowser dùng cùng cổng.
+
+- Dùng tài khoản kiểm thử trong README FrontEnd. KTV chọn **Mở công việc mẫu → Kiểm thử lắp đặt → Tạo dữ liệu mẫu**. Fixture đã chuẩn bị công việc, xác minh hiện trường, thay UAV lỗi bằng thiết bị dự phòng, ghép cặp và ACK cấu hình cho 2 Zone.
+- Chỉ tiến trình FarmMonitoring.PaidBrowser đăng ký `POST /api/installation-jobs/{jobId}/field-work/tests/mock`. Gửi `expectedRevision` của công việc mẫu bằng tài khoản KTV được phân công. Endpoint kiểm tra môi trường Testing, database, công việc, vai trò, trạng thái và revision. Yêu cầu lặp cùng phiên dùng lại lần kiểm thử đã tạo.
+- Fixture mô phỏng mốc thời gian bay trong vòng đời kiểm thử toàn Farm trên database tạm. Không gửi lệnh bay hoặc sự kiện bay cho hệ thống thật. Client thử gửi hai giá trị cùng mẫu cho mỗi DHT11 qua API đồng bộ, đối chiếu biên nhận rồi để Backend đánh giá. Không đặt cờ đạt trực tiếp. Dữ liệu này không xác minh phần cứng, kiểm thử IoT mặt đất hoặc quyền vận hành thật.
+- KTV gửi báo cáo kèm ảnh thử. Admin duyệt kỹ thuật. Chủ nông trại xác nhận hoặc phản ánh theo nghiệp vụ. Email và PayOS dùng dịch vụ giả lập. Không nhập thông tin thật.
+- Dừng bằng Ctrl+C hoặc tạo tệp `stop-sandbox` theo đường dẫn script in ra. Phiên tự đóng sau hai giờ. PostgreSQL tạm được dọn khi script kết thúc. Khởi động lại để tạo công việc mới. Không chuyển dữ liệu sang môi trường khác.
+
+### Thử báo cáo ngay trên dữ liệu Development
+
+KTV được phân công có thể chọn **Kiểm thử → Kiểm thử lắp đặt → Tạo dữ liệu mẫu** cho đúng nhiệm vụ lắp mới đã bật InstallationSimulation__JobId. Xác nhận trong hộp thoại ghi vào database của Backend. Cần đủ serial được cấp, Raspberry Pi đã xác nhận, các bộ thu và cảm biến đã lưu đúng cấu hình, vị trí và đấu nối. Kết thúc phiên mặt đất đang chạy trước. Không thay thế lượt kiểm thử thật trong cùng chuyến.
+
+Lượt Simulated dùng dữ liệu mẫu theo kênh, giữ nguyên mốc bay và trạng thái phần cứng. KTV có thể lập báo cáo sau khi đủ xác minh và ranh giới. Nộp báo cáo vẫn cần ảnh. Admin có thể trả hoặc duyệt để xem luồng tiếp theo. Đây là thay đổi trực tiếp trên công việc, bao gồm thông báo. Nên trả báo cáo nếu cần kiểm thử thật tiếp. Tắt cấu hình khiến lượt mẫu mất hiệu lực làm căn cứ hoàn thành, vẫn giữ lịch sử.
+
+#### Nghiệm thu báo cáo mẫu và thanh toán PayOS trong Development
+
+IMPLEMENTED. Quy tắc cũ chặn mọi nghiệm thu mẫu được thay thế riêng cho nhiệm vụ được bật rõ ràng. Chủ nông trại vẫn có thể phản ánh theo quy trình thông thường.
+
+1. Người vận hành đặt InstallationSimulation__JobId và InstallationSimulation__PaymentJobId cùng ID công việc lắp mới trong BackEnd/.env, rồi khởi động lại API Development. Chỉ bật biến thứ nhất nếu muốn dừng trước nghiệm thu. Production và Staging không chấp nhận các cờ này.
+2. Sau khi Admin duyệt, chủ nông trại có quyền trên đúng Farm mở báo cáo mới nhất, chọn **Xác nhận nghiệm thu**, đọc cảnh báo và đánh dấu đồng ý. Biên bản ghi rõ sử dụng mẫu, khả năng thu tiền thật và giới hạn vận hành. Không khai báo đã kiểm tra phần cứng thật.
+3. Nếu hợp đồng đã ký và còn dư nợ, hệ thống tạo liên kết PayOS thật theo luồng hiện hành. Nếu chưa ký, hoàn thành bước xác nhận hợp đồng trước. Chủ trại mở hợp đồng và kiểm tra số tiền. Chỉ thanh toán khi chấp nhận trả tiền thật. Giao dịch chỉ được ghi nhận sau xác minh như các hợp đồng thông thường.
+4. Có thể đối soát và xem lịch sử thanh toán. Báo cáo mẫu không đủ điều kiện kích hoạt. Kể cả đã thu tiền hoặc số dư bằng 0, hệ thống vẫn không cấp quyền vận hành. Sau nghiệm thu chưa có luồng tự động đổi báo cáo mẫu thành kết quả bay thật.
+
+Ngoại lệ
+
+- Sai chủ trại hoặc sai phạm vi Farm trả 403. Lượt không còn mở hoặc sai phiên bản trả 409, tải lại hồ sơ. Không ghi quyết định.
+- Thiếu cấu hình hoặc sai ID trả 409 khi đồng ý. Thiếu xác nhận rủi ro thu tiền thật trả 400. Người vận hành kiểm tra cấu hình, chủ trại kiểm tra lại thông báo. Không tạo giao dịch.
+- Không tạo được link thì giữ quyết định đã lưu và xử lý theo quy trình đối soát, cấp lại của Admin. Tắt cờ chặn tạo link mới cho báo cáo mẫu. Link đã phát hành không tự hủy và giao dịch đã thu không tự hoàn tiền.
+
+TESTED trên PostgreSQL tạm và PayOS giả lập trong OnlineConsultationReportTests, bao gồm từ chối sai vai trò, kiểm tra phiên bản, xác nhận mẫu, chống trùng, webhook lặp và chặn kích hoạt. Edge kiểm tra giao diện chủ trại với API giả lập ở 390, 768 và 1440 px. UNVERIFIED với PayOS thật và hồ sơ trên Supabase.
+
+## Tái cấp phát từng bộ thu sau thu hồi
+
+1. Hoàn tất tháo thiết bị, trả kho, kiểm định đạt và đóng hồ sơ thu hồi. Tháo liên kết UAV, kết thúc các nhiệm vụ và quyền thu thập cũ theo quy trình hiện hành.
+2. Admin mở chi tiết thu hồi, kiểm tra số sê-ri và chọn **Xác nhận sẵn sàng tái cấp phát** riêng cho từng bộ thu. Duyệt lại sau khi tải hồ sơ mới nếu phiên bản thay đổi. Bước này chỉ đưa thiết bị vào diện được cấp phát.
+3. Cấp kho, bàn giao và xác nhận nhận thiết bị như lắp mới. Đối chiếu sê-ri ESP đã được duyệt và Pi được phân công. Nếu chỉ thu hồi thiết bị Zone, giữ Pi tại Farm cũ theo hợp đồng. KTV được phân công xác nhận Pi, vị trí ESP và đấu nối cho Zone mới. Lưu cấu hình cảm biến có chữ ký.
+4. Dùng lại Pi cũ thì bật hai thiết bị trong vùng phủ sóng của Pi và theo dõi **Tái cấp phát qua Raspberry Pi**. Nếu đổi Pi, thực hiện [chuyển riêng ESP8266](../DEVICE_SETUP_WORKFLOW.md#chuyển-riêng-esp8266-sang-pi-khác). KTV so đèn và xác nhận FLASH. Sai thiết bị thì hủy. Thiếu hồ sơ hoặc khóa không khớp thì Admin đối soát. Không xóa thiết bị để ghép lại.
+5. Sau khi ESP khởi động lại, đợi đăng ký và ACK cấu hình mới rồi mở kiểm thử mặt đất. Vẫn phải thực hiện các bước kiểm thử bay và nghiệm thu theo hợp đồng.
+
+## Ghép nối Raspberry Pi lần đầu qua web
+
+**IMPLEMENTED**. Admin cần quyền quản lý thiết bị. Kỹ thuật viên vẫn chỉ xác nhận Pi trong công việc được phân công. Bước ghép nối có thể thực hiện sau khi đăng ký thiết bị từ kho, trước khi xác nhận Pi trong công việc.
+
+1. Mở Quản lý thiết bị → Bộ thu dữ liệu → Ghép nối Raspberry Pi. Chọn mã bộ thu và đối chiếu số sê-ri kho. Bộ thu phải là UAV_GATEWAY đang hoạt động, có sản phẩm đang hoạt động, còn trong kho hoặc đã cấp và chưa từng phát hành khóa.
+2. Với image chung, bật nguồn Pi đã có kết nối HTTPS. Trong Pi mới phát hiện, chọn Nhận diện bằng đèn ACT. Admin quan sát bốn nhóm nháy trên chính bo cần ghép, nhập số lần nháy mỗi nhóm (1–4), chờ xác nhận đã nháy và bấm Xác nhận ghép nối trong 2 phút. Nếu sai mã, nhận diện lại. Nếu Pi mất mạng quá 60 giây, chờ bo báo lại. Khi được duyệt, chuyển thẳng sang bước 5.
+3. Nếu không dùng được đèn ACT, tải tệp nhận diện dùng một lần cho đúng thẻ nhớ đã chuẩn bị. Admin giữ kín tệp. Đặt smartfarm-pairing.json ở gốc phân vùng boot trước khi bật nguồn. Không sao chép cùng tệp lên nhiều thẻ.
+4. Với tệp dự phòng, Pi dùng Internet hiện có để kết nối Backend qua HTTPS. Trong danh sách chọn, bộ thu chuyển từ Chờ Pi kết nối sang Chờ xác nhận. Kiểm tra số sê-ri bo mạch Pi báo và đối chiếu thẻ đã giao cho đúng thiết bị. Số sê-ri kho dùng cho quản lý vật tư, không bắt buộc trùng số sê-ri bo mạch. Admin bấm Xác nhận ghép nối sau khi đối chiếu thẻ.
+5. Khi Pi xác nhận lưu khóa, Backend kích hoạt khóa. Hộp thoại hiện “Ghép nối Raspberry Pi thành công!” kèm mã bộ thu và thời điểm xác nhận. Xác minh lần dùng khóa gần nhất và trạng thái trực tuyến qua heartbeat. Tiếp tục xác nhận Pi trong nhiệm vụ theo quy trình MF01.
+
+Nếu Pi mất kết nối quá 60 giây, kiểm tra nguồn điện, giờ hệ thống và HTTPS rồi đợi Pi báo lại. Nếu nhầm bo, mất tệp hoặc cần đổi thẻ, Admin hủy phiên trước khi khóa có hiệu lực và tải tệp mới. Vé trên thẻ hết hạn sau 1 giờ. Cả hai phương thức có 5 phút sau khi duyệt để hoàn tất giao khóa. Nếu cài lại hệ điều hành hoặc thay thẻ nhớ trên chính Pi đã cấp khóa, dùng quy trình ghép nối lại bên dưới. Không tự động luân chuyển khóa hay sửa liên kết Farm, hợp đồng, UAV và ESP.
+
+**TESTED** GatewayCredentialTests trên PostgreSQL tạm kiểm tra giao thức. gateway-types.spec.js kiểm tra đường tệp với API thật trên PostgreSQL tạm và giao diện nhận diện ở 390, 768 và 1440 px với danh sách Pi giả lập. **UNVERIFIED** thao tác quan sát và xác nhận đèn ACT trên bo thật.
+
+## Ghép nối lại Raspberry Pi sau khi cài lại hoặc thay thẻ nhớ
+
+**IMPLEMENTED**. Chỉ Admin có quyền ManageDevices. Áp dụng cho bộ thu UAV_GATEWAY đang hoạt động đã có lịch sử cấp khóa, kể cả khi khóa gần nhất đã bị thu hồi. Giữ nguyên điều kiện kho ở bước ghép lần đầu. Pi đang chạy image sạch với Auto Discovery, HTTPS và đèn ACT khả dụng. Chuyển Farm khi Pi vẫn giữ khóa dùng quy trình tái cấp phát thông thường.
+
+1. Admin mở Quản lý thiết bị → Bộ thu dữ liệu → Ghép nối Raspberry Pi. Chọn mã bộ thu và sê-ri kho đã đăng ký. Kiểm tra bo vật lý, model và sê-ri bo trong Pi mới phát hiện. Bộ thu từng cấp khóa thủ công có thể chưa có lịch sử sê-ri bo.
+2. Chọn **Ghép nối lại Raspberry Pi** trên đúng bo. Backend kiểm tra phạm vi kho, lịch sử bo, trạng thái khóa, thời gian liên lạc dưới 60 giây và phiên đang mở. Chỉ Admin vừa yêu cầu nhận diện được xác nhận lượt đó.
+3. Quan sát đèn ACT trên bo thật. Trong 120 giây, nhập bốn chữ số 1–4 theo số lần nháy của từng nhóm. Sau khi Pi báo đã nháy, đọc cảnh báo và bấm **Xác nhận ghép nối lại**. Không cần SSH, chép tệp, xem hoặc nhập khóa.
+4. Pi có 5 phút để lấy và lưu bền vững khóa mới. Khi Pi xác nhận đúng khóa, Backend thu hồi khóa đang hoạt động và quyền thu thập ngoại tuyến liên quan, kích hoạt đúng một khóa mới và đóng phiên trong cùng giao dịch. Sau khi nhận trạng thái đã xác nhận, hộp thoại hiện “Ghép nối Raspberry Pi thành công!” kèm mã và thời điểm, kể cả khi mở lại. Kiểm tra lần dùng khóa mới và heartbeat. Giữ nguyên Gateway, sê-ri, liên kết Farm, UAV, hợp đồng và dữ liệu lịch sử.
+
+| Tình huống | Xử lý |
+|---|---|
+| Không có đèn ACT, Pi ngoại tuyến hoặc bo không khớp lịch sử | Admin kiểm tra cấu hình đèn, kết nối và số sê-ri. Chỉ thử lại với đúng thiết bị. Phiên dùng tệp chỉ dành cho ghép lần đầu. |
+| Đèn chưa nháy đủ hoặc sai định dạng | Nút xác nhận bị khóa. Đếm đủ bốn nhóm của đúng Pi. |
+| Sai số lần nháy hoặc hết hạn nhận diện | Mã mất hiệu lực. Admin tải lại và nhận diện lại. Khóa cũ giữ nguyên. |
+| Admin hủy hoặc hết 5 phút trước xác nhận của Pi | Không kích hoạt khóa mới. Đợi Pi xuất hiện lại rồi mở phiên mới. |
+| Khóa thay đổi trong lúc ghép | Backend từ chối. Admin kiểm tra trạng thái, hủy phiên còn mở rồi nhận diện lại. Không ghi đè quyết định đổi hoặc thu hồi khóa. |
+| Mất phản hồi khi giao khóa hoặc xác nhận | Pi gửi lại bằng chứng trong cùng phiên. Nếu đã kích hoạt thì chỉ xác nhận lại với đúng khóa đang hoạt động. |
+
+**TESTED** GatewayCredentialTests dùng PostgreSQL tạm. Kiểm thử UI trong gateway-credentials.test.jsx và gateway-types.spec.js dùng dữ liệu bo mô phỏng. **UNVERIFIED** ghép lại với bo thật, liên lạc sau ghép và trạng thái ESP sau khi mất dữ liệu cục bộ.
+
+### Theo dõi nhận diện và kết quả ghép Pi trên web
+
+**IMPLEMENTED** cho Admin có quyền ManageDevices khi ghép lần đầu hoặc ghép lại bộ thu đủ điều kiện.
+
+1. Chọn đúng mã bộ thu và sê-ri kho. Khi nhận diện, theo dõi hướng dẫn màu xanh dương và thời gian còn lại theo verifyUntil của Backend, tối đa 120 giây.
+2. Đếm bốn nhóm nháy trên đúng bo. Nếu nhập thiếu hoặc có ký tự ngoài 1–4, sửa theo thông báo bên dưới ô nhập. Chỉ xác nhận được khi Pi đã báo nháy đủ và mã đúng định dạng.
+3. Sau khi duyệt, chờ Pi xác nhận lưu khóa. Chỉ thông báo xanh lá khi trạng thái khóa của bộ thu xác nhận đã ghép. Trong lúc theo dõi ghép lại, thời điểm xác nhận cũ không chứng minh lượt mới thành công.
+
+| Tình huống | Cách xử lý và ảnh hưởng dữ liệu |
+| --- | --- |
+| Mã ACT sai | Cảnh báo đỏ. Mã cũ đã bị hủy. Bấm **Nhận diện lại** trên đúng bo và đếm bốn nhóm mới. |
+| Hết thời gian nhập hoặc phiên ghép hết hạn | Cảnh báo cam. Dừng xác nhận lượt cũ. Nhận diện lại hoặc bắt đầu phiên mới sau khi kiểm tra trạng thái. |
+| Pi mất kết nối hoặc biến mất khi đang nhận diện | Kiểm tra nguồn và mạng. Bấm **Thử lại** để đọc trạng thái, tiếp tục nếu lượt đó còn hiệu lực. |
+| Mất phản hồi hoặc lỗi máy chủ | Cảnh báo cam khi gián đoạn kết nối, đỏ khi lỗi máy chủ. **Thử lại** chỉ đọc trạng thái. Kiểm tra kết quả trước khi chủ động yêu cầu thao tác mới. |
+
+**TESTED** gateway-credentials.test.jsx kiểm tra đếm ngược, mã sai, gián đoạn, hết hạn và xác nhận cũ. gateway-types.spec.js dùng PostgreSQL tạm cho luồng tệp dự phòng và mô phỏng giao tiếp với bo cho ACT, gồm kiểm tra nhập sai và nhận diện lại. Đã kiểm tra giao diện 390, 768 và 1440 px. **UNVERIFIED** tín hiệu đèn và mất kết nối trên Pi vật lý.
+
+### Lắp đặt – Lựa chọn ghép ESP8266 mới qua Pi
+
+IMPLEMENTED. Sau xác nhận Pi, vị trí, đăng ký logic và lưu đấu nối, KTV đang được phân công có thể [ghép không dây](../DEVICE_SETUP_WORKFLOW.md#ghép-nối-không-dây-qua-pi-cho-esp8266-mới) thay cho chuyển JSON thủ công. Chọn đúng serial trong công việc, chọn board từ kết quả quét của Pi, đối chiếu cả bảy nhóm đèn và xác nhận vật lý bằng FLASH. Hủy nếu không khớp. Phiên hết hạn hoặc thay đổi phạm vi phải được kiểm tra lại. Trường hợp mất xác nhận lưu phải đối soát board ban đầu. Board đã cấp phát giữ luồng bảo trì hoặc tái cấp phát. Chỉ ESP lưu bootstrap, Pi lưu dấu truyền. KTV vẫn kiểm tra đăng ký, ACK firmware và chạy kiểm thử riêng trước khi lập báo cáo. TESTED với API mô phỏng trên trình duyệt và kiểm thử dịch vụ. UNVERIFIED trên phần cứng.
+
+## Đối chiếu ESP8266 đã ghép
+
+Quản trị viên mở Bộ thu dữ liệu → Chi tiết Raspberry Pi → ESP8266 đã ghép. Đối chiếu mã nút, sê-ri, nông trại và khu vực trước khi kiểm tra firmware hoặc chân nối. Lịch sử thu hồi hiển thị riêng từng lượt đã kết thúc. Đây là màn hình chỉ đọc. Liên kết xuất hiện từ khi đăng ký cụm và có thể chưa hoàn tất ghép nối phần cứng. Phải tiếp tục kiểm tra ACK và mẫu thực tế trong công việc lắp đặt như trước.
+
+## Điều hướng theo vai trò trên thanh bên
+
+**IMPLEMENTED · TESTED** — Người dùng đã đăng nhập và có vai trò đang hoạt động. Danh sách lấy từ quyền hiện tại. Thanh bên không cấp thêm quyền, không ghi dữ liệu nghiệp vụ và không gửi từ khóa tới API.
+
+1. Mở không gian làm việc. Dưới 1024 px, chọn “Mở thanh điều hướng”. Kỹ sư nông nghiệp và kỹ thuật viên thấy các liên kết trực tiếp. Quản trị viên và chủ nông trại thấy các lối tắt, nhóm chức năng và ô “Tìm trong menu”.
+2. Mở nhóm bằng chuột, cảm ứng hoặc bàn phím. Có thể nhập một phần tên mục, không bắt buộc, không phân biệt hoa thường hoặc dấu tiếng Việt. Khoảng trắng hai đầu được bỏ qua. Để trống để xem lại menu đầy đủ.
+3. Chọn liên kết để mở trang. Thanh bên đánh dấu mục tương ứng và mở nhóm chứa mục đó, kể cả khi vào trực tiếp hoặc quay lại qua lịch sử. Trên màn hình nhỏ, ngăn điều hướng đóng khi chọn trang.
+
+**Ngoại lệ và cách tiếp tục**
+
+- Không có kết quả hiển thị “Không tìm thấy mục phù hợp.” Người dùng sửa từ khóa hoặc nhấn Escape trong ô tìm kiếm để xóa nội dung. Trang và dữ liệu hiện tại giữ nguyên.
+- Khi ô tìm kiếm trống, Escape đóng ngăn điều hướng trên màn hình nhỏ và trả tiêu điểm về nút mở. Ngăn đóng không nhận thao tác. Không thay đổi hồ sơ.
+- Mục ngoài quyền không xuất hiện trong kết quả. Khi mở URL trực tiếp, cơ chế kiểm tra quyền của trang đích vẫn áp dụng. Nếu tải trang lỗi, người dùng xử lý theo thông báo của trang hoặc chọn mục khác.
+
+**Giới hạn và truy vết** — Tìm theo nhãn liên kết trong menu có trên 10 mục. Không lưu từ khóa giữa các trang. Đối chiếu Frontend `src/app/config/navigation.js`, `src/app/layouts/AppSidebar.jsx` và `src/app/layouts/AppShell.jsx`. Không thay đổi hợp đồng API hay quy tắc phân quyền.
+
+**Bằng chứng 25/12/2026** — Edge 1440, 768 và 390 px, bốn vai trò, API thật với PostgreSQL và hộp thư tạm trong `e2e/vietnamese-workspace.spec.js`. Kiểm tra thêm ngăn điều hướng 390 và 768 px trong `e2e/responsive.spec.js`. Hai tệp tổng cộng 10 ca đạt, bao gồm các ca thanh toán dùng fixture. Kiểm tra riêng bằng API giả lập cho tìm kiếm không dấu, quay lại, URL nghiệm thu cũ, tải chậm và lỗi tải công việc. Dữ liệu hồ sơ Farm, Zone và nghiệm thu thực tế chưa được xác minh trong đợt kiểm tra thanh bên này.

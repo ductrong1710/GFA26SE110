@@ -73,11 +73,11 @@ public sealed class OnlineReportService(IOnlineReportRepository repository, ICur
                 throw new FluentValidation.ValidationException("Đề xuất thiết bị dùng chung cấp Farm không hợp lệ.");
             content = content with { FarmDevices = farm with { Pricing = null } };
         }
+        // GPS accuracy and closure proximity are advisory. Polygon geometry determines closure.
         var boundary = Normalize(content.Boundary);
         if (submit && boundary is null && !content.IsCropConversion)
             throw new FluentValidation.ValidationException("Hãy xác định ranh giới trang trại trước khi gửi báo cáo.");
         ValidateFieldPoints(content.FieldPoints, boundary);
-        ValidateClosure(content.FieldClosure, content.FieldPoints, submit);
         var keys = new HashSet<Guid>();
         var zones = new List<OnlineReportZone>();
         foreach (var zone in content.Zones)
@@ -96,7 +96,6 @@ public sealed class OnlineReportService(IOnlineReportRepository repository, ICur
             if (!content.IsZoneExpansion) ValidateZoneRentalMonths(zone, content.RentalPlanVersion);
             var shape = Normalize(zone.Boundary);
             ValidateFieldPoints(zone.FieldPoints, shape);
-            ValidateClosure(zone.FieldClosure, zone.FieldPoints, submit);
             if (zone.FieldPoints is not null && boundary is null)
                 throw new FluentValidation.ValidationException("Xác định ranh giới trang trại trước khi hoàn tất khu vực đo thực địa.");
             try { BoundaryGeometry.EnsureInside(shape, boundary); }
@@ -225,27 +224,6 @@ public sealed class OnlineReportService(IOnlineReportRepository repository, ICur
             point.Accuracy is not double accuracy || !double.IsFinite(accuracy) ||
             accuracy < 0 || point.CollectedAt is null)
             throw new FluentValidation.ValidationException("Điểm đang chờ xác nhận không hợp lệ.");
-    }
-
-    private static void ValidateClosure(FieldBoundaryClosure? closure, FieldBoundaryPoint[]? points, bool submit)
-    {
-        // GPS accuracy and closure proximity are advisory. Closing is validated only by polygon geometry.
-        _ = submit;
-        _ = points;
-        _ = closure;
-    }
-
-    private static double HaversineMeters(FieldBoundaryPoint first, FieldBoundaryPoint second)
-    {
-        const double radius = 6371008.8;
-        static double Radians(double value) => value * Math.PI / 180;
-        var latitude1 = Radians(first.Latitude);
-        var latitude2 = Radians(second.Latitude);
-        var latitudeDelta = latitude2 - latitude1;
-        var longitudeDelta = Radians(second.Longitude - first.Longitude);
-        var a = Math.Sin(latitudeDelta / 2) * Math.Sin(latitudeDelta / 2) +
-            Math.Cos(latitude1) * Math.Cos(latitude2) * Math.Sin(longitudeDelta / 2) * Math.Sin(longitudeDelta / 2);
-        return 2 * radius * Math.Atan2(Math.Sqrt(a), Math.Sqrt(Math.Max(0, 1 - a)));
     }
 
     private static BoundaryPolygon? Normalize(BoundaryPolygon? value)

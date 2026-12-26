@@ -18,23 +18,30 @@ public sealed partial class ElectronicRentalRepository
     public sealed record DocumentHistory(int Version, DateTimeOffset PublishedAt, DateTimeOffset? AcceptedAt,
         DateTimeOffset? RevokedAt, int? RevokedById, string? Reason);
 
-    private static TenantProfile? Profile(ElectronicRental rental) => rental.TenantProfileJson is { } json
-        ? JsonSerializer.Deserialize<TenantProfile>(json, ElectronicRentalFlow.Json) : null;
+    private static TenantProfile? Profile(ElectronicRental rental) => ReadProfile(rental.TenantProfileJson);
+
+    private static TenantProfile? ReadProfile(string? json) => json is null
+        ? null : JsonSerializer.Deserialize<TenantProfile>(json, ElectronicRentalFlow.Json);
 
     public async Task<DocumentHistory[]> DocumentHistoryAsync(int user, int id, CancellationToken ct)
     {
         var actor = await ActorAsync(user, ct);
         if (!actor.Admin) throw AccessDeniedException.OutsideScope();
-        var rental = await AccessAsync(actor, id, false, ct);
-        return rental.Documents.OrderByDescending(row => row.Version).Select(row =>
-            new DocumentHistory(row.Version, row.PublishedAt, row.AcceptedAt, row.RevokedAt, row.RevokedById, row.RevocationReason)).ToArray();
+        var history = await Scope(actor).AsNoTracking().Where(x => x.Id == id)
+            .Select(x => x.Documents.OrderByDescending(row => row.Version).Select(row =>
+                new DocumentHistory(row.Version, row.PublishedAt, row.AcceptedAt, row.RevokedAt, row.RevokedById, row.RevocationReason))
+                .ToArray()).SingleOrDefaultAsync(ct);
+        return history ?? throw new NotFoundException("Không tìm thấy hợp đồng.");
     }
 
     public async Task<TenantProfile?> TenantAsync(int user, int id, CancellationToken ct)
     {
-        var rental = await AccessAsync(await ActorAsync(user, ct), id, false, ct);
-        if (rental.Request is null) return null;
-        if (Profile(rental) is { } profile)
+        var actor = await ActorAsync(user, ct);
+        var rental = await Scope(actor).AsNoTracking().Where(x => x.Id == id)
+            .Select(x => new { HasRequest = x.Request != null, x.TenantProfileJson, x.Proposal.ConsultationId })
+            .SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Không tìm thấy hợp đồng.");
+        if (!rental.HasRequest) return null;
+        if (ReadProfile(rental.TenantProfileJson) is { } profile)
         {
             if (profile.Status != "APPROVED") return profile;
             var identity = profile.Details.IdentityNumber;
@@ -43,7 +50,7 @@ public sealed partial class ElectronicRentalRepository
                 IdentityNumber = identity.Length == 12 ? "••••••••" + identity[^4..] : ""
             } };
         }
-        var contact = await db.Consultations.Where(row => row.Id == rental.Proposal.ConsultationId)
+        var contact = await db.Consultations.Where(row => row.Id == rental.ConsultationId)
             .Select(row => new { row.CustomerName, row.Phone, row.Email }).SingleAsync(ct);
         return new(new(contact.CustomerName ?? "", "", contact.Phone ?? "", contact.Email ?? "", ""), "DRAFT", 0);
     }

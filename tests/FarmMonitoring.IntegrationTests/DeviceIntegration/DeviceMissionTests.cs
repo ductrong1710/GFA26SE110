@@ -54,6 +54,50 @@ public sealed partial class DeviceMissionTests : IAsyncLifetime
     private string Root => $"/api/device/gateways/{gatewayId}/missions";
 
     [Fact]
+    public async Task Esp_overview_is_admin_only_and_presence_never_crosses_or_reactivates_a_registration()
+    {
+        var root = $"/api/gateways/{gatewayId}/sensor-gateways";
+        var list = root + "/esp8266";
+        var post = $"/api/device/gateways/{gatewayId}/sensor-presence";
+        int zoneId;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            zoneId = await db.SensorNodes.Where(x => x.Id == sensorId).Select(x => x.ZoneId).SingleAsync();
+            var board = await db.Gateways.SingleAsync(x => x.Id == sensorGatewayId);
+            board.HardwareType = GatewayHardwareTypes.Esp8266;
+            await db.SaveChangesAsync();
+        }
+        var initial = Assert.Single((await Data(await administrator.GetAsync(list))).EnumerateArray());
+        Assert.Equal("UNKNOWN", initial.GetProperty("status").GetString());
+        Assert.Equal("Sensor Gateway", initial.GetProperty("sensorGatewayName").GetString());
+        var sample = new { sensorGatewayId, deviceCode = "SENSOR-001", farmId, zoneId,
+            seenAt = DateTimeOffset.UtcNow, firmwareVersion = "1.3.0", chipId = "ABC123" };
+        Assert.Equal(HttpStatusCode.Forbidden, (await human.GetAsync(list)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await device.GetAsync(list)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await device.PostAsJsonAsync($"/api/device/gateways/{otherGatewayId}/sensor-presence", new[] { sample })).StatusCode);
+        Assert.Equal(0, (await Data(await device.PostAsJsonAsync(post, new[] { sample with { zoneId = zoneId + 1 } }))).GetInt32());
+        Assert.Equal(0, (await Data(await device.PostAsJsonAsync(post, new[] { sample with { farmId = farmId + 1 } }))).GetInt32());
+        Assert.Equal(1, (await Data(await device.PostAsJsonAsync(post, new[] { sample }))).GetInt32());
+        Assert.Equal(0, (await Data(await device.PostAsJsonAsync(post, new[] { sample }))).GetInt32());
+        Assert.Equal(0, (await Data(await device.PostAsJsonAsync(post, new[] {
+            sample with { chipId = "ABC124", seenAt = DateTimeOffset.UtcNow } }))).GetInt32());
+        var item = Assert.Single((await Data(await administrator.GetAsync(list))).EnumerateArray());
+        Assert.Equal("ABC123", item.GetProperty("chipId").GetString());
+        Assert.Equal("ONLINE", item.GetProperty("status").GetString());
+        Assert.Equal("1.3.0", item.GetProperty("firmwareVersion").GetString());
+        Assert.Equal("Zone", item.GetProperty("zoneName").GetString());
+        Assert.Empty((await Data(await administrator.GetAsync($"/api/gateways/{otherGatewayId}/sensor-gateways/esp8266"))).EnumerateArray());
+        await Data(await administrator.DeleteAsync($"{root}/{sensorGatewayId}"));
+        Assert.Equal(0, (await Data(await device.PostAsJsonAsync(post, new[] { sample with { seenAt = DateTimeOffset.UtcNow } }))).GetInt32());
+        Assert.Empty((await Data(await administrator.GetAsync(list))).EnumerateArray());
+        var old = Assert.Single((await Data(await administrator.GetAsync(list + "?history=true"))).EnumerateArray());
+        Assert.Equal("REVOKED", old.GetProperty("status").GetString());
+        Assert.Equal(item.GetProperty("id").GetInt32(), old.GetProperty("id").GetInt32());
+    }
+
+    [Fact]
     public async Task Collection_target_api_requires_gateway_credential_and_current_farm_rental()
     {
         var response = await device.GetAsync($"/api/device/gateways/{gatewayId}/collection-targets");

@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using FarmMonitoring.Application.Features.Sync;
-using FarmMonitoring.Infrastructure.Authentication;
 using Microsoft.Extensions.Options;
 
 namespace FarmMonitoring.Infrastructure.Authentication;

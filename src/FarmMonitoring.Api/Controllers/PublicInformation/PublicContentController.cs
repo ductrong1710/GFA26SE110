@@ -1,5 +1,4 @@
 using FarmMonitoring.Api.Contracts;
-using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.PublicInformation;
 using FarmMonitoring.Domain.Entities;
 using Microsoft.AspNetCore.Authorization;

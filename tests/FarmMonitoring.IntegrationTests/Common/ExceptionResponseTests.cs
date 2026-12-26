@@ -33,6 +33,7 @@ public class ExceptionResponseTests(ApiFactory factory)
     private sealed class FailingRepository : IAuthRepository
     {
         public Task<User?> GetUserByEmailAsync(string email, CancellationToken ct) => throw new InvalidOperationException("internal-database-detail");
+        public Task<AccountAccess?> GetAccessAsync(int id, CancellationToken ct) => throw new NotSupportedException();
         public Task<User?> GetUserByIdAsync(int id, CancellationToken ct) => throw new NotSupportedException();
         public Task SaveLoginAsync(RefreshToken token, CancellationToken ct) => throw new NotSupportedException();
         public Task<User?> RotateAsync(string hash, RefreshToken replacement, CancellationToken ct) => throw new NotSupportedException();

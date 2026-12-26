@@ -16,11 +16,10 @@ public sealed class PublicContentRepository(AppDbContext db, TimeProvider clock)
     private Expression<Func<PublicContent, ManagedEntry>> Summary => x =>
         new ManagedEntry(x.Id, x.Kind.ToString(), x.Title, x.Body, x.EstimatedMonthlyRentVnd,
             x.Kind == PublicContentKind.DEVICE && x.InventoryDeviceTypeId != null
-                ? db.Set<InventoryDeviceType>().Any(t => t.Id == x.InventoryDeviceTypeId && t.ImageType != null)
+                ? x.InventoryDeviceType!.ImageType != null
                 : x.ImageType != null, x.Published, x.Revision,
             x.Kind == PublicContentKind.COMPONENT ? x.ReplacementPriceVnd : null, x.Sku, x.Model, x.MeasurementsJson,
-            x.Kind == PublicContentKind.DEVICE ? db.Set<InventoryDeviceType>().Where(t => t.Id == x.InventoryDeviceTypeId)
-                .Select(t => t.TechnicalSpecifications).FirstOrDefault() : x.TechnicalSpecifications, x.AllowRental, x.Available);
+            x.Kind == PublicContentKind.DEVICE ? x.InventoryDeviceType!.TechnicalSpecifications : x.TechnicalSpecifications, x.AllowRental, x.Available);
     public async Task<PagedResult<ManagedEntry>> ManagedAsync(PageQuery page, PublicContentKind? kind, CancellationToken ct)
     {
         var rows = db.PublicContent.AsNoTracking();
@@ -179,11 +178,10 @@ public sealed class PublicContentRepository(AppDbContext db, TimeProvider clock)
             .Select(balance => (int?)balance.Available).FirstOrDefault() ?? 0
         select new PublicEntry(x.Id, x.Kind.ToString(), x.Title, x.Body, x.EstimatedMonthlyRentVnd,
                 x.Kind == PublicContentKind.DEVICE && x.InventoryDeviceTypeId != null
-                    ? db.Set<InventoryDeviceType>().Any(t => t.Id == x.InventoryDeviceTypeId && t.ImageType != null)
+                    ? x.InventoryDeviceType!.ImageType != null
                     : x.ImageType != null, x.Kind == PublicContentKind.COMPONENT ? x.ReplacementPriceVnd : null, x.Revision,
                 x.Sku, x.Model, x.MeasurementsJson,
-                x.Kind == PublicContentKind.DEVICE ? db.Set<InventoryDeviceType>().Where(t => t.Id == x.InventoryDeviceTypeId)
-                    .Select(t => t.TechnicalSpecifications).FirstOrDefault() : x.TechnicalSpecifications, x.AllowRental, x.Available,
+                x.Kind == PublicContentKind.DEVICE ? x.InventoryDeviceType!.TechnicalSpecifications : x.TechnicalSpecifications, x.AllowRental, x.Available,
                 x.Kind != PublicContentKind.DEVICE ? null : !x.Available || !x.AllowRental || !(x.EstimatedMonthlyRentVnd > 0) ? "STOPPED" :
                 available > 0 ? "IN_STOCK" : "OUT_OF_STOCK",
                 x.Kind == PublicContentKind.DEVICE ? available : null);

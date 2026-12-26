@@ -37,7 +37,11 @@ public sealed partial class RentalRenewalRepository
         var due = await db.Set<ElectronicRentalZone>().AsNoTracking()
             .Where(x => x.EndsAt > now && x.EndsAt <= now.AddDays(7) && x.Rental.ActivatedAt != null &&
                 x.Rental.CancellationJson == null && x.Rental.RentalContract!.Status == RentalStatus.ACTIVE &&
-                (!db.Set<RentalRenewalReminder>().Any(r => r.RentalZoneId == x.Id && r.EndsAt == x.EndsAt &&
+                db.Zones.Any(z => z.Id == x.ZoneId && z.Farm.IsActive) &&
+                (db.UserFarms.Any(m => m.UserId == x.Rental.RentalContract.OwnerId &&
+                    m.FarmId == x.Rental.RentalContract.FarmId && m.User.IsActive &&
+                    m.User.UserRoles.Any(r => r.Role.Name == RoleNames.FarmOwner)) &&
+                 !db.Set<RentalRenewalReminder>().Any(r => r.RentalZoneId == x.Id && r.EndsAt == x.EndsAt &&
                         r.RecipientId == x.Rental.RentalContract.OwnerId) ||
                  db.Set<RentalRenewalReminder>().Count(r => r.RentalZoneId == x.Id && r.EndsAt == x.EndsAt &&
                         admins.Contains(r.RecipientId)) < admins.Length))

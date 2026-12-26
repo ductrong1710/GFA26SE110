@@ -78,6 +78,13 @@ public sealed class RentalRetrievalsController(RentalRetrievalRepository retriev
         return NoContent();
     }
 
+    [HttpPost("{id:int}/items/{item:int}/approve-redeployment")]
+    public async Task<IActionResult> ApproveRedeployment(int id, int item, RentalRetrievalRepository.ActionInput input, CancellationToken ct)
+    {
+        await retrievals.ApproveRedeploymentAsync(id, item, Actor, input, ct);
+        return NoContent();
+    }
+
     [HttpPost("{id:int}/items/{item:int}/inspect")]
     public async Task<IActionResult> Inspect(int id, int item, RentalRetrievalRepository.InspectionInput input, CancellationToken ct)
     {

@@ -8,7 +8,7 @@ public sealed class DriverManifestRelease
     public string ManifestJson { get; set; } = "";
     public string ManifestHash { get; set; } = "";
     public string Source { get; set; } = "";
-    public int PublishedByUserId { get; set; }
+    public int? PublishedByUserId { get; set; }
     public DateTimeOffset PublishedAt { get; set; }
     public List<SensorDriverDefinition> Drivers { get; set; } = [];
 }

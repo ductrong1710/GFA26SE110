@@ -2,7 +2,6 @@ using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Installations;
 using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Features.Equipment;
-using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
@@ -53,6 +52,14 @@ public sealed partial class InstallationFieldRepository
             snapshot.FarmName, snapshot.CropActions, snapshot.Shortages, snapshot.Wiring);
     }
 
+    // Checkout only needs the basis of the approved report, never its images or observation history.
+    private sealed record ReportTestState(int Id, InstallationTestState State);
+    private sealed record ReportBasis(int? BasisTestId, ReportTestState[]? Tests);
+
+    internal static bool HasSampleBasis(string? json) =>
+        json is not null && Read<ReportBasis>(json) is { BasisTestId: int id, Tests: { } tests } &&
+        tests.Any(test => test.Id == id && test.State == InstallationTestState.Simulated);
+
     private async Task<(string? Reason, string? WorkArea)> ReportBlockAsync(Layout layout, FieldDevice[] devices,
         InstallationGeometry? actual, SurveyVerificationView? verification, InstallationTestAttempt? attempt,
         DateTimeOffset now, CancellationToken ct, bool review = false, CropFieldAction[]? cropActions = null)
@@ -77,9 +84,12 @@ public sealed partial class InstallationFieldRepository
         if (attempt is null && !layout.Lines.Any(line => line.ZoneId is null) &&
             !devices.Any(d => d.DeploymentRole == "SENSOR" && d.DriverCode is not null && d.PositionConfirmed && layout.Survey is not null))
             return Complete(layout, devices, actual) ? (null, null) : ("Thiết bị chưa đủ hoặc chưa đạt kiểm tra tại chỗ.", "devices");
+        var sampleUav = attempt?.State == InstallationTestState.Simulated && AllowsSample(attempt.InstallationJobId)
+            ? Read<InstallationTestSnapshot>(attempt.SnapshotJson).SampleUavSerialId : null;
         if (layout.Lines.Length == 0 || layout.Survey is not null && actual?.CompleteFor(layout.Zones.Select(zone => zone.Id)) != true ||
             layout.Lines.Any(line => devices.Count(device => device.LineId == line.Id && device.TypeId == line.TypeId &&
-                device.ZoneId == line.ZoneId && device.PositionConfirmed) != line.Quantity))
+                device.ZoneId == line.ZoneId && (device.PositionConfirmed ||
+                    line.ZoneId is null && line.DeploymentRole == "UAV" && device.SerialId == sampleUav)) != line.Quantity))
             return ("Xác nhận đủ thiết bị và ranh giới thực tế trong tab Thiết bị.", "devices");
         if (layout.Checks?.Any(check => check.Required && verification?.Results.Any(result => result.Id == check.Id) != true) == true)
             return ("Hoàn tất các mục xác minh bắt buộc trong tab Thiết bị.", "devices");
@@ -91,6 +101,8 @@ public sealed partial class InstallationFieldRepository
     private async Task<FieldDevice[]> EvaluateFieldResultsAsync(FieldDevice[] devices, InstallationTestAttempt? attempt, CancellationToken ct)
     {
         if (attempt is null) return devices;
+        if (attempt.State == InstallationTestState.Simulated && AllowsSample(attempt.InstallationJobId))
+            return ReportDevices(devices, TestView(attempt));
         if (attempt.State != InstallationTestState.Synchronized)
             return devices.Select(d => d with { Passed = false }).ToArray();
         var basis = TestView(attempt);
@@ -207,26 +219,33 @@ public sealed partial class InstallationFieldRepository
             .SequenceEqual((draft?.Report.Wiring ?? latest?.Wiring ?? []).OrderBy(x => x.SensorSerialId))))
             throw new ConflictException("Lưu đấu nối và kiểm thử lại trước khi gửi báo cáo.");
         normalized = normalized with { Wiring = wiring };
+        var validatedLocalEspBoards = scope.Expansion is null && scope.Crop is null && scope.Request.RentalSupplementId is null;
         if (wiring is not null && (input.Wiring is not null || submit))
         {
             if (wiring.Length > 500 || wiring.Any(row => row is null) ||
                 wiring.Select(row => row.SensorSerialId).Distinct().Count() != wiring.Length)
                 throw new ValidationException("Mỗi cảm biến chỉ được nối với một Sensor Gateway.");
-            var placed = (await DevicesAsync(scope, layout, ct)).Where(device => device.PositionConfirmed)
-                .ToDictionary(device => device.SerialId);
-            var typeIds = placed.Values.Select(device => device.TypeId).Distinct().ToArray();
-            var types = await db.Set<InventoryDeviceType>().AsNoTracking().Where(type => typeIds.Contains(type.Id))
-                .ToDictionaryAsync(type => type.Id, ct);
+            // Same position rule as DevicesAsync: an issued serial, a live setup and a matching layout line.
+            // Wiring does not need readings, telemetry, registration history or SKU images.
+            var serialIds = wiring.SelectMany(w => new[] { w.GatewaySerialId, w.SensorSerialId }).Distinct().ToArray();
+            var bindings = await (from serial in IssuedFieldSerials(jobId).AsNoTracking()
+                                  join setup in Setups on serial.Id equals setup.StockSerialId
+                                  join product in HardwareProducts on serial.Device.ProductId equals product.Id
+                                  where setup.ReleasedAt == null && serialIds.Contains(serial.Id)
+                                  select new { Serial = serial, Product = product }).ToArrayAsync(ct);
+            var placed = bindings.ToDictionary(x => x.Serial.Id, x => (
+                Line: layout.Lines.SingleOrDefault(line => line.Id == x.Serial.LineKey), x.Product));
             foreach (var group in wiring.GroupBy(row => row.GatewaySerialId))
             {
-                if (!placed.TryGetValue(group.Key, out var gateway) || gateway.DeploymentRole != "SENSOR_GATEWAY" || gateway.ZoneId is null)
+                if (!placed.TryGetValue(group.Key, out var gateway) || gateway.Line?.DeploymentRole != "SENSOR_GATEWAY" || gateway.Line.ZoneId is null)
                     throw new ValidationException("Chọn Sensor Gateway đã xác nhận vị trí trong Zone.");
-                var board = InstallationHardwareCatalog.Board(BoardCode(types[gateway.TypeId]));
+                var board = InstallationHardwareCatalog.Board(BoardCode(gateway.Product));
+                validatedLocalEspBoards &= board?.BoardType == "ESP8266";
                 var occupied = new HashSet<string>();
                 foreach (var row in group)
                 {
-                    if (!placed.TryGetValue(row.SensorSerialId, out var sensor) || sensor.DeploymentRole != "SENSOR" ||
-                        sensor.ZoneId != gateway.ZoneId || InstallationHardwareCatalog.Driver(types[sensor.TypeId].DriverCode) is not { } driver)
+                    if (!placed.TryGetValue(row.SensorSerialId, out var sensor) || sensor.Line?.DeploymentRole != "SENSOR" ||
+                        sensor.Line.ZoneId != gateway.Line.ZoneId || InstallationHardwareCatalog.Driver(sensor.Product.DriverCode) is not { } driver)
                         throw new ValidationException("Chọn cảm biến đã xác nhận vị trí, cùng Zone và có driver tương thích.");
                     InstallationHardwareCatalog.ValidateSignalPin(driver, board, row.Pin, occupied);
                 }
@@ -291,7 +310,8 @@ public sealed partial class InstallationFieldRepository
             trip.ReportDraftJson = null;
             job.Status = InstallationJobStatus.REPORT_SUBMITTED;
             await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Có báo cáo lắp đặt cần xử lý",
-                $"Nhiệm vụ #{jobId} đã gửi báo cáo chuyến {trip.Number}.", now, ct);
+                attempt?.State == InstallationTestState.Simulated ? $"Nhiệm vụ #{jobId} sử dụng dữ liệu mẫu. Kiểm tra điều kiện nghiệm thu trên Development." :
+                    $"Nhiệm vụ #{jobId} đã gửi báo cáo chuyến {trip.Number}.", now, ct);
         }
         else trip.ReportDraftJson = Write(new StoredFieldReportDraft(normalized, actual, results, draft?.SetupIssues));
         job.Revision++;
@@ -299,7 +319,7 @@ public sealed partial class InstallationFieldRepository
         if (!submit && input.Wiring is not null && scope.Crop is null && layout.Survey is not null &&
             scope.Technician && job.Status == InstallationJobStatus.IN_PROGRESS)
         {
-            var issues = await PrepareWiringAsync(jobId, actor, job.Revision, input.Wiring, now, ct);
+            var issues = await PrepareWiringAsync(jobId, actor, job.Revision, input.Wiring, now, ct, validatedLocalEspBoards);
             var current = await Trips.SingleAsync(x => x.Id == trip.Id, ct);
             current.ReportDraftJson = Write(new StoredFieldReportDraft(normalized, actual, results, issues));
             await db.SaveChangesAsync(ct);
@@ -367,7 +387,8 @@ public sealed partial class InstallationFieldRepository
         scope.Job.Status = !input.Accept ? InstallationJobStatus.REWORK : row.FieldComplete == true
             ? InstallationJobStatus.AWAITING_CUSTOMER_ACCEPTANCE : InstallationJobStatus.WAITING_SUPPLEMENT;
         if (input.Accept && row.FieldComplete == false && snapshot?.Shortages is null) await RequestSupplementsAsync(jobId, now, ct);
-        if (input.Accept && row.FieldComplete == true) await OpenAcceptanceAsync(scope, row, now, ct);
+        if (input.Accept && row.FieldComplete == true) await OpenAcceptanceAsync(scope, row,
+            snapshot?.Tests?.Any(t => t.Id == snapshot.BasisTestId && t.State == InstallationTestState.Simulated) == true, now, ct);
         scope.Job.Revision++;
         await WorkflowNotifications.AddForUserAsync(db, scope.Job.TechnicianId, "Báo cáo lắp đặt đã được xử lý",
             $"Nhiệm vụ #{jobId}: {(input.Accept ? "Admin đã xác nhận báo cáo." : $"Cần chỉnh sửa. {note}")}", now, ct);

@@ -1,7 +1,5 @@
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Auth;
-using FarmMonitoring.Application.Features.Consultations;
-using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using Microsoft.EntityFrameworkCore;

@@ -15,6 +15,15 @@ public sealed class MonitoringSettings
 public enum MonitoringResource { SensorChannel, Gateway, Uav }
 public sealed record SensorMonitor(SensorThreshold Threshold, DateTimeOffset? LatestValidReadingAt);
 
+public sealed record MonitoringItem(int Id, SensorCheck? Sensor = null);
+public sealed record SensorCheck(DateTimeOffset LastReadingOrCreation, int? TimeoutMinutes, decimal? BatteryPercent, decimal? LowBatteryPercent)
+{
+    public bool TimedOut(DateTimeOffset now) =>
+        TimeoutMinutes is int timeout && now - LastReadingOrCreation > TimeSpan.FromMinutes(timeout);
+
+    public bool LowBattery => BatteryPercent < LowBatteryPercent;
+}
+
 public sealed class AlertMonitoringService(IAlertMonitoringRepository monitoring, IAlertRepository repository,
     IGatewaySensorRegistrationRepository registrations, IRentalEntitlementService entitlements,
     AlertService alerts, MonitoringSettings settings, TimeProvider clock)
@@ -26,9 +35,14 @@ public sealed class AlertMonitoringService(IAlertMonitoringRepository monitoring
             var after = 0;
             while (!ct.IsCancellationRequested)
             {
-                var ids = await monitoring.ListIdsAsync(resource, after, ct);
-                if (ids.Length == 0) break;
-                foreach (var id in ids)
+                var page = await monitoring.ListPageAsync(resource, after, ct);
+                if (page.Length == 0) break;
+                foreach (var item in page)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    // A page snapshot can skip healthy channels, never authorize an alert.
+                    if (item.Sensor is { } check && !check.TimedOut(clock.GetUtcNow()) && !check.LowBattery) continue;
+                    var id = item.Id;
                     await repository.InTransactionAsync(async () =>
                     {
                         var now = clock.GetUtcNow();
@@ -39,8 +53,9 @@ public sealed class AlertMonitoringService(IAlertMonitoringRepository monitoring
                             {
                                 var threshold = monitor.Threshold;
                                 var node = threshold.SensorChannel.SensorNode;
-                                var latest = monitor.LatestValidReadingAt ?? threshold.SensorChannel.CreatedAt;
-                                if (threshold.DataTimeoutMinutes is int timeout && now - latest > TimeSpan.FromMinutes(timeout))
+                                var current = new SensorCheck(monitor.LatestValidReadingAt ?? threshold.SensorChannel.CreatedAt,
+                                    threshold.DataTimeoutMinutes, node.BatteryPercent, threshold.LowBatteryPercent);
+                                if (current.TimedOut(now))
                                 {
                                     var scope = await SensorScopeAsync(node.Zone.FarmId, node.ZoneId, id,
                                         RentalEntitlementResource.SensorChannel, now, ct);
@@ -48,7 +63,7 @@ public sealed class AlertMonitoringService(IAlertMonitoringRepository monitoring
                                         "Kênh cảm biến chưa gửi dữ liệu hợp lệ trong thời hạn đã cấu hình.", null,
                                         scope?.FarmId, scope?.ZoneId, scope?.OwnerId), ct);
                                 }
-                                if (threshold.LowBatteryPercent is decimal minimum && node.BatteryPercent < minimum)
+                                if (current.LowBattery)
                                 {
                                     var scope = await SensorScopeAsync(node.Zone.FarmId, node.ZoneId, node.Id,
                                         RentalEntitlementResource.SensorNode, now, ct);
@@ -81,7 +96,8 @@ public sealed class AlertMonitoringService(IAlertMonitoringRepository monitoring
                         await repository.SaveAsync(ct);
                         return true;
                     }, ct);
-                after = ids[^1];
+                }
+                after = page[^1].Id;
             }
         }
     }

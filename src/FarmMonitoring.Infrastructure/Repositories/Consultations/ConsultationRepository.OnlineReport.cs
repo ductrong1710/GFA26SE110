@@ -257,7 +257,7 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
             await EnsureRentalMaterializationAllowedAsync(consultationId, ct);
             var candidates = await db.FarmSurveys.Include(survey => survey.Zones.OrderBy(zone => zone.Id))
                 .Where(survey => survey.ConsultationId == consultationId && survey.EngineerId == report.EngineerId &&
-                    survey.CreatedAt == report.ReviewedAt).Take(2).ToArrayAsync(ct);
+                    survey.CreatedAt == report.ReviewedAt).OrderBy(survey => survey.Id).Take(2).ToArrayAsync(ct);
             var content = ReadContent(report);
             EnsureRentalOnlyReport(content);
             if (candidates.Length != 1 || !candidates[0].Zones.Select(zone => zone.Name)

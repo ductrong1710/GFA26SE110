@@ -80,6 +80,7 @@ public sealed class EnvironmentStartupTests : IDisposable
         Environment.SetEnvironmentVariable("Email__Password", "fixture");
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
         {
+            host.SkipDriverPublication();
             host.UseEnvironment(provideProcessKey ? "Production" : "Development");
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {

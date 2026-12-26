@@ -1,6 +1,5 @@
 using System.Text.Json;
 using FarmMonitoring.Application.Features.Alerts;
-using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Application.Features.Sync;
 using FarmMonitoring.Application.Interfaces;
@@ -101,24 +100,49 @@ public class DynamicMeasurementTests
         Assert.Equal(approvedAt, after.HistoricalEntitlementStartsAt);
     }
 
+    [Fact]
+    public async Task Batch_deduplicates_new_readings_and_rejects_conflicts_without_losing_index_or_key_identity()
+    {
+        var calls = new List<string>();
+        var (service, _, readings) = CreateSyncService(_ => new RentalEntitlementDecision(true, "AUTHORIZED",
+            EffectiveFrom: DateTimeOffset.UtcNow.AddDays(-1), EffectiveUntil: DateTimeOffset.UtcNow.AddDays(1)), calls);
+        var timestamp = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O");
+        var first = new SyncRecordRequest("node", "co2", "event", JsonSerializer.SerializeToElement(401), timestamp, timestamp, "VALID");
+        var result = await service.SynchronizeAsync(1, 1, new SyncRequest("batch", null,
+            [first, first, first with { Value = JsonSerializer.SerializeToElement(402) },
+             first with { SourceRecordKey = "EVENT" }, first with { SourceRecordKey = "bad\0key" }, null], null), default);
+
+        Assert.Equal(["ACCEPTED", "DUPLICATE", "REJECTED", "ACCEPTED", "REJECTED", "REJECTED"],
+            result.Records.Select(x => x.Status));
+        Assert.Equal(Enumerable.Range(0, 6), result.Records.Select(x => x.Index));
+        Assert.Equal(["event", "EVENT"], readings.Select(x => x.SourceRecordKey));
+        Assert.Null(result.Records[4].SourceRecordKey);
+        Assert.Single(calls, name => name == "FindReadingsAsync");
+    }
+
     private static (SyncService Service, SensorChannel Channel, List<SensorReading> Readings) CreateSyncService(
-        Func<RentalEntitlementRequest, RentalEntitlementDecision> resolve)
+        Func<RentalEntitlementRequest, RentalEntitlementDecision> resolve, List<string>? calls = null)
     {
         var channel = new SensorChannel { Id = 1, ChannelCode = "co2", IsActive = true, SensorNodeId = 1,
             SensorNode = new SensorNode { Id = 1, DeviceCode = "node", SerialNumber = "SHARED-NODE", IsActive = true,
                 ZoneId = 1, Zone = new Zone { Id = 1, FarmId = 1 } } };
         var readings = new List<SensorReading>();
         SyncBatch? batch = null;
-        var repo = SyncRetryTests.Proxy<ISyncRepository>((method, args) => method.Name switch
+        var repo = SyncRetryTests.Proxy<ISyncRepository>((method, args) =>
+        {
+            calls?.Add(method.Name);
+            return Resolve(method.Name, args);
+        });
+        object? Resolve(string name, object?[] args) => name switch
         {
             "FindBatchAsync" => Task.FromResult(batch),
-            "LockChannelsAsync" => Task.FromResult<IReadOnlyList<SensorChannel>>([channel]),
-            "FindReadingAsync" => Task.FromResult<SensorReading?>(null),
+            "LockSensorsAsync" => Task.FromResult(new LockedSyncSources([channel.SensorNode], [channel])),
+            "FindReadingsAsync" => Task.FromResult(readings.ToDictionary(x => (x.SensorChannelId, x.SourceRecordKey))),
             "AddReading" => Add((SensorReading)args[0]!),
             "AddBatch" => batch = (SyncBatch)args[0]!,
             "SaveAsync" => Task.CompletedTask,
-            _ => throw new NotSupportedException(method.Name)
-        });
+            _ => throw new NotSupportedException(name)
+        };
         object? Add(SensorReading reading) { readings.Add(reading); return null; }
         var missions = SyncRetryTests.Proxy<IMissionRepository>((method, args) => method.Name switch
         {

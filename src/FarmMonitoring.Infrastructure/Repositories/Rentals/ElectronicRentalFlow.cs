@@ -39,6 +39,7 @@ internal static class ElectronicRentalFlow
                                   payment.AmountVnd == deposit.InitialPaymentVnd && payment.ProviderAmountVnd == payment.AmountVnd &&
                                   deposit.DepositVnd + deposit.CropFlexFeeVnd == deposit.InitialPaymentVnd &&
                                   deposit.RentalVnd - deposit.DepositVnd == deposit.RemainingVnd && deposit.RemainingVnd >= 0
+                              orderby payment.Id
                               select new { payment.Id, deposit.RentalVnd, deposit.DepositVnd,
                                   deposit.CropFlexFeeVnd, deposit.RemainingVnd }).Take(2).ToArrayAsync(ct);
         if (receipts.Length != 1) return null;

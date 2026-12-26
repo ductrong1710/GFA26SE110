@@ -12,6 +12,7 @@ public sealed partial class InstallationFieldRepository
 {
     private const string Invitation = "Mời nghiệm thu lắp đặt";
     private const string Complaint = "Khách hàng phản ánh nghiệm thu";
+    private const string SampleAcceptanceStatement = "Tôi đồng ý nghiệm thu báo cáo dùng dữ liệu mẫu trên Development. Tôi hiểu PayOS có thể thu tiền thật và kết quả mẫu không cấp quyền vận hành.";
     private const string AcceptanceStatement = "Tôi xác nhận đã kiểm tra kết quả lắp đặt thiết bị tại trang trại và đồng ý nghiệm thu kết quả lắp đặt.";
     private DbSet<InstallationAcceptance> Acceptances => db.Set<InstallationAcceptance>();
     private sealed record AcceptanceAccess(InstallationJob Job, InstallationRequest Request, bool Owner, bool Admin);
@@ -54,7 +55,7 @@ public sealed partial class InstallationFieldRepository
                 x.Job.InstallationRequest.Farm.Name)).ToArrayAsync(ct);
     }
 
-    private async Task OpenAcceptanceAsync(Scope scope, InstallationReport report, DateTimeOffset now, CancellationToken ct)
+    private async Task OpenAcceptanceAsync(Scope scope, InstallationReport report, bool sample, DateTimeOffset now, CancellationToken ct)
     {
         if (await Acceptances.AnyAsync(x => x.ReportId == report.Id, ct)) return;
         if (await Acceptances.AnyAsync(x => x.JobId == scope.Job.Id && (x.Outcome == InstallationAcceptanceOutcome.Open ||
@@ -63,7 +64,8 @@ public sealed partial class InstallationFieldRepository
         Acceptances.Add(new InstallationAcceptance { JobId = scope.Job.Id, ReportId = report.Id, ReportRevision = report.Revision,
             OpenedAt = now, Outcome = InstallationAcceptanceOutcome.Open });
         if (await FarmAccessQuery.AssignedFarmIds(db, scope.Request.OwnerId).ContainsAsync(scope.Request.FarmId, ct))
-            NotifyAcceptance([scope.Request.OwnerId], scope.Job.Id, Invitation, "Mời bạn kiểm tra kết quả lắp đặt và nghiệm thu.", now);
+            NotifyAcceptance([scope.Request.OwnerId], scope.Job.Id, sample ? "Báo cáo lắp đặt mô phỏng" : Invitation,
+                sample ? "Báo cáo dùng dữ liệu mẫu. Kiểm tra điều kiện nghiệm thu và thanh toán trong hồ sơ." : "Mời bạn kiểm tra kết quả lắp đặt và nghiệm thu.", now);
     }
 
     private void NotifyAcceptance(IEnumerable<int> users, int jobId, string subject, string message, DateTimeOffset now)
@@ -120,7 +122,8 @@ public sealed partial class InstallationFieldRepository
             snapshot.ActualGeometry?.Farm?.AreaM2, snapshot.ActualGeometry is not null,
             (await ZoneExpansionRepository.ForProposalAsync(db, req.ProposalId, ct))?.Id,
             test?.Results?.Count(result => result.Status == InstallationTestSensorStatus.Passed), test?.Results?.Length,
-            req.CropConversionEstimate?.ConversionId, snapshot.CropActions);
+            req.CropConversionEstimate?.ConversionId, snapshot.CropActions, test?.State == InstallationTestState.Simulated,
+            canDecide && test?.State == InstallationTestState.Simulated && AllowsSamplePayment(jobId));
     }
 
     private async Task<AcceptanceDevice[]> AcceptanceDevicesAsync(int farmId, int jobId, FieldDevice[] main,
@@ -174,6 +177,14 @@ public sealed partial class InstallationFieldRepository
             await Acceptances.AnyAsync(x => x.JobId == jobId && x.Outcome == InstallationAcceptanceOutcome.Disputed && x.Resolution == null, ct))
             throw new ConflictException("Lượt nghiệm thu đã xử lý hoặc báo cáo đã thay đổi. Hãy tải lại.");
         var snapshot = Read<ReportSnapshot>(report.FieldSnapshotJson!);
+        var sample = snapshot.Tests?.Any(t => t.Id == snapshot.BasisTestId && t.State == InstallationTestState.Simulated) == true;
+        if (input.Agree && sample)
+        {
+            if (!AllowsSamplePayment(jobId))
+                throw new ConflictException("Chưa bật nghiệm thu và thanh toán cho báo cáo mẫu của công việc này.");
+            if (!input.AcknowledgeSamplePayment)
+                throw new ValidationException("Cần xác nhận báo cáo dùng dữ liệu mẫu và PayOS có thể thu tiền thật.");
+        }
         var main = snapshot.Devices.Where(device => IsMain(device) || snapshot.BasisTestId.HasValue && device.LineId.HasValue)
             .Select(device => device.SerialId).ToHashSet();
         if (serials.Any(id => !main.Contains(id)))
@@ -217,7 +228,7 @@ public sealed partial class InstallationFieldRepository
         row.Outcome = input.Agree ? InstallationAcceptanceOutcome.Accepted : InstallationAcceptanceOutcome.Disputed;
         row.DecidedAt = now;
         row.DecidedById = actor;
-        row.ConfirmationText = input.Agree ? AcceptanceStatement : null;
+        row.ConfirmationText = !input.Agree ? null : sample ? SampleAcceptanceStatement : AcceptanceStatement;
         row.CustomerNote = note;
         row.OtherIssue = input.OtherIssue;
         row.AffectedSerialIds = serials;
@@ -231,12 +242,14 @@ public sealed partial class InstallationFieldRepository
             input.Agree ? isCrop ? "Khách hàng đã nghiệm thu công tác chuyển cây. Chờ chốt chi phí."
                 : expansion is not null ? "Khách hàng đã nghiệm thu Zone mới. Chờ báo giá chính thức."
                 : rental?.AcceptanceId == row.Id
-                ? "Khách hàng đã nghiệm thu. Mở hợp đồng để theo dõi thanh toán và kích hoạt dịch vụ."
+                ? sample ? "Đã nghiệm thu báo cáo mẫu. Theo dõi thanh toán thật trên hợp đồng. Chưa cấp quyền vận hành."
+                    : "Khách hàng đã nghiệm thu. Mở hợp đồng để theo dõi thanh toán và kích hoạt dịch vụ."
                 : "Khách hàng đã nghiệm thu. Hồ sơ chờ xác nhận hợp đồng."
                 : "Vui lòng xem và xử lý phản ánh của khách hàng.", now);
         if (input.Agree && rental is { BalanceVnd: > 0 } && rental.AcceptanceId == row.Id)
             NotifyAcceptance([actor], jobId, "Có thể thanh toán tiền thuê còn lại",
-                $"Hợp đồng HĐ-{rental.Id} đã đủ điều kiện thanh toán số tiền thuê còn lại.", now);
+                sample ? $"HĐ-{rental.Id} dùng báo cáo mẫu. Thanh toán qua PayOS sẽ thu tiền thật và không kích hoạt dịch vụ." :
+                    $"Hợp đồng HĐ-{rental.Id} đã đủ điều kiện thanh toán số tiền thuê còn lại.", now);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         if (rental is not null && rental.AcceptanceId == row.Id)

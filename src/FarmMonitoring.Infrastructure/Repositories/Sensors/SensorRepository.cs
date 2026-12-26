@@ -90,7 +90,6 @@ public sealed class SensorRepository(AppDbContext db, TimeProvider clock) : ISen
     }
     public Task<SensorNode?> FindNodeAsync(int id, CancellationToken ct) => db.SensorNodes.Include(x => x.Zone).SingleOrDefaultAsync(x => x.Id == id, ct);
     public Task<SensorChannel?> FindChannelAsync(int id, CancellationToken ct) => db.SensorChannels.SingleOrDefaultAsync(x => x.Id == id, ct);
-    public Task<bool> ZoneExistsAsync(int id, CancellationToken ct) => db.Zones.AnyAsync(x => x.Id == id, ct);
     public Task<bool> TypeExistsAsync(int id, CancellationToken ct) => db.SensorTypes.AnyAsync(x => x.Id == id, ct);
     public void AddType(SensorType type) => db.SensorTypes.Add(type);
     public void AddNode(SensorNode node) => db.SensorNodes.Add(node);

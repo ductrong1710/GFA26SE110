@@ -11,6 +11,33 @@ namespace FarmMonitoring.IntegrationTests;
 public sealed class InventorySerialMigrationTests
 {
     [Fact]
+    public async Task Entity_trim_refuses_legacy_values_and_supports_downgrade()
+    {
+        const string previous = "20261222144039_EspRegistrationPresence";
+        await using var historical = new ApiFactory { InitialMigration = previous };
+        await historical.InitializeAsync();
+        await using var scope = historical.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var migrator = db.GetService<IMigrator>();
+        var roles = await db.Database.SqlQuery<int>($"SELECT id AS \"Value\" FROM roles ORDER BY id").ToListAsync();
+        Assert.NotEmpty(roles);
+        await db.Database.ExecuteSqlRawAsync("UPDATE roles SET description = 'legacy'");
+        var error = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => migrator.MigrateAsync());
+        Assert.Contains("TrimUnusedEntityFields blocked", error.MessageText);
+        Assert.Equal(roles.Count, await db.Database.ExecuteSqlRawAsync("UPDATE roles SET description = NULL WHERE description = 'legacy'"));
+        await migrator.MigrateAsync();
+        Assert.False(db.Database.HasPendingModelChanges());
+        await migrator.MigrateAsync(previous);
+        await db.Database.ExecuteSqlRawAsync("""
+            SELECT created_by_ip, revoked_by_ip FROM refresh_tokens LIMIT 0;
+            SELECT "ProposedPointKey" FROM installation_device_faults LIMIT 0;
+            SELECT error_message FROM sync_batches LIMIT 0;
+            """);
+        Assert.Equal(roles, await db.Database.SqlQuery<int>($"SELECT id AS \"Value\" FROM roles WHERE description IS NULL ORDER BY id").ToListAsync());
+        await migrator.MigrateAsync();
+    }
+
+    [Fact]
     public async Task MigrationPreservesLegacyRowsAndSeedsNumericHighWaterWithoutClaimingAmbiguousPrefixes()
     {
         await using var historical = new ApiFactory { InitialMigration = "20261207120000_Mf01ReturnVisitScope" };

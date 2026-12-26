@@ -16,7 +16,12 @@ public sealed class GatewayCredentialRepository(AppDbContext db) : IGatewayCrede
         return await db.GatewayCredentials.AsNoTracking().Where(x => x.GatewayId == gatewayId)
             .OrderByDescending(x => x.IsActive).ThenByDescending(x => x.Id)
             .Select(x => new GatewayCredentialStatus(gatewayId, gateway.Code, true,
-                gateway.IsActive && x.IsActive && x.RevokedAt == null, x.CreatedAt, x.LastUsedAt, x.RevokedAt, x.KeyPrefix))
+                gateway.IsActive && x.IsActive && x.RevokedAt == null, x.CreatedAt, x.LastUsedAt, x.RevokedAt, x.KeyPrefix,
+                gateway.IsActive && x.IsActive && x.RevokedAt == null
+                    ? db.Set<GatewayPairing>().Where(p => p.GatewayId == gatewayId && p.CredentialId == x.Id &&
+                        p.GatewayCode == gateway.Code && p.SerialNumber == gateway.SerialNumber)
+                        .Max(p => p.ClosedAt)
+                    : null))
             .FirstOrDefaultAsync(ct) ?? new(gatewayId, gateway.Code, false, false, null, null, null, null);
     }
 
@@ -28,19 +33,23 @@ public sealed class GatewayCredentialRepository(AppDbContext db) : IGatewayCrede
         var active = await db.GatewayCredentials.SingleOrDefaultAsync(x => x.GatewayId == gatewayId && x.IsActive, ct);
         if (rotate && active is null) throw new ConflictException("Chưa có khóa đang hoạt động để thay. Hãy tạo khóa trước.");
         if (!rotate && active is not null) throw new ConflictException("Bộ thu đã có khóa đang hoạt động. Vui lòng dùng chức năng thay khóa.");
-        if (active is not null)
-        {
-            active.IsActive = false;
-            active.RevokedAt = credential.CreatedAt;
-            await db.OfflineCollectionGrants.Where(x => x.GatewayId == gatewayId && x.RevokedAt == null)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.RevokedAt, credential.CreatedAt), ct);
-            // Free the partial unique index before inserting its replacement, within the same transaction.
-            await db.SaveChangesAsync(ct);
-        }
+        if (active is not null) await RetireAsync(db, active, credential.CreatedAt, ct);
         db.GatewayCredentials.Add(credential);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return gateway.Code;
+    }
+
+    // Both callers hold the gateway row lock and insert the replacement in the same transaction.
+    internal static async Task RetireAsync(AppDbContext context, GatewayCredential active, DateTimeOffset now,
+        CancellationToken ct)
+    {
+        active.IsActive = false;
+        active.RevokedAt = now;
+        await context.OfflineCollectionGrants.Where(x => x.GatewayId == active.GatewayId && x.RevokedAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.RevokedAt, now), ct);
+        // Free the partial unique index before inserting the new key.
+        await context.SaveChangesAsync(ct);
     }
 
     public async Task RevokeAsync(int gatewayId, DateTimeOffset revokedAt, CancellationToken ct)

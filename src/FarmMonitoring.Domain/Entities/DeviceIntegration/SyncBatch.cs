@@ -15,7 +15,6 @@ public sealed class SyncBatch
     public string Status { get; set; } = "";
     public DateTimeOffset StartedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
-    public string? ErrorMessage { get; set; }
     public string PayloadHash { get; set; } = "";
     public string ResponseJson { get; set; } = "";
 }

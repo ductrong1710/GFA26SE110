@@ -78,14 +78,25 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             var registeredNodeIds = targetByNode.Keys.ToHashSet();
             var channelEntitlements = new Dictionary<(int ChannelId, DateTimeOffset CollectedAt), OfflineEntitlementSnapshot?>();
             gateway.LastSeenAt = now;
-            var channels = await repository.LockChannelsAsync(request.Records.Select(x => x?.SensorNodeCode)
+            var locked = await repository.LockSensorsAsync(request.Records.Select(x => x?.SensorNodeCode)
                 .Concat((request.UnresolvedRecords ?? []).Select(x => x?.SensorNodeCode))
                 .Where(code => code is { Length: > 0 and <= 100 } && SafeText(code)).Select(code => code!).Distinct().ToArray(), ct);
+            var channels = locked.Channels.ToDictionary(x => (x.SensorNode.DeviceCode, x.ChannelCode));
+            var readingKeys = new HashSet<(int ChannelId, string Key)>();
+            for (var index = 0; index < request.Records.Length; index++)
+            {
+                if (savedResponse?.Records[index] is { Status: not SyncOutcomeStatuses.Rejected }) continue;
+                if (request.Records[index] is { SensorNodeCode: { } node, ChannelCode: { } code, SourceRecordKey: { } key } &&
+                    ValidSourceKey(key) && channels.TryGetValue((node, code), out var channel))
+                    readingKeys.Add((channel.Id, key));
+            }
+            Dictionary<(int, string), SensorReading> readings = readingKeys.Count == 0
+                ? [] : await repository.FindReadingsAsync(readingKeys, ct);
             var outcomes = new List<SyncRecordOutcome>();
             for (var index = 0; index < request.Records.Length; index++)
             {
                 var outcome = savedResponse?.Records[index] is { Status: not SyncOutcomeStatuses.Rejected } saved
-                    ? saved : await ProcessRecord(index, request.Records[index], channels, mission, targetByNode,
+                    ? saved : await ProcessRecord(index, request.Records[index], channels, readings, mission, targetByNode,
                         registrations, entitlements, channelEntitlements, gatewayId, now, ct);
                 outcomes.Add(outcome);
                 if (mission is { Status: MissionStatus.SCHEDULED } && outcome is { Status: SyncOutcomeStatuses.Accepted, Disposition: null } &&
@@ -100,10 +111,21 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             for (var index = 0; index < (request.CollectionResults?.Length ?? 0); index++)
                 collection.Add(savedResponse?.CollectionResults[index] is { Status: not SyncOutcomeStatuses.Rejected } saved
                     ? saved : await ProcessAttempt(index, request.CollectionResults![index], mission!, registeredNodeIds, gatewayId, now, attempts, ct));
+            var nodes = locked.Nodes.ToDictionary(x => x.DeviceCode);
+            var archiveKeys = new HashSet<(int NodeId, string Key)>();
+            for (var index = 0; index < (request.UnresolvedRecords?.Length ?? 0); index++)
+            {
+                if (savedResponse?.UnresolvedRecords?.ElementAtOrDefault(index) is { Status: not SyncOutcomeStatuses.Rejected }) continue;
+                if (request.UnresolvedRecords![index] is { SensorNodeCode: { } code, SourceRecordKey: { } key } &&
+                    ValidSourceKey(key) && nodes.TryGetValue(code, out var node))
+                    archiveKeys.Add((node.Id, key));
+            }
+            Dictionary<(int, string), ArchivedSensorRecord> archived = archiveKeys.Count == 0
+                ? [] : await repository.FindArchivedAsync(archiveKeys, ct);
             var unresolved = new List<SyncRecordOutcome>();
             for (var index = 0; index < (request.UnresolvedRecords?.Length ?? 0); index++)
                 unresolved.Add(savedResponse?.UnresolvedRecords?.ElementAtOrDefault(index) is { Status: not SyncOutcomeStatuses.Rejected } saved
-                    ? saved : await ProcessUnresolved(index, request.UnresolvedRecords![index], mission, targetByNode, gatewayId, now, ct));
+                    ? saved : ProcessUnresolved(index, request.UnresolvedRecords![index], nodes, archived, mission, targetByNode, gatewayId, now));
             var response = new SyncResponse(request.BatchKey, outcomes.Count(x => x.Status == SyncOutcomeStatuses.Accepted), outcomes.Count(x => x.Status == SyncOutcomeStatuses.Duplicate),
                 outcomes.Count(x => x.Status == SyncOutcomeStatuses.Rejected), outcomes, collection, unresolved);
             var batch = previous ?? new SyncBatch
@@ -126,8 +148,9 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
         }, ct);
     }
 
-    private async Task<SyncRecordOutcome> ProcessUnresolved(int index, UnresolvedRecordRequest? request,
-        Mission? mission, IReadOnlyDictionary<int, CollectionTargetResponse> targetByNode, int gatewayId, DateTimeOffset now, CancellationToken ct)
+    private SyncRecordOutcome ProcessUnresolved(int index, UnresolvedRecordRequest? request,
+        IReadOnlyDictionary<string, SensorNode> nodes, Dictionary<(int, string), ArchivedSensorRecord> archived,
+        Mission? mission, IReadOnlyDictionary<int, CollectionTargetResponse> targetByNode, int gatewayId, DateTimeOffset now)
     {
         SyncRecordOutcome Reject(string error) => new(index, SafeText(request?.SourceRecordKey) ? request?.SourceRecordKey : null, SyncOutcomeStatuses.Rejected, error);
         if (request is null || string.IsNullOrWhiteSpace(request.SensorNodeCode) || request.SensorNodeCode.Length > 100 ||
@@ -145,8 +168,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             !p.TryGetProperty("recordId", out var id) || id.ValueKind != JsonValueKind.String || id.GetString() != request.SourceRecordKey ||
             !p.TryGetProperty("sequence", out var seq) || seq.ValueKind != JsonValueKind.Number || !seq.TryGetUInt32(out var sequence) || sequence == 0 || request.SourceRecordKey != $"{request.SensorNodeCode}-{sequence}")
             return Reject("Mã định danh bản ghi gốc không hợp lệ.");
-        var node = await repository.FindNodeAsync(request.SensorNodeCode, ct);
-        if (node is null || !node.IsActive) return Reject("Cảm biến phải tồn tại và đang hoạt động.");
+        if (!nodes.TryGetValue(request.SensorNodeCode, out var node) || !node.IsActive) return Reject("Cảm biến phải tồn tại và đang hoạt động.");
         if (!CanCollect(node, mission, targetByNode)) return Reject("Cảm biến nằm ngoài phạm vi thuê đã đăng ký hiện tại của bộ thu.");
         if (version == 2)
         {
@@ -169,16 +191,18 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
                     return Reject("Chất lượng và giá trị số đo động không khớp.");
             }
         }
-        var existing = await repository.FindArchivedAsync(node.Id, request.SourceRecordKey, ct);
-        if (existing is not null)
+        if (archived.TryGetValue((node.Id, request.SourceRecordKey), out var existing))
             return existing.MissionId == mission?.Id && JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(existing.PayloadJson), p)
                 ? new(index, request.SourceRecordKey, SyncOutcomeStatuses.Duplicate, null) : Reject("Mã bản ghi nguồn đã liên kết với dữ liệu lưu trữ khác.");
-        repository.AddArchived(new ArchivedSensorRecord { SensorNodeId = node.Id, GatewayId = gatewayId, MissionId = mission?.Id,
-            SourceRecordKey = request.SourceRecordKey, PayloadJson = p.GetRawText(), ReceivedAt = now });
+        var record = new ArchivedSensorRecord { SensorNodeId = node.Id, GatewayId = gatewayId, MissionId = mission?.Id,
+            SourceRecordKey = request.SourceRecordKey, PayloadJson = p.GetRawText(), ReceivedAt = now };
+        repository.AddArchived(record);
+        archived.Add((node.Id, request.SourceRecordKey), record);
         return new(index, request.SourceRecordKey, SyncOutcomeStatuses.Accepted, null);
     }
 
-    private async Task<SyncRecordOutcome> ProcessRecord(int index, SyncRecordRequest? request, IReadOnlyList<SensorChannel> channels,
+    private async Task<SyncRecordOutcome> ProcessRecord(int index, SyncRecordRequest? request,
+        IReadOnlyDictionary<(string, string), SensorChannel> channels, Dictionary<(int, string), SensorReading> readings,
         Mission? mission, IReadOnlyDictionary<int, CollectionTargetResponse> targetByNode,
         IGatewaySensorRegistrationRepository registrations, IRentalEntitlementService entitlements,
         IDictionary<(int ChannelId, DateTimeOffset CollectedAt), OfflineEntitlementSnapshot?> channelEntitlements,
@@ -201,8 +225,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             (request.OfflineEvidence is not null || !GroundMissionRules.CanAcceptCollection(mission, submittedCollected)))
             return Rejected("Nhiệm vụ mặt đất cần thu thập trực tuyến trong khoảng thời gian đã bắt đầu.");
         if (request.QualityStatus?.Length > 50) return Rejected("Trạng thái chất lượng quá dài.");
-        var channel = channels.SingleOrDefault(x => x.SensorNode.DeviceCode == request.SensorNodeCode && x.ChannelCode == request.ChannelCode);
-        if (channel is null) return Rejected("Không tìm thấy cảm biến hoặc kênh.");
+        if (!channels.TryGetValue((request.SensorNodeCode, request.ChannelCode), out var channel)) return Rejected("Không tìm thấy cảm biến hoặc kênh.");
         if (request.OfflineEvidence is null && (!channel.IsActive || !channel.SensorNode.IsActive)) return Rejected("Cảm biến và kênh phải đang hoạt động.");
         DateTimeOffset collected = submittedCollected;
         OfflineEvidenceDecision? offlineDecision = null;
@@ -246,8 +269,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
         if (verifiedEntitlement is null) return Rejected("Chưa có thông tin nguồn gốc quyền thuê tại thời điểm đó.");
         if (request.SensorInstanceCode is not null && request.SensorInstanceCode != verifiedEntitlement.SensorInstanceCode)
             return Rejected("Phiên bản cảm biến không khớp với kênh được cấp quyền.");
-        var existing = await repository.FindReadingAsync(channel.Id, request.SourceRecordKey, ct);
-        if (existing is not null)
+        if (readings.TryGetValue((channel.Id, request.SourceRecordKey), out var existing))
         {
             var review = existing.TimeReview;
             var disposition = review is { Approved: null } ? SyncRecordOutcome.PendingTimeReview :
@@ -300,10 +322,11 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
                 ObservedRoundTripMilliseconds = request.OfflineEvidence!.ObservedRoundTripMilliseconds,
                 Proof = request.OfflineEvidence.Proof
             };
-            repository.AddReading(reading);
-            return new(index, request.SourceRecordKey, SyncOutcomeStatuses.Accepted, null, SyncRecordOutcome.PendingTimeReview);
         }
         repository.AddReading(reading);
+        readings.Add((channel.Id, request.SourceRecordKey), reading);
+        if (reading.Purpose == SensorReadingPurpose.PendingTimeReview)
+            return new(index, request.SourceRecordKey, SyncOutcomeStatuses.Accepted, null, SyncRecordOutcome.PendingTimeReview);
         await alerts.EvaluateReadingAsync(reading, ct);
         return new(index, request.SourceRecordKey, SyncOutcomeStatuses.Accepted, null);
     }
@@ -348,7 +371,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             if (request.FinishedAt is null || !(expiredWithoutAttempt || request.StartedAt.HasValue && GroundMissionRules.CanAcceptCollection(mission, started)))
                 return Rejected("Lần thu thập phải có thời điểm thật nằm trong nhiệm vụ mặt đất.");
             if (request.Status == CollectionStatuses.Success && (request.RecordsReceived == 0 ||
-                await repository.OperationalRecordCountAsync(mission.Id, target.SensorNodeId, ct) == 0))
+                !await repository.HasOperationalRecordAsync(mission.Id, target.SensorNodeId, ct)))
                 return Rejected("Không thể báo thành công khi chưa có số đo cảm biến được chấp nhận.");
         }
         var previous = attempts.SingleOrDefault(x => x.MissionTargetId == target.Id && x.AttemptNo == request.AttemptNo);
@@ -416,5 +439,6 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
         JsonValueKind.Array => value.EnumerateArray().Any(HasUnsupportedJsonText),
         _ => false
     };
+    private static bool ValidSourceKey(string key) => key.Length <= 150 && !string.IsNullOrWhiteSpace(key) && SafeText(key);
     private static bool SafeText(string? value) => value is null || !value.Contains('\0');
 }

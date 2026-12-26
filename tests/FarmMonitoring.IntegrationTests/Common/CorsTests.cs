@@ -68,6 +68,7 @@ public sealed class CorsTests
     private static WebApplicationFactory<Program> CreateFactory(string? origin) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
+            builder.SkipDriverPublication();
             builder.UseEnvironment("Production");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {

@@ -1,5 +1,4 @@
 using FarmMonitoring.Application.Features.Equipment;
-using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Application.Features.Sync;
@@ -8,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
-public sealed class GatewaySensorRegistrationRepository(AppDbContext db) : IGatewaySensorRegistrationRepository
+public sealed partial class GatewaySensorRegistrationRepository(AppDbContext db) : IGatewaySensorRegistrationRepository
 {
     public async Task<T> InTransactionAsync<T>(Func<Task<T>> action, CancellationToken ct)
     {

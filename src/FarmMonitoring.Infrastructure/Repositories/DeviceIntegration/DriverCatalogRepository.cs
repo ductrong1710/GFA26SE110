@@ -2,7 +2,6 @@ using System.Text.Json;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.DeviceIntegration.DriverCatalog;
 using FarmMonitoring.Domain.Entities;
-using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
@@ -16,10 +15,17 @@ public sealed class DriverCatalogRepository(AppDbContext db) : IDriverCatalogRep
         if (!await db.Users.AnyAsync(x => x.Id == actor && x.IsActive && x.UserRoles.Any(r => r.Role.Name == "FarmAdministrator"), ct))
             throw new AccessDeniedException("Cần có quyền quản trị viên hiện hành.");
     }
-    public async Task<DriverManifestResponse> PublishAsync(ParsedManifest m, string source, int actor, DateTimeOffset now, CancellationToken ct)
+    public Task<DriverManifestResponse> PublishAsync(ParsedManifest m, string source, int actor, DateTimeOffset now, CancellationToken ct)
+        => PublishCoreAsync(m, source, actor, now, ct);
+
+    internal Task<DriverManifestResponse> PublishOfficialAsync(DateTimeOffset now, CancellationToken ct)
+        => PublishCoreAsync(OfficialDriverSeeder.ReadManifest(), OfficialDriverSeeder.Source, null, now, ct);
+
+    private async Task<DriverManifestResponse> PublishCoreAsync(ParsedManifest m, string source, int? actor, DateTimeOffset now, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockAsync(ct); await RequireAdmin(actor, ct);
+        await LockAsync(ct);
+        if (actor is int userId) await RequireAdmin(userId, ct);
         var releases = await db.DriverManifestReleases.Where(x => x.BoardType == m.BoardType).ToListAsync(ct);
         var same = releases.SingleOrDefault(x => x.FirmwareVersion == m.FirmwareVersion);
         if (same is not null)
@@ -33,6 +39,10 @@ public sealed class DriverCatalogRepository(AppDbContext db) : IDriverCatalogRep
         foreach (var driver in m.Drivers)
         {
             var existing = prior.Where(x => x.DriverCode == driver.Code).ToArray();
+            // A second release would make automatic setup ambiguous before the first hardware report.
+            // Also respect any retirement decision made by an administrator.
+            if (actor is null && existing.Length > 0)
+                throw new ConflictException($"Đã có trình điều khiển {driver.Code} trong phiên bản khác. Giữ nguyên danh mục hiện tại.");
             if (existing.Any(x => DriverManifestRules.Version(x.DriverVersion) > DriverManifestRules.Version(driver.Version)))
                 throw new ConflictException("Không thể hạ phiên bản trình điều khiển.");
             // JSONB rewrites whitespace/key order: compare parsed JSON semantically.
@@ -44,7 +54,7 @@ public sealed class DriverCatalogRepository(AppDbContext db) : IDriverCatalogRep
             Drivers = m.Drivers.Select(x => new SensorDriverDefinition { DriverCode = x.Code, DriverVersion = x.Version,
                 DisplayName = x.DisplayName, InterfaceType = x.InterfaceType, DefinitionJson = x.Json }).ToList() };
         db.DriverManifestReleases.Add(row);
-        db.DriverCatalogAudits.Add(new() { Action = "PUBLISHED", ActorUserId = actor, BoardType = m.BoardType,
+        db.DriverCatalogAudits.Add(new() { Action = actor is null ? "SYSTEM_PUBLISHED" : "PUBLISHED", ActorUserId = actor, BoardType = m.BoardType,
             FirmwareVersion = m.FirmwareVersion, ManifestHash = m.Hash, SnapshotJson = m.Json, Reason = source, At = now });
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); return ReleaseResponse(row);
     }
@@ -63,7 +73,15 @@ public sealed class DriverCatalogRepository(AppDbContext db) : IDriverCatalogRep
             if (links.Count != 1 || !await db.SensorNodes.AnyAsync(x => x.Id == links[0].SensorNodeId && x.IsActive, ct))
                 throw new AccessDeniedException("Bộ thu cảm biến nguồn chưa đăng ký với bộ thu này.");
         }
-        var row = await db.GatewayDriverReports.SingleOrDefaultAsync(x => x.GatewayId == gatewayId && x.SourceGatewayId == sourceGatewayId && x.BoardType == m.BoardType, ct);
+        // Repeated reports need only version and presence metadata, never the stored JSON.
+        var row = await db.GatewayDriverReports.AsNoTracking()
+            .Where(x => x.GatewayId == gatewayId && x.SourceGatewayId == sourceGatewayId && x.BoardType == m.BoardType)
+            .Select(x => new GatewayDriverReport
+            {
+                Id = x.Id, GatewayId = x.GatewayId, SourceGatewayId = x.SourceGatewayId, BoardType = x.BoardType,
+                FirmwareVersion = x.FirmwareVersion, ManifestHash = x.ManifestHash,
+                DemoMode = x.DemoMode, LastReportedAt = x.LastReportedAt
+            }).SingleOrDefaultAsync(ct);
         if (row is not null)
         {
             if (DriverManifestRules.Version(row.FirmwareVersion) > DriverManifestRules.Version(m.FirmwareVersion))
@@ -72,8 +90,19 @@ public sealed class DriverCatalogRepository(AppDbContext db) : IDriverCatalogRep
                 throw new ConflictException("Cùng phiên bản phần mềm thiết bị nhưng thông tin khả năng khác nhau.");
         }
         var changed = row is null || row.ManifestHash != m.Hash || row.DemoMode != m.DemoMode;
-        if (row is null) { row = new() { GatewayId = gatewayId, SourceGatewayId = sourceGatewayId, BoardType = m.BoardType }; db.GatewayDriverReports.Add(row); }
-        row.FirmwareVersion = m.FirmwareVersion; row.ManifestHash = m.Hash; row.ManifestJson = m.Json;
+        if (row is null)
+        {
+            row = new() { GatewayId = gatewayId, SourceGatewayId = sourceGatewayId, BoardType = m.BoardType, ManifestJson = m.Json };
+            db.GatewayDriverReports.Add(row);
+        }
+        else
+        {
+            var tracked = db.GatewayDriverReports.Local.FindEntry(row.Id);
+            if (tracked is null) db.GatewayDriverReports.Attach(row);
+            else row = tracked.Entity;
+            if (row.ManifestHash != m.Hash) row.ManifestJson = m.Json;
+        }
+        row.FirmwareVersion = m.FirmwareVersion; row.ManifestHash = m.Hash;
         row.DemoMode = m.DemoMode; if (now > row.LastReportedAt) row.LastReportedAt = now;
         if (changed) db.DriverCatalogAudits.Add(new() { Action = "REPORTED", GatewayId = gatewayId, SourceGatewayId = sourceGatewayId,
             BoardType = m.BoardType, FirmwareVersion = m.FirmwareVersion, ManifestHash = m.Hash,

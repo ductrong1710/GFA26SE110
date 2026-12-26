@@ -18,42 +18,6 @@ public sealed class InventoryApiTests(ApiFactory factory)
     private const string Png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=";
 
     [Fact]
-    public async Task HidingIssuedSkuPreservesSerialAndPreventsDeletionOrReconfiguration()
-    {
-        using var admin = factory.CreateApiClient();
-        var login = await Data(await admin.PostAsJsonAsync("/api/auth/login",
-            new { email = "admin@example.com", password = "Test-password-123!" }));
-        admin.DefaultRequestHeaders.Authorization = new("Bearer", login.GetProperty("accessToken").GetString());
-        var sku = Guid.NewGuid().ToString("N").ToUpperInvariant();
-        var entry = new { sku, batchCode = "LOT", title = "Cảm biến", deploymentRole = "SENSOR", driverCode = "DHT11",
-            measurements = new[] { "air_temperature", "air_humidity" }, technicalSpecifications = "DHT11",
-            image = new { contentType = "image/png", dataBase64 = Png } };
-        await Data(await admin.PostAsJsonAsync(Root + "/imports", new { quantity = 1, newType = true, entries = new[] { entry } }));
-        await using var scope = factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var type = await db.Set<InventoryDeviceType>().SingleAsync(x => x.Sku == sku);
-        var device = await db.Set<InventoryDevice>().SingleAsync(x => x.ProductId == type.Id);
-        var code = device.DeviceCode;
-        var post = await Data(await admin.PostAsJsonAsync("/api/admin/public-devices", new {
-            expectedRevision = 0, inventoryDeviceTypeId = type.Id, title = entry.title, body = "DHT11", kind = "DEVICE",
-            estimatedMonthlyRentVnd = 12000, publishOnSave = true, confirmSpecifications = true, entry.technicalSpecifications }));
-        device.Status = InventoryDeviceStatus.Issued;
-        await db.SaveChangesAsync();
-        var url = "/api/admin/public-devices/" + post.GetProperty("id").GetInt32();
-        await Data(await admin.PostAsJsonAsync(url + "/unpublish", new { expectedRevision = 1 }));
-        var product = Root + "/products/" + type.Id;
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.DeleteAsync(product)).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(product,
-            new { entry.title, entry.measurements, driverCode = "SOIL_MOISTURE" })).StatusCode);
-        await db.Entry(device).ReloadAsync();
-        await db.Entry(type).ReloadAsync();
-        Assert.Equal(InventoryDeviceStatus.Issued, device.Status);
-        Assert.Equal(code, device.DeviceCode);
-        Assert.Equal("DHT11", type.DriverCode);
-        Assert.True(type.Active);
-    }
-
-    [Fact]
     public async Task AdminCategoriesShareCodesWithWorkbookAndKeepSkuLinks()
     {
         using var admin = factory.CreateApiClient();
@@ -494,13 +458,12 @@ public sealed class InventoryApiTests(ApiFactory factory)
         {
             title = "Máy đo cập nhật", measurements = new[] { "Độ pH đất", "  Độ   dẫn điện " }
         });
-        Assert.Equal(HttpStatusCode.Conflict, edit.StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.DeleteAsync(Root + $"/products/{typeId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, edit.StatusCode);
         Assert.Equal(sku.ToUpperInvariant(), (await Type()).GetProperty("sku").GetString());
         Assert.Equal(image.ToArray(), await admin.GetByteArrayAsync(Root + $"/products/{typeId}/image"));
         var updated = (await Data(await visitor.GetAsync(publicPath))).EnumerateArray()
             .Single(item => item.GetProperty("id").GetInt32() == id);
-        Assert.Equal("Monitor", updated.GetProperty("title").GetString());
+        Assert.Equal("Máy đo cập nhật", updated.GetProperty("title").GetString());
         Assert.Equal(15000m, updated.GetProperty("estimatedMonthlyRentVnd").GetDecimal());
         Assert.Equal(image.ToArray(), await visitor.GetByteArrayAsync(publicPath + $"/{id}/image"));
         using var engineer = factory.CreateApiClient();
@@ -512,7 +475,7 @@ public sealed class InventoryApiTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
         var rental = await Data(await engineer.GetAsync("/api/consultations/rental-catalog"));
         var offered = Assert.Single(rental.EnumerateArray(), row => row.GetProperty("id").GetInt32() == id);
-        Assert.DoesNotContain("Độ dẫn điện", JsonSerializer.Deserialize<string[]>(offered.GetProperty("measurementsJson").GetString()!)!);
+        Assert.Contains("Độ dẫn điện", JsonSerializer.Deserialize<string[]>(offered.GetProperty("measurementsJson").GetString()!)!);
         Assert.Equal(id, offered.GetProperty("publicContentId").GetInt32());
         Assert.Equal(typeId, offered.GetProperty("inventoryDeviceTypeId").GetInt32());
         Assert.Equal(image.ToArray(), await engineer.GetByteArrayAsync($"/api/consultations/rental-catalog/{id}/image"));
@@ -526,19 +489,7 @@ public sealed class InventoryApiTests(ApiFactory factory)
         Assert.Equal(0, await Available());
         Assert.Equal("OUT_OF_STOCK", await Supply());
         Assert.Equal(2, (await Data(await admin.GetAsync(Root + "/history?search=" + sku.ToUpperInvariant()))).GetArrayLength());
-        var detail = Root + $"/devices/{deviceId}";
-        var change = new { supplier = "Smart Farm", note = "Kiểm tra" };
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(detail, change)).StatusCode);
         await Data(await admin.PostAsJsonAsync($"/api/admin/public-devices/{id}/unpublish", new { expectedRevision = 2 }));
-        Assert.Equal(HttpStatusCode.Forbidden, (await engineer.PutAsJsonAsync(detail, change)).StatusCode);
-        (await admin.PutAsJsonAsync(detail, change)).EnsureSuccessStatusCode();
-        var modified = Assert.Single((await Data(await admin.GetAsync(Root + $"/products/{typeId}/devices"))).EnumerateArray());
-        Assert.Equal(change.note, modified.GetProperty("note").GetString());
-        Assert.Equal(device.GetProperty("deviceCode").GetString(), modified.GetProperty("deviceCode").GetString());
-        (await admin.DeleteAsync(Root + $"/products/{typeId}")).EnsureSuccessStatusCode();
-        Assert.Equal(JsonValueKind.Undefined, (await Type()).ValueKind);
-        Assert.Equal(HttpStatusCode.NotFound, (await admin.PutAsJsonAsync(detail, change)).StatusCode);
-        Assert.Equal(3, (await Data(await admin.GetAsync(Root + "/history?search=" + sku.ToUpperInvariant()))).GetArrayLength());
         var publicCatalog = await Data(await visitor.GetAsync(publicPath));
         Assert.DoesNotContain(publicCatalog.EnumerateArray(), item => item.GetProperty("id").GetInt32() == id);
     }

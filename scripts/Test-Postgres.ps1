@@ -12,6 +12,7 @@ param(
     [switch]$BrowserTests,
     [switch]$ManualBrowser,
     [switch]$PaidBrowserTests,
+    [switch]$InstallationSandbox,
     [switch]$VerifyBackup,
     [ValidatePattern('^[a-z0-9-]+\.spec\.js$')][string[]]$BrowserSpec,
     [string]$FrontendPath = '../../FE'
@@ -20,6 +21,16 @@ param(
 $ErrorActionPreference = 'Stop'
 # pg_ctl status uses exit code 3 for a stopped server. Check native exit codes explicitly.
 $PSNativeCommandUseErrorActionPreference = $false
+if ($InstallationSandbox) {
+    if ($BrowserTests -or $PaidBrowserTests -or $ManualBrowser -or $BrowserSpec -or $TestProject -or $Filter -or $VerifyBackup) {
+        throw 'Run the interactive MF01 sandbox separately from automated tests.'
+    }
+    if (5191 -in [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port) {
+        throw 'Port 5191 is busy. Stop the previous sandbox or PaidBrowser run first.'
+    }
+    $PaidBrowserTests = $true
+    if (!$PSBoundParameters.ContainsKey('FrontendPath')) { $FrontendPath = '../FrontEnd' }
+}
 if ($ManualBrowser -and ($BrowserTests -or $PaidBrowserTests -or $BrowserSpec -or $VerifyBackup)) {
     throw 'Select manual browser mode without another browser runner, spec or backup verification.'
 }
@@ -27,7 +38,12 @@ if ($VerifyBackup -and -not $BrowserTests) { throw 'VerifyBackup requires Browse
 if ($BrowserTests -and $PaidBrowserTests) { throw 'Select one browser runner.' }
 if ($TestProject -and ($BrowserTests -or $PaidBrowserTests -or $ManualBrowser)) { throw 'TestProject selects a .NET test project only.' }
 $testTarget = @(if ($TestProject) { "tests/$TestProject/$TestProject.csproj" })
+if ($InstallationSandbox) { $testTarget = @('tests/FarmMonitoring.PaidBrowser/FarmMonitoring.PaidBrowser.csproj') }
 if (-not $PostgresBin) { $PostgresBin = $env:POSTGRES_BIN }
+if ($InstallationSandbox -and !$PostgresBin) {
+    $localBin = Join-Path $PSScriptRoot '../.local/pg18-tools/node_modules/@embedded-postgres/windows-x64/native/bin'
+    if (Test-Path -LiteralPath (Join-Path $localBin 'pg_ctl.exe')) { $PostgresBin = (Resolve-Path -LiteralPath $localBin).Path }
+}
 if (-not $PostgresBin) {
     $initdbCommand = Get-Command initdb.exe -ErrorAction SilentlyContinue
     if ($initdbCommand) { $PostgresBin = Split-Path -Parent $initdbCommand.Source }
@@ -209,6 +225,12 @@ try {
             Email__Enabled = 'false'
             Email__WorkerEnabled = 'false'
         }
+        if ($InstallationSandbox) {
+            $paidEnvironment['VITE_API_PROXY_TARGET'] = $paidEnvironment.E2E_API_URL
+            $paidEnvironment['VITE_API_BASE_URL'] = $null
+            $tools = Join-Path $backendRoot '.local/ffmpeg'
+            if (Test-Path -LiteralPath (Join-Path $tools 'ffmpeg.exe')) { $paidEnvironment['Path'] = "$tools;$env:Path" }
+        }
         $previousPaidEnvironment = @{}
         foreach ($key in $paidEnvironment.Keys) {
             $previousPaidEnvironment[$key] = [Environment]::GetEnvironmentVariable($key)
@@ -218,7 +240,17 @@ try {
         if ($NoRestore) { $paidArgs += '--no-restore' }
         if ($NoBuild) { $paidArgs += '--no-build' }
         try {
-            & $Dotnet @paidArgs -- "$frontend" (Join-Path $frontend playwright.config.js)
+            if ($InstallationSandbox) {
+                $webRoot = Join-Path $runPath 'web'
+                Push-Location -LiteralPath $frontend
+                try {
+                    & node node_modules/vite/bin/vite.js build --mode installation-sandbox --outDir $webRoot
+                    if ($LASTEXITCODE -ne 0) { throw 'Sandbox UI build failed.' }
+                } finally { Pop-Location }
+                & $Dotnet run --project tests/FarmMonitoring.PaidBrowser --no-build --no-restore --configuration $Configuration -- --installation-sandbox $webRoot
+            } else {
+                & $Dotnet @paidArgs -- "$frontend" (Join-Path $frontend playwright.config.js)
+            }
             if ($LASTEXITCODE -ne 0) { throw 'Isolated PayOS-mock browser tests failed.' }
         } finally {
             foreach ($key in $previousPaidEnvironment.Keys) {

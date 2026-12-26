@@ -41,6 +41,8 @@ public static class ApiServiceExtensions
     public static IServiceCollection AddApiServices(this IServiceCollection services)
     {
         services.AddDataProtection();
+        services.AddSingleton<EspPairingSessions>();
+        services.AddScoped<EspPairingService>();
         services.AddScoped<FarmMonitoring.Application.Features.Sensors.DeviceBootstrapService>();
         services.AddScoped<FarmMonitoring.Application.Features.Sensors.InstallationBootstrapService>();
         services.AddScoped<FarmMonitoring.Application.Features.Sensors.IDeviceBootstrapStore,
@@ -148,6 +150,7 @@ public static class ApiServiceExtensions
         services.AddScoped<SensorService>();
         services.AddScoped<EquipmentService>();
         services.AddScoped<GatewayCredentialService>();
+        services.AddScoped<GatewayPairingService>();
         services.AddScoped<GatewaySensorRegistrationService>();
         services.AddScoped<ThresholdService>();
         services.AddScoped<MissionService>();
@@ -227,8 +230,9 @@ public static class ApiServiceExtensions
                         if (versionClaim is not null && !int.TryParse(versionClaim, out version))
                         { context.Fail("Phiên đăng nhập không hợp lệ."); return; }
                         var repository = context.HttpContext.RequestServices.GetRequiredService<FarmMonitoring.Application.Interfaces.IAuthRepository>();
-                        var user = await repository.GetUserByIdAsync(userId, context.HttpContext.RequestAborted);
+                        var user = await repository.GetAccessAsync(userId, context.HttpContext.RequestAborted);
                         if (user is null || user.PasswordVersion != version) context.Fail("Phiên đăng nhập đã bị thu hồi.");
+                        else context.HttpContext.Items[CurrentRoleHandler.ValidatedAccess] = user;
                     },
                     OnChallenge = async context =>
                     {
