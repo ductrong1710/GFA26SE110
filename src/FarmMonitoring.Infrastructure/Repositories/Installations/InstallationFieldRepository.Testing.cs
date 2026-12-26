@@ -210,9 +210,8 @@ public sealed partial class InstallationFieldRepository
             }
             var devices = await DevicesAsync(scope, layout, ct);
             var uavs = devices.Where(d => d.ZoneId is null && d.DeploymentRole == "UAV" && d.LineId.HasValue).ToArray();
-            if (uavs.Length != 1 || !layout.Lines.Any(l => l.Id == uavs[0].LineId && l.DeploymentRole == "UAV" && l.Quantity == 1))
-                throw new ConflictException("Cần đúng một UAV đã cấp phát cho công việc trước khi tạo dữ liệu mẫu.");
-            sampleUav = uavs[0].SerialId;
+            if (uavs.Length == 1 && layout.Lines.Any(l => l.Id == uavs[0].LineId && l.DeploymentRole == "UAV" && l.Quantity == 1))
+                sampleUav = uavs[0].SerialId;
         }
         else if (!await db.Gateways.AnyAsync(g => g.Id == gatewayId && g.Uav != null && g.Uav.IsActive, ct) ||
             CanLinkFarm(scope, layout) && gateways[0].View.MountedOnUavSerialId is null)
@@ -224,14 +223,30 @@ public sealed partial class InstallationFieldRepository
             """).AsNoTracking().AnyAsync(ct);
         if (competing || await FlightReservation.Active(db, now).AnyAsync(x => x.GatewayId == gatewayId, ct))
             throw new ConflictException("UAV Gateway đang được giữ cho một lượt bay khác.");
-        var rows = await DeviceConfigurationRows(gatewayId).Where(x => x.JobId == jobId && x.Registration.UavGatewayId == gatewayId)
+        // A saved wiring plan is enough to preview readings. Flight checks still use DeviceConfigurationRows.
+        var source = sample ? Configurations.AsNoTracking().Include(x => x.Registration).ThenInclude(r => r.SensorGateway)
+            .Where(x => x.ServicePlanId == null && x.SupersededAt == null && x.HardwareInvalidatedAt == null &&
+                x.Registration.RevokedAt == null && x.SensorGatewaySetup.ReleasedAt == null && x.UavGatewaySetup.ReleasedAt == null)
+            : DeviceConfigurationRows(gatewayId);
+        var rows = await source.Where(x => x.JobId == jobId && x.Registration.UavGatewayId == gatewayId)
             .OrderBy(x => x.Id).ToArrayAsync(ct);
         var configurations = new List<FieldConfigurationVersion>();
         var channels = new List<InstallationTestChannel>();
         foreach (var row in rows)
         {
             var version = ConfigurationView(row);
-            if (!sample && (version.Configuration.MountedUavId is null || row.UavGatewayAcknowledgedAt is null ||
+            if (sample)
+            {
+                var cluster = version.Configuration;
+                if (!cluster.WiringValidated || cluster.FarmId != scope.Request.FarmId ||
+                    !layout.Zones.Any(z => z.Id == cluster.ZoneId) ||
+                    !assets.Any(a => a.Setup.Id == row.SensorGatewaySetupId && a.View.Kind == "SENSOR_GATEWAY" &&
+                        a.View.SerialId == cluster.SensorGatewaySerialId && a.View.ZoneId == cluster.ZoneId) ||
+                    cluster.Sensors.Any(s => !assets.Any(a => a.Setup.Id == s.SetupId && a.View.SerialId == s.SerialId &&
+                        a.View.Kind == "SENSOR" && a.View.ZoneId == cluster.ZoneId)))
+                    throw new ConflictException("Cấu hình cảm biến không còn khớp thiết bị và khu vực đã lưu.");
+            }
+            else if ((version.Configuration.MountedUavId is null || row.UavGatewayAcknowledgedAt is null ||
                 ((scope.Crop is not null || version.Configuration.SetupSensors is null) && row.SensorGatewayAcknowledgedAt is null)) ||
                 !version.Configuration.WiringValidated || !await ConfigurationCurrentAsync(row, now, ct))
                 throw new ConflictException("Cần cấu hình hợp lệ và Raspberry Pi xác nhận đúng phiên bản trước khi bay.");
@@ -248,8 +263,10 @@ public sealed partial class InstallationFieldRepository
                     if (!binding.TryGetValue(channel.ChannelCode, out var bound))
                         throw new ConflictException("Kênh trong cấu hình chưa được gắn hợp lệ.");
                     channels.Add(new(bound.Id, row.Id, sensor.SerialId, channel.ChannelCode, channel.MeasurementCode,
-                        channel.MeasurementCode == "soil_moisture" ? null : bound.Unit,
-                        assets.FirstOrDefault(asset => asset.Setup.Id == sensor.SetupId)?.View.Name));
+                        sample ? channel.MeasurementCode == "air_temperature" ? "°C" : "%" :
+                            channel.MeasurementCode == "soil_moisture" ? null : bound.Unit,
+                        assets.FirstOrDefault(asset => asset.Setup.Id == sensor.SetupId)?.View.Name,
+                        sample ? row.Registration.SensorGateway.Name : null));
                 }
             }
         }
@@ -274,10 +291,10 @@ public sealed partial class InstallationFieldRepository
             if (!sample && layout.Survey is not null && (assets.All(a => a.View.Kind != "UAV") || gateways[0].View.MountedOnUavSerialId is null ||
                 layout.Lines.Where(l => l.ZoneId == null).Any(l => assets.Count(a => a.Setup.StockSerial.LineKey == l.Id) != l.Quantity)))
                 throw new ConflictException("Xác nhận đủ thiết bị cấp Farm và kiểm tra liên kết UAV với Raspberry Pi.");
-            if (partial || configurations.Any(c => c.Configuration.SetupSensors is null || !AutomaticWiring.Matches(c.Configuration, wiring)) ||
+            if (partial || configurations.Any(c => (!sample && c.Configuration.SetupSensors is null) || !AutomaticWiring.Matches(c.Configuration, wiring)) ||
                 configurations.Sum(c => c.Configuration.Sensors.Length) != wiring.Length)
                 throw new ConflictException("Cần xác nhận đủ vị trí và cấu hình đúng đấu nối hiện tại trước khi bay.");
-            if (!await db.Set<GatewayCredential>().AnyAsync(c => c.GatewayId == gatewayId && c.IsActive && c.RevokedAt == null, ct))
+            if (!sample && !await db.Set<GatewayCredential>().AnyAsync(c => c.GatewayId == gatewayId && c.IsActive && c.RevokedAt == null, ct))
                 throw new ConflictException("Raspberry Pi thiếu credential hoạt động. Liên hệ quản trị viên.");
         }
         var attempt = new InstallationTestAttempt

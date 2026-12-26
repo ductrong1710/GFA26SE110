@@ -1405,6 +1405,8 @@ Theo [MF01-UC-016](MF01_BUSINESS_WORKFLOWS.md), mỗi Pi chỉ có một phiên 
 
 ### MF01 – Giới hạn dữ liệu mô phỏng
 
+Lượt mẫu chỉ lấy cảm biến và kênh đo đã gắn trong cấu hình của công việc. DHT11 có nhiệt độ và độ ẩm không khí, SOIL_MOISTURE có độ ẩm đất. Không đòi thiết bị kết nối, tín hiệu ACK hoặc bay thật để tạo mẫu. Vẫn đối chiếu thiết bị, Zone và chân đấu nối đã lưu. Cấu hình cũ thiếu SetupSensors chỉ được dùng tạo mẫu nếu sơ đồ đấu nối khớp. Kết quả có nhãn giả lập và không được ghi vào luồng số liệu vận hành.
+
 Development cho phép KTV được phân công tạo số liệu mẫu cho mọi công việc lắp mới đủ điều kiện. InstallationSimulation__AcceptanceEnabled=true cho phép chủ trại nghiệm thu mẫu sau khi xác nhận rủi ro, sau đó Admin có thể chủ động tạo liên kết PayOS thật. Duyệt phương án, giữ kho, nghiệm thu và tác vụ nền không tự tạo đơn trên Development. Giữ kiểm tra quyền, hợp đồng, đặt cọc, số tiền và đối soát. Lượt mẫu không chứng minh kiểm thử phần cứng và không kích hoạt quyền thuê, kể cả khi đã thu đủ. Các điều kiện bay thật và kiểm thử IoT giữ nguyên. Xem MF01_BUSINESS_WORKFLOWS.md.
 
 ## Tái cấp phát bộ thu

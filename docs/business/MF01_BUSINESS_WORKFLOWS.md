@@ -3599,7 +3599,9 @@ Chỉ dùng khi phát triển. Từ thư mục BackEnd, chạy `./scripts/Test-P
 
 ### Thử báo cáo ngay trên dữ liệu Development
 
-KTV được phân công có thể chọn **Kiểm thử → Kiểm thử lắp đặt → Tạo dữ liệu mẫu** trên Development cho mọi công việc lắp mới đủ điều kiện đang thực hiện. Không lọc theo ID. Xác nhận trong hộp thoại ghi vào database của Backend. Cần đủ serial được cấp, Raspberry Pi đã xác nhận, các bộ thu và cảm biến đã lưu đúng cấu hình, vị trí và đấu nối. Kết thúc phiên mặt đất đang chạy trước. Không thay thế lượt kiểm thử thật trong cùng chuyến.
+1. Trên Development, KTV được phân công mở công việc lắp mới đang thực hiện, chọn **Kiểm thử → Kiểm thử lắp đặt → Tạo dữ liệu mẫu**. Cần đủ serial, vị trí và cấu hình đấu nối đã lưu. Không cần thiết bị thật trực tuyến. Kết thúc phiên mặt đất đang chạy trước. Không thay thế lượt kiểm thử thật trong cùng chuyến.
+2. Xác nhận để lưu vào database Development. Nếu cấu hình không khớp, kiểm tra Gateway, cảm biến và chân nối trong từng Zone trước khi thử lại.
+3. Xem số đo, đơn vị, giờ ghi nhận và trạng thái theo từng Gateway trong mỗi Zone. Tải lại trang để xem lượt đã lưu. Đã kiểm tra trên Job #2 với hai Zone, hai Gateway và ba DHT11, đủ sáu số đo sau khi tải lại.
 
 Lượt Simulated dùng dữ liệu mẫu theo kênh, giữ nguyên mốc bay và trạng thái phần cứng. KTV có thể lập báo cáo sau khi đủ xác minh và ranh giới. Nộp báo cáo vẫn cần ảnh. Admin có thể trả hoặc duyệt để xem luồng tiếp theo. Đây là thay đổi trực tiếp trên công việc, bao gồm thông báo. Nên trả báo cáo nếu cần kiểm thử thật tiếp.
 

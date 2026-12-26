@@ -2351,6 +2351,8 @@ Chỉ trong Development và Testing, Backend cho phép ngoại lệ với Farm c
 
 Trả InstallationTestView có state Simulated. Lượt lưu trong installation_test_attempts của database đang cấu hình. Lặp executionId trả lại kết quả cũ. Cùng chuyến và cấu hình còn hiệu lực dùng lại lượt mẫu. Không phát lệnh bay, sửa ACK, ghi SensorReadings hoặc thay đổi phiên IoT. Endpoint /tests/mock của PaidBrowser vẫn chỉ dành cho fixture độc lập.
 
+Với lượt mẫu, snapshot.channels chứa gatewayName, deviceName và unit. Đối chiếu configurationId và serialId với snapshot.configurations để hiển thị đúng Zone, Gateway, serial và signalPin. Dùng results[].target.measurements[].channelId để tìm value và measuredAt trong observations. GET /api/installation-jobs/{jobId}/field-work/tests đọc lại cùng kết quả sau khi tải trang. Lượt cũ thiếu gatewayName có thể dùng nodeCode để nhận diện.
+
 #### Nghiệm thu mẫu có thanh toán thật
 
 GET /api/installation-acceptances/{jobId} trả sampleBasis và canAcceptSample. Chỉ hiển thị xác nhận mẫu khi canDecide và canAcceptSample đúng. POST /api/installation-acceptances/{jobId}/decision giữ roundId, reportRevision, agree, note và các trường phản ánh. Riêng agree=true cho báo cáo mẫu yêu cầu thêm acknowledgeSamplePayment=true. Thiếu xác nhận trả 400. Chỉ đúng chủ trại mới được quyết định. Ngoài phạm vi trả 403. Sai phiên bản hoặc chưa bật InstallationSimulation__AcceptanceEnabled=true trên Development trả 409. Không yêu cầu cờ này với báo cáo thật hoặc phản ánh.
