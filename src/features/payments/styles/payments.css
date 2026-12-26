@@ -1,0 +1,10 @@
+.payments-list > .app-ui-filter-bar,
+.payments-list > .app-ui-data-table {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.payments-list .app-ui-table-scroll { border-top: 1px solid var(--ui-border); }
+.payments-list table { min-width: 900px; }
+.payments-list .payment-detail-link { width: var(--ui-control-height); padding: 0; }
