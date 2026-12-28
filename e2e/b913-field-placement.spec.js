@@ -525,6 +525,11 @@ test('Admin compares report wiring and archived readings without expanding rows'
   view.reports = [report]
   view.canReview = true
   view.status = 'REPORT_SUBMITTED'
+  const reviews = []
+  await page.route('**/field-work/reports/review', route => {
+    reviews.push(route.request().postDataJSON())
+    return route.fulfill({ status: 204 })
+  })
   await page.route('**/api/admin/installation-reports/41/9', route => route.fulfill({ json: { success: true, data: { ...report, technicianName: 'Nguyễn Văn An' } } }))
   await page.route('**/field-work/reports/9', route => route.fulfill({ json: { success: true, data: {
     ...view, report, trip, farmName: 'Farm A', images: [], arrivalImages: [], tests, basisTestId: 2,
@@ -542,13 +547,22 @@ test('Admin compares report wiring and archived readings without expanding rows'
     await page.screenshot({ path: info.outputPath('report-card-' + width + '.png') })
     await expect(page.getByRole('button', { name: 'Duyệt kỹ thuật' })).toBeEnabled()
     await page.locator('.field-report').screenshot({ path: info.outputPath('wiring-' + width + '.png') })
+    await page.getByRole('button', { name: 'Yêu cầu chỉnh sửa' }).click()
+    await expect(page.getByRole('button', { name: 'Xác nhận', exact: true })).toBeDisabled()
+    await page.getByLabel('Lý do yêu cầu chỉnh sửa').fill('Kiểm tra ảnh')
+    await page.getByRole('button', { name: 'Hủy', exact: true }).click()
     await page.getByRole('button', { name: 'Kết quả kiểm thử' }).click()
     await expect(page.getByText('64 %')).toBeVisible()
     await page.locator('.report-tests').screenshot({ path: info.outputPath('tests-' + width + '.png') })
     await page.getByRole('button', { name: 'Lần 1', exact: true }).click()
     await expect(page.getByText('63 %')).toBeVisible()
     await expect(page.getByText('64 %')).toHaveCount(0)
+    await page.getByRole('navigation', { name: 'Nội dung báo cáo' }).getByText('Báo cáo', { exact: true }).click()
+    await page.getByRole('button', { name: 'Duyệt kỹ thuật' }).click()
+    await expect(page.getByText('Đã duyệt báo cáo.', { exact: true })).toBeVisible()
+    expect(reviews.at(-1)).toMatchObject({ reportId: 9, accept: true, reason: '' })
   }
+  expect(reviews).toHaveLength(3)
   expect(pageErrors).toEqual([])
 })
 
@@ -621,6 +635,12 @@ test('Technician starts the return trip while a submitted report awaits review',
   await page.goto(jobUrl)
   await expect(page.getByRole('button', { name: 'Bắt đầu quay về' }).first()).toBeVisible()
   await expect(page.getByRole('button', { name: 'Xem báo cáo' }).first()).toBeVisible()
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.getByRole('button', { name: 'Xem báo cáo' }).first().click({ trial: true })
+    await page.locator('.report-versions').screenshot({ animations: 'disabled', path: info.outputPath('versions-' + width + '.png') })
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.screenshot({ path: info.outputPath('submitted.png') })
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 844 })

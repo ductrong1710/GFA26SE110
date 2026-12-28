@@ -1,4 +1,5 @@
 import SnapshotOverview from './SnapshotOverview'
+import Icon from '../../../shared/components/Icon'
 import { reportView } from '../utils/installationReadings'
 import { displayVietnameseTime as time } from '../../../shared/utils/display'
 import EvidenceImages from '../../../shared/components/EvidenceImages'
@@ -15,13 +16,20 @@ import { DeviceGroups, SpareSummary } from './InstallationDeviceGroups.jsx'
 import { ShortageList, FaultList } from './FieldFaults.jsx'
 
 export function ReportVersionList({ rows, trips, action }) {
-  return <ul className="app-ui-actions" style={{ listStyle: 'none', padding: 0 }}>
+  return <ul className="report-versions">
     {rows.map(row => <li key={row.id}>
-      <strong>Phiên bản {row.revision}</strong>
-      <p>{trips && 'Chuyến ' + (trips.find(item => item.id === row.tripId)?.number ?? '—') + ' · '}{time(row.createdAt)}</p>
-      <p>{row.complete ? 'Hoàn thành' : 'Chưa hoàn thành'} · {reportStatus[row.status]}</p>
+      <div className="report-version-info">
+        <Icon name="report" size={22} />
+        <div><strong>Phiên bản {row.revision}</strong>
+          <p>{trips && 'Chuyến ' + (trips.find(item => item.id === row.tripId)?.number ?? '—') + ' · '}{time(row.createdAt)}</p>
+        </div>
+      </div>
+      <div className="report-version-state">
+        <span>{row.complete ? 'Hoàn thành' : 'Chưa hoàn thành'}</span>
+        <strong data-status={row.status}>{reportStatus[row.status]}</strong>
+      </div>
+      <div className="report-version-action">{action(row)}</div>
       {row.reviewNote && <p>{row.reviewNote}</p>}
-      {action(row)}
     </li>)}
   </ul>
 }

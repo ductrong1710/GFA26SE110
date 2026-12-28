@@ -142,20 +142,19 @@ function FieldReportDetail({ path, jobId, reportId, params, technicianName }) {
   const canReview = current?.canReview && current.status === 'REPORT_SUBMITTED' &&
     current.reports[0]?.id === row?.report.id && row?.report.status === 'PENDING'
 
-  function start(accept) {
+  function requestChanges() {
     setReason('')
     setError('')
-    setDecision({ accept, revision: current.revision })
+    setDecision({ revision: current.revision })
   }
-  async function review(event) {
-    event.preventDefault()
-    if (!canReview || !decision || pending) return
+  async function review(accept) {
+    if (!canReview || pending || (accept ? row.actualGeometry?.changesAgreedScope : !decision || !reason.trim())) return
     setPending(true); setError('')
     try {
       await api.request(path + '/reports/review', { method: 'POST', retry: false, toast: false, body: {
-        reportId: row.report.id, expectedRevision: decision.revision, accept: decision.accept, reason,
+        reportId: row.report.id, expectedRevision: accept ? current.revision : decision.revision, accept, reason: accept ? '' : reason.trim(),
       } })
-      setNotice(decision.accept ? 'Đã duyệt báo cáo.' : 'Đã trả lại báo cáo để chỉnh sửa.')
+      setNotice(accept ? 'Đã duyệt báo cáo.' : 'Đã trả lại báo cáo để chỉnh sửa.')
       setDecision(null); view.reload(); detail.reload()
     } catch (err) {
       setError(err.message)
@@ -183,18 +182,18 @@ function FieldReportDetail({ path, jobId, reportId, params, technicianName }) {
       <FieldReportContent data={row} technicianName={technicianName} serverTime={current?.serverTime ?? row.report.createdAt} area={area} />
       {area === 'progress' && current?.trips.find(trip => trip.id === row.trip.id)?.returnedAt &&
         <p>Đã xác nhận về trụ sở {time(current.trips.find(trip => trip.id === row.trip.id).returnedAt)}</p>}
-      {area === 'reports' && canReview && (decision ? <form className="management-form" onSubmit={review}>
-        <label>{decision.accept ? 'Ghi chú xử lý' : 'Lý do yêu cầu chỉnh sửa'}
-          <textarea value={reason} onChange={event => setReason(event.target.value)} maxLength={2000} required={!decision.accept} />
+      {area === 'reports' && canReview && (decision ? <form className="management-form" onSubmit={event => { event.preventDefault(); review(false) }}>
+        <label>Lý do yêu cầu chỉnh sửa
+          <textarea value={reason} onChange={event => setReason(event.target.value)} maxLength={2000} required disabled={pending} />
         </label>
         <div className="app-ui-actions">
           <button className={button} type="button" onClick={() => setDecision(null)} disabled={pending}>Hủy</button>
-          <button className={button + ' app-ui-button--primary'} disabled={pending || !decision.accept && !reason.trim()}>Xác nhận</button>
+          <button className={button + ' app-ui-button--primary'} disabled={pending || !reason.trim()}>Xác nhận</button>
         </div>
       </form> : <div className="app-ui-actions">
-        <button className={button + ' app-ui-button--primary'} type="button" disabled={row.actualGeometry?.changesAgreedScope}
-          onClick={() => start(true)}>{row.report.complete ? 'Duyệt kỹ thuật' : 'Xác nhận và xử lý bổ sung'}</button>
-        <button className={button} type="button" onClick={() => start(false)}>Yêu cầu chỉnh sửa</button>
+        <button className={button + ' app-ui-button--primary'} type="button" disabled={pending || row.actualGeometry?.changesAgreedScope}
+          onClick={() => review(true)}>{pending ? 'Đang xử lý…' : row.report.complete ? 'Duyệt kỹ thuật' : 'Xác nhận và xử lý bổ sung'}</button>
+        <button className={button} type="button" disabled={pending} onClick={requestChanges}>Yêu cầu chỉnh sửa</button>
       </div>)}
     </section></>}
     {current?.reports.length > 0 && <section className="admin-report-history"><h2>Lịch sử phiên bản</h2><ReportVersionList rows={current.reports}

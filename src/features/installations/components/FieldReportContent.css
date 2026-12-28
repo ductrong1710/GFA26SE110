@@ -17,7 +17,32 @@
 }
 .admin-report-history { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--ui-border); }
 .admin-report-history h2 { font-size: 16px; font-weight: 700; margin-bottom: 12px; }
-.admin-report-history li { padding-right: 20px; }
+.report-versions { display: grid; gap: 10px; padding: 0; margin: 16px 0 0; list-style: none; container-type: inline-size; }
+.report-versions > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  padding: 14px 16px;
+  background: #f6f9f7;
+  border: 1px solid #dce9e1;
+  border-radius: 12px;
+}
+.report-versions > li > p { width: 100%; overflow-wrap: anywhere; }
+.report-version-info, .report-version-state { display: flex; align-items: center; gap: 10px; }
+.report-version-info { margin-right: auto; }
+.report-version-info svg { color: #146748; }
+.report-version-info p, .report-version-state { color: #476156; font-size: 13px; }
+.report-version-state { flex-wrap: wrap; }
+.report-version-state strong { padding: 4px 10px; border-radius: 12px; color: #116246; background: #e1f2e9; }
+.report-version-state [data-status="PENDING"] { color: #874800; background: #fff0d5; }
+.report-version-state [data-status="RETURNED"] { color: #a33121; background: #ffe7e4; }
+.report-version-action .app-ui-button { display: inline-flex; justify-content: center; align-items: center; gap: 8px; white-space: nowrap; }
+.report-version-action [aria-current] { color: #126449; font-weight: 600; }
+@container (max-width: 670px) {
+  .report-version-action, .report-version-action .app-ui-button { width: 100%; }
+  .report-version-state { width: 100%; gap: 6px; }
+}
 @media (max-width: 680px) {
   .admin-installation-report > .app-ui-card-body { padding: 14px; }
   .admin-report-heading > div:first-child { width: 100%; }

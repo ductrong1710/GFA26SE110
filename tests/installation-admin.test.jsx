@@ -110,9 +110,10 @@ it('loads the selected field snapshot and retains the report list filters', asyn
   expect(screen.getByRole('link', { name: 'Báo cáo lắp đặt' }).getAttribute('href')).toBe('/app/installation-reports?search=V&status=PENDING&page=2')
   fireEvent.click(screen.getByRole('button', { name: 'Yêu cầu chỉnh sửa' }))
   expect(screen.getByRole('button', { name: 'Xác nhận' }).disabled).toBe(true)
+  fireEvent.change(screen.getByLabelText('Lý do yêu cầu chỉnh sửa'), { target: { value: 'Kiểm tra lại' } })
   fireEvent.click(screen.getByRole('button', { name: 'Hủy' }))
   fireEvent.click(screen.getByRole('button', { name: 'Duyệt kỹ thuật' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }))
+  expect(screen.queryByLabelText('Ghi chú xử lý')).toBeNull()
   expect(await screen.findByText('Đã duyệt báo cáo.')).toBeTruthy()
   expect(request).toHaveBeenCalledWith('/api/installation-jobs/3/field-work/reports/review', expect.objectContaining({
     method: 'POST', body: { reportId: 9, expectedRevision: 7, accept: true, reason: '' },

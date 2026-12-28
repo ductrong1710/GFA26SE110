@@ -502,8 +502,8 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       {view.reportReadiness && <ReportReadiness view={view} goToWork={goToWork} />}
       {view.canWork && reportable && view.canComplete && missingVerification && <p role="status">Hoàn tất các mục xác minh bắt buộc trước khi gửi báo cáo hoàn chỉnh.</p>}
       {view.reports.length ? <ReportVersionList rows={view.reports} trips={view.trips} action={row =>
-        view.canReview ? <Link className={button} to={'/app/installation-reports/' + job.id + '/' + row.id}>Xem báo cáo</Link>
-          : <button className={button} type="button" onClick={() => setReportId(row.id)}>Xem báo cáo</button>} />
+        view.canReview ? <Link className={primary} to={'/app/installation-reports/' + job.id + '/' + row.id}>Xem báo cáo <Icon name="arrowRight" size={18} /></Link>
+          : <button className={primary} type="button" onClick={() => setReportId(row.id)}>Xem báo cáo <Icon name="arrowRight" size={18} /></button>} />
         : <p className="installation-report-empty">Chưa có báo cáo đã gửi.</p>}
     </SectionCard>}
 

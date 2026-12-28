@@ -121,7 +121,6 @@ try {
       await navigation.getByRole('button', { name: 'Báo cáo', exact: true }).click()
       if (width === 390) {
         await page.getByRole('button', { name: 'Duyệt kỹ thuật', exact: true }).click()
-        await page.getByRole('button', { name: 'Xác nhận', exact: true }).click()
         await expect(page.getByRole('status').filter({ hasText: 'Đã duyệt báo cáo' })).toBeVisible()
       }
       await context.close()
