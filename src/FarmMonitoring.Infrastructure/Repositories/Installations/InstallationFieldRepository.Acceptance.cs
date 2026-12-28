@@ -123,7 +123,7 @@ public sealed partial class InstallationFieldRepository
             (await ZoneExpansionRepository.ForProposalAsync(db, req.ProposalId, ct))?.Id,
             test?.Results?.Count(result => result.Status == InstallationTestSensorStatus.Passed), test?.Results?.Length,
             req.CropConversionEstimate?.ConversionId, snapshot.CropActions, test?.State == InstallationTestState.Simulated,
-            canDecide && test?.State == InstallationTestState.Simulated && AllowsSamplePayment(jobId));
+            canDecide && test?.State == InstallationTestState.Simulated && AllowsSamplePayment(jobId, test.Snapshot.SampleDevices != null));
     }
 
     private async Task<AcceptanceDevice[]> AcceptanceDevicesAsync(int farmId, int jobId, FieldDevice[] main,
@@ -180,7 +180,7 @@ public sealed partial class InstallationFieldRepository
         var sample = snapshot.Tests?.Any(t => t.Id == snapshot.BasisTestId && t.State == InstallationTestState.Simulated) == true;
         if (input.Agree && sample)
         {
-            if (!AllowsSamplePayment(jobId))
+            if (!AllowsSamplePayment(jobId, HasInventorySampleBasis(report.FieldSnapshotJson)))
                 throw new ConflictException("Chưa bật nghiệm thu và thanh toán cho báo cáo mẫu của công việc này.");
             if (!input.AcknowledgeSamplePayment)
                 throw new ValidationException("Cần xác nhận báo cáo dùng dữ liệu mẫu và PayOS có thể thu tiền thật.");

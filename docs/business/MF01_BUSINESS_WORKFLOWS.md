@@ -3601,19 +3601,33 @@ Chỉ dùng khi phát triển. Từ thư mục BackEnd, chạy `./scripts/Test-P
 
 ### Thử báo cáo ngay trên dữ liệu Development
 
+Khi chưa lưu đấu nối hoặc cấu hình nào, Development bật InstallationSimulation__Enabled cho phép dùng thiết bị đã cấp phát để lập báo cáo mẫu. Khi đã có đấu nối hoặc cấu hình, chỉ dùng mẫu theo cấu hình đã lắp. Cần hoàn thiện cấu hình nếu còn thiếu. Tắt Enabled để ngừng tạo và sử dụng mẫu.
+
+**Mẫu theo cấu hình**
+
 1. Trên Development, KTV được phân công mở công việc lắp mới đang thực hiện, chọn **Kiểm thử → Kiểm thử lắp đặt → Tạo dữ liệu mẫu**. Cần đủ serial, vị trí và cấu hình đấu nối đã lưu. Không cần thiết bị thật trực tuyến. Kết thúc phiên mặt đất đang chạy trước. Không thay thế lượt kiểm thử thật trong cùng chuyến.
 2. Xác nhận để lưu vào database Development. Nếu cấu hình không khớp, kiểm tra Gateway, cảm biến và chân nối trong từng Zone trước khi thử lại.
 3. Xem số đo, đơn vị, giờ ghi nhận và trạng thái theo từng Gateway trong mỗi Zone. Tải lại trang để xem lượt đã lưu. Đã kiểm tra trên Job #2 với hai Zone, hai Gateway và ba DHT11, đủ sáu số đo sau khi tải lại.
 
 Lượt Simulated dùng dữ liệu mẫu theo kênh, giữ nguyên mốc bay và trạng thái phần cứng. KTV có thể lập báo cáo sau khi đủ xác minh và ranh giới. Nộp báo cáo vẫn cần ảnh. Admin có thể trả hoặc duyệt để xem luồng tiếp theo. Đây là thay đổi trực tiếp trên công việc, bao gồm thông báo. Nên trả báo cáo nếu cần kiểm thử thật tiếp.
 
+**Mẫu từ kho**
+
+Trên Development, `InstallationSimulation__Enabled=true` (mặc định trong appsettings.Development.json) thay quy tắc giới hạn tạo mẫu theo một JobId và yêu cầu thiết lập phần cứng trước. Áp dụng cho mọi mã công việc lắp mới MF01 thông thường. Các luồng bổ sung hợp đồng, mở rộng Zone, chuyển đổi cây trồng và dịch vụ giữ quy tắc riêng.
+
+1. Sau khi nhận đủ thiết bị theo phương án đã duyệt, KTV được phân công khởi hành, xác nhận đến nơi và bắt đầu lắp đặt. Kết thúc phiên IoT mặt đất đang chạy trước. Không thay thế lượt bay thật của cùng chuyến.
+2. Mở **Thiết bị → Đến phần tạo dữ liệu mẫu** hoặc **Kiểm thử → Kiểm thử lắp đặt → Tạo dữ liệu mẫu** rồi xác nhận ghi vào database hiện tại. Backend dùng sê-ri đã cấp theo từng dòng, loại trừ hàng dự phòng, lỗi hoặc đã trả. Có thể bỏ qua đo ranh giới, xác minh thực địa, vị trí, đấu nối, khóa Pi, ACK, ghép UAV và kiểm thử phần cứng. Hệ thống giữ nguyên dữ liệu lắp đặt thực tế.
+3. Chọn **Chuyển sang báo cáo**. KTV vẫn gửi ảnh, nộp báo cáo và thực hiện thủ tục quay về. Admin duyệt hoặc trả như thường lệ. Lượt Simulated không ghi nhận bay, đồng bộ ranh giới hay cấp quyền vận hành. Các sai lệch thực tế đã ghi nhận vẫn phải được xử lý. Khi thay đổi cấp phát, hệ thống kiểm tra lại căn cứ báo cáo. Tắt cờ để ngừng tạo và dùng lượt mẫu kho làm căn cứ hoàn thành. Lịch sử vẫn được giữ.
+
+TESTED. PostgreSQL tạm kiểm tra hai Zone chưa cấu hình phần cứng, loại trừ thiết bị dự phòng, tạo mẫu lặp, gửi ảnh, duyệt báo cáo, nghiệm thu và đối soát PayOS giả lập. Edge với API mô phỏng kiểm tra hủy, lỗi, thử lại và mở báo cáo ở 390 và 1440 px. UNVERIFIED với hồ sơ người dùng và PayOS thật.
+
 #### Nghiệm thu báo cáo mẫu và thanh toán PayOS trong Development
 
 Chủ nông trại vẫn có thể phản ánh theo quy trình thông thường. Chỉ số liệu cảm biến được mô phỏng.
 
-1. Bật InstallationSimulation__AcceptanceEnabled=true cho API Development hoặc INSTALLATION_SAMPLE_ACCEPTANCE_ENABLED=true trong .env của Docker Compose rồi khởi động lại API. Mặc định chỉ cho phép tạo mẫu, lập và duyệt báo cáo. Production và Staging không cho phép nghiệm thu mẫu.
+1. Bật InstallationSimulation__AcceptanceEnabled=true cho API Development hoặc INSTALLATION_SAMPLE_ACCEPTANCE_ENABLED=true trong .env của Docker Compose rồi khởi động lại API. Mặc định chỉ cho phép tạo mẫu, lập và duyệt báo cáo. Production và Staging không cho phép nghiệm thu mẫu. Cả hai loại mẫu đều cần InstallationSimulation__AcceptanceEnabled=true để nghiệm thu và tạo liên kết PayOS. Mẫu từ kho còn bắt buộc InstallationSimulation__JobId và InstallationSimulation__PaymentJobId cùng khớp công việc. Mẫu theo cấu hình cũng phải khớp cả hai nếu đã khai báo một trong hai mã.
 2. Sau khi Admin duyệt, chủ nông trại có quyền trên đúng Farm mở báo cáo mới nhất, chọn **Xác nhận nghiệm thu**, đọc cảnh báo và đánh dấu đồng ý. Biên bản ghi rõ sử dụng mẫu, khả năng thu tiền thật và giới hạn vận hành. Không khai báo đã kiểm tra phần cứng thật.
-3. Trên Development, Admin bấm **Thanh toán đặt cọc qua PayOS** ở hồ sơ cọc. Sau khi chủ trại ký và nghiệm thu, nếu còn dư nợ, Admin bấm **Thanh toán tiền thuê qua PayOS** trong hợp đồng. Duyệt, giữ kho, nghiệm thu và tác vụ nền không tự tạo đơn. Chủ trại kiểm tra số tiền rồi thanh toán qua liên kết. Chỉ ghi nhận sau xác minh của Backend.
+3. Trên Development, Admin bấm **Thanh toán đặt cọc qua PayOS** ở hồ sơ cọc. Sau khi chủ trại ký và nghiệm thu, nếu còn dư nợ, hệ thống tự tạo liên kết PayOS. Admin chỉ **Cấp lại liên kết thanh toán** khi có lỗi hoặc hết hạn. Chủ trại kiểm tra số tiền rồi thanh toán qua liên kết. Chỉ ghi nhận sau xác minh của Backend.
 4. Có thể đối soát và xem lịch sử thanh toán. Báo cáo mẫu không đủ điều kiện kích hoạt. Kể cả đã thu tiền hoặc số dư bằng 0, hệ thống vẫn không cấp quyền vận hành. Sau nghiệm thu chưa có luồng tự động đổi báo cáo mẫu thành kết quả bay thật.
 
 Ngoại lệ

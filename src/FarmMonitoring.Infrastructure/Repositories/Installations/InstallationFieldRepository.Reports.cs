@@ -53,8 +53,13 @@ public sealed partial class InstallationFieldRepository
     }
 
     // Checkout only needs the basis of the approved report, never its images or observation history.
-    private sealed record ReportTestState(int Id, InstallationTestState State);
+    private sealed record SampleSource(InstallationSampleDevice[]? SampleDevices);
+    private sealed record ReportTestState(int Id, InstallationTestState State, SampleSource? Snapshot);
     private sealed record ReportBasis(int? BasisTestId, ReportTestState[]? Tests);
+
+    internal static bool HasInventorySampleBasis(string? json) =>
+        json is not null && Read<ReportBasis>(json) is { BasisTestId: int id, Tests: { } tests } &&
+        tests.Any(test => test.Id == id && test.Snapshot?.SampleDevices != null);
 
     internal static bool HasSampleBasis(string? json) =>
         json is not null && Read<ReportBasis>(json) is { BasisTestId: int id, Tests: { } tests } &&
@@ -79,6 +84,14 @@ public sealed partial class InstallationFieldRepository
             var testedDevices = ReportDevices(devices, attempt is null ? null : TestView(attempt));
             if (!Complete(layout, testedDevices, actual))
                 return ("Thiết bị chưa đủ hoặc chưa đạt kiểm tra tại chỗ.", "devices");
+            return (null, null);
+        }
+        if (IsInventorySample(attempt))
+        {
+            var snapshot = Read<InstallationTestSnapshot>(attempt!.SnapshotJson);
+            if (!MatchesPlan(layout, snapshot.SampleDevices!) ||
+                !await TestPermitsCompletionAsync(attempt, now, ct, requireOpenInstallation: !review))
+                return ("Dữ liệu mẫu đã mất hiệu lực. Kiểm tra thiết bị đã cấp phát và tạo lại mẫu trên Development.", "tests");
             return (null, null);
         }
         if (attempt is null && !layout.Lines.Any(line => line.ZoneId is null) &&
@@ -141,9 +154,15 @@ public sealed partial class InstallationFieldRepository
         var channels = basis.Snapshot.Channels.ToDictionary(channel => channel.Id);
         return devices.Select(device =>
         {
-            if (!sensors.TryGetValue(device.SerialId, out var sensor) || !bySetup.TryGetValue(sensor.SetupId, out var result) ||
-                device.SetupId is int currentSetup && currentSetup != sensor.SetupId ||
-                !device.PositionConfirmed) return device;
+            var setupId = -device.SerialId;
+            if (basis.State != InstallationTestState.Simulated || basis.Snapshot.SampleDevices is null)
+            {
+                if (!sensors.TryGetValue(device.SerialId, out var sensor) ||
+                    device.SetupId is int currentSetup && currentSetup != sensor.SetupId ||
+                    !device.PositionConfirmed) return device;
+                setupId = sensor.SetupId;
+            }
+            if (!bySetup.TryGetValue(setupId, out var result)) return device;
             var valid = result.Observations.Where(row => row.IsValid).ToArray();
             IEnumerable<InstallationTestObservation> observations = valid;
             if (result.Status == InstallationTestSensorStatus.Passed)
@@ -269,7 +288,7 @@ public sealed partial class InstallationFieldRepository
             if (normalized.Complete != complete)
                 throw new ConflictException(complete ? "Tất cả thiết bị đã đạt. Hãy gửi báo cáo hoàn thành." :
                     block.Reason!);
-            if (complete && checks.Any(x => x.Required && verification!.Results.All(r => r.Id != x.Id)))
+            if (complete && !IsInventorySample(attempt) && checks.Any(x => x.Required && verification!.Results.All(r => r.Id != x.Id)))
                 throw new ConflictException("Còn mục xác minh bắt buộc chưa xử lý. Hãy lưu kết quả trước khi gửi báo cáo hoàn chỉnh.");
             if (images.Length == 0 || (!complete && (string.IsNullOrWhiteSpace(normalized.Reason) || normalized.ProposedReturnVisitAt is null)))
                 throw new ValidationException("Cần ảnh lắp đặt. Báo cáo chưa hoàn thành cần lý do và lịch quay lại dự kiến.");
@@ -352,6 +371,7 @@ public sealed partial class InstallationFieldRepository
                 review: true, cropActions: snapshot?.CropActions);
             if (block.Reason is { } reason) throw new ConflictException(reason);
         }
+        var inventorySample = false;
         if (input.Accept && row.FieldComplete == true && scope.Crop is null && snapshot?.BasisTestId is int basisId)
         {
             var attempt = await LatestTestAsync(jobId, ct);
@@ -361,6 +381,7 @@ public sealed partial class InstallationFieldRepository
             if (attempt?.Id != basisId || (await ReportBlockAsync(layout, devices, geometry, snapshot.Verification,
                     attempt, now, ct, review: true)).Reason is { })
                 throw new ConflictException("Kết quả kiểm thử của báo cáo đã mất hiệu lực. Hãy yêu cầu KTV kiểm thử lại.");
+            inventorySample = IsInventorySample(attempt);
         }
         if (input.Accept && snapshot?.Verification?.Results.Any(x =>
                 x.Outcome == "DIFFERENT" && x.Impact is "SCOPE" or "INSTALLATION" or "OPERATION" ||
@@ -368,7 +389,7 @@ public sealed partial class InstallationFieldRepository
             throw new ConflictException("Kết quả xác minh ảnh hưởng phạm vi thuê, lắp đặt hoặc vận hành. Hãy trả báo cáo để xử lý.");
         if (input.Accept && geometry?.ChangesAgreedScope == true)
             throw new ConflictException("Còn sai lệch phạm vi thuê. Hãy yêu cầu chỉnh sửa sau khi xử lý sai lệch.");
-        if (input.Accept && row.FieldComplete == true && scope.Request.RentalSupplementId is null && scope.Crop is null)
+        if (!inventorySample && input.Accept && row.FieldComplete == true && scope.Request.RentalSupplementId is null && scope.Crop is null)
         {
             var layout = await LayoutAsync(scope, ct);
             if (scope.Expansion is { } expansion)
@@ -379,7 +400,7 @@ public sealed partial class InstallationFieldRepository
             if (geometry?.ReadyFor(layout.Zones.Select(x => x.Id)) != true)
                 throw new ConflictException("Báo cáo chưa đủ ranh giới thực tế hoặc còn sai lệch phạm vi thuê. Hãy yêu cầu chỉnh sửa.");
         }
-        if (input.Accept && row.FieldComplete == true && scope.Request.RentalSupplementId is null && scope.Crop is null && geometry is not null)
+        if (!inventorySample && input.Accept && row.FieldComplete == true && scope.Request.RentalSupplementId is null && scope.Crop is null && geometry is not null)
             await SynchronizeApprovedGeometryAsync(scope, row, snapshot!, geometry, now, ct);
         row.ReviewedByUserId = actor;
         row.ReviewedAt = now;

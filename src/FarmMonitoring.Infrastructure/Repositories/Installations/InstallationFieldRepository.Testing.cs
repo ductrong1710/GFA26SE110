@@ -151,7 +151,14 @@ public sealed partial class InstallationFieldRepository
     }
 
     private bool AllowsSample(int? jobId) => environment.AllowsSampleJob(groundSettings, jobId);
-    private bool AllowsSamplePayment(int jobId) => environment.AllowsSampleJob(groundSettings, jobId, payment: true);
+    private bool AllowsSamplePayment(int jobId, bool inventory) =>
+        environment.AllowsSampleJob(groundSettings, jobId, payment: true, inventory: inventory);
+
+    // Once wiring has started, never fall back to issued stock to hide a stale or invalid configuration.
+    private async Task<bool> CanUseInventoryAsync(int jobId, InstallationTrip trip, CancellationToken ct) =>
+        environment.AllowsInventorySample(groundSettings, jobId) &&
+        Draft(trip.ReportDraftJson)?.Report.Wiring is not { Length: > 0 } &&
+        !await Configurations.AnyAsync(c => c.JobId == jobId && c.ServicePlanId == null, ct);
 
     private bool CanCreateSample(Scope scope) => AllowsSample(scope.Job.Id) && scope.Technician &&
         scope.Job.Status == InstallationJobStatus.IN_PROGRESS && scope.Crop is null && scope.Expansion is null &&
@@ -193,6 +200,12 @@ public sealed partial class InstallationFieldRepository
         var layout = await LayoutAsync(scope, ct);
         if (layout.Survey is not null)
             layout = WithActualGeometry(layout, Draft(trip.ReportDraftJson)?.Geometry ?? (await LatestSnapshotAsync(jobId, ct))?.ActualGeometry);
+        if (sample && await CanUseInventoryAsync(jobId, trip, ct))
+        {
+            var result = await InventorySampleAsync(scope, layout, trip, previous.FirstOrDefault(), input.ExecutionId, now, ct);
+            await tx.CommitAsync(ct);
+            return result;
+        }
         var assets = await ConnectionAssetsAsync(scope, layout, now, ct);
         var gateways = assets.Where(x => x.View.Kind == "UAV_GATEWAY").ToArray();
         if (gateways.Length != 1 || gateways[0].Setup.GatewayId is not int gatewayId)
@@ -311,13 +324,7 @@ public sealed partial class InstallationFieldRepository
             var versions = snapshot.Configurations.ToDictionary(v => v.Id);
             var records = snapshot.Channels.Select(c => new InstallationTestRecord(
                 $"sample-{attempt.Id}-{c.Id}", c.ConfigurationId, versions[c.ConfigurationId].Hash, c.SerialId,
-                c.Code, $"sample-{attempt.Id}-{c.SerialId}", c.Measurement switch
-                {
-                    "air_temperature" => 26.5m,
-                    "air_humidity" => 64m,
-                    "soil_moisture" => 50m,
-                    _ => throw new ConflictException("Chưa có dữ liệu mẫu cho loại cảm biến này.")
-                }, now)).ToArray();
+                c.Code, $"sample-{attempt.Id}-{c.SerialId}", SampleValue(c.Measurement), now)).ToArray();
             var results = EvaluateReadings(attempt.Id, snapshot, records, versions.Keys.ToHashSet(), now, now);
             if (results.Length == 0 || results.Any(r => r.Status != InstallationTestSensorStatus.Passed))
                 throw new ConflictException("Dữ liệu mẫu không đủ kênh cho cấu hình đã lưu.");
@@ -531,7 +538,15 @@ public sealed partial class InstallationFieldRepository
         int gatewayId, DateTimeOffset now, CancellationToken ct, bool requireOpenInstallation = true)
     {
         var sample = attempt.State == InstallationTestState.Simulated;
-        if (sample && (!AllowsSample(attempt.InstallationJobId) || attempt.ServicePlanId != null || snapshot.SampleUavSerialId is null))
+        if (snapshot.SampleDevices is { } devices)
+            return sample && attempt.InstallationJobId is int jobId && attempt.ServicePlanId is null &&
+                devices.Length > 0 && !snapshot.IsPartial && snapshot.Configurations.Length == 0 &&
+                await LatestTripAsync(jobId, ct) is { } currentTrip && IsFromTrip(attempt, currentTrip) &&
+                await CanUseInventoryAsync(jobId, currentTrip, ct) &&
+                await db.InstallationJobs.AnyAsync(j => j.Id == jobId && j.TechnicianId == attempt.TechnicianId &&
+                    j.InstallationRequest.FarmId == attempt.FarmId, ct) &&
+                (await SampleInventoryAsync(jobId, ct)).SequenceEqual(devices);
+        if (sample && (snapshot.Configurations.Length == 0 || !AllowsSample(attempt.InstallationJobId) || attempt.ServicePlanId != null || snapshot.SampleUavSerialId is null))
             return false;
         var sampleReviewJobId = sample && !requireOpenInstallation ? attempt.InstallationJobId : null;
         var rows = await DeviceConfigurationRows(gatewayId, requireOpenInstallation, sampleReviewJobId).Where(row => row.JobId == attempt.InstallationJobId && row.ServicePlanId == attempt.ServicePlanId &&
@@ -560,6 +575,8 @@ public sealed partial class InstallationFieldRepository
             !IsFromTrip(attempt, trip) || Evidence(attempt).Results is not { Length: > 0 } results ||
             results.Any(r => r.Status != InstallationTestSensorStatus.Passed)) return false;
         var snapshot = Read<InstallationTestSnapshot>(attempt.SnapshotJson);
+        if (snapshot.SampleDevices is not null)
+            return await TestSnapshotCurrentAsync(attempt, snapshot, snapshot.GatewayId, clock.GetUtcNow(), ct);
         var wiring = Draft(trip.ReportDraftJson)?.Report.Wiring;
         if (snapshot.IsPartial || snapshot.Configurations.Length == 0 ||
             wiring != null && (snapshot.Configurations.Sum(c => c.Configuration.Sensors.Length) != wiring.Length ||

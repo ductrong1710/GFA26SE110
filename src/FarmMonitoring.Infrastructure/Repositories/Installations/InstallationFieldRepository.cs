@@ -385,7 +385,8 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             layout.Crop is null ? null : CropRequirements(layout.Crop), cropReturns, canReturnAfterExpiry, stored?.Shortages,
             draft?.Report.Wiring ?? stored?.Wiring, await WarehousePendingAsync(jobId, ct), summary, draft?.SetupIssues,
             CanLinkFarm(scope, layout), scope.Pair is not null, CanCreateSample(scope),
-            attempt?.State == InstallationTestState.Simulated, boundaryProgress, samplePreviewId);
+            attempt?.State == InstallationTestState.Simulated, boundaryProgress, samplePreviewId,
+            samplePreviewId.HasValue && IsInventorySample(attempt));
     }
 
     internal static FieldReading[] PreviewReadings(FieldDevice device, DateTimeOffset savedAt) =>

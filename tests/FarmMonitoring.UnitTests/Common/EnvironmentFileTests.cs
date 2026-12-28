@@ -160,6 +160,50 @@ public sealed class EnvironmentFileTests : IDisposable
         Assert.False(host.AllowsSampleJob(settings, id, payment: true));
     }
 
+    [Theory]
+    [InlineData("Development", "true", true)]
+    [InlineData("Development", "false", false)]
+    [InlineData("Development", "invalid", false)]
+    [InlineData("Production", "true", false)]
+    [InlineData("Staging", "true", false)]
+    [InlineData("Testing", "true", false)]
+    public void Inventory_sample_never_expands_payment_scope(string name, string flag, bool allowed)
+    {
+        var host = new TestEnvironment { EnvironmentName = name };
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["InstallationSimulation:Enabled"] = flag,
+            ["InstallationSimulation:JobId"] = "1",
+            ["InstallationSimulation:PaymentJobId"] = "1"
+        }).Build();
+        Assert.Equal(allowed, host.AllowsSampleJob(settings, 1));
+        Assert.Equal(allowed, host.AllowsSampleJob(settings, 2));
+        Assert.False(host.AllowsSampleJob(settings, 0));
+        Assert.False(host.AllowsSampleJob(settings, 2, payment: true));
+        Assert.False(host.AllowsSampleJob(settings, 1, payment: true));
+    }
+
+    [Theory]
+    [InlineData("true", null, null, true, false)]
+    [InlineData("true", "2", "2", true, true)]
+    [InlineData("true", "1", "2", false, false)]
+    [InlineData("true", "2", null, false, false)]
+    [InlineData("false", "2", "2", false, false)]
+    public void Sample_acceptance_respects_source_and_explicit_limits(string enabled, string? job, string? payment,
+        bool configuredAllowed, bool inventoryAllowed)
+    {
+        var host = new TestEnvironment { EnvironmentName = "Development" };
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["InstallationSimulation:Enabled"] = enabled,
+            ["InstallationSimulation:AcceptanceEnabled"] = "true",
+            ["InstallationSimulation:JobId"] = job,
+            ["InstallationSimulation:PaymentJobId"] = payment
+        }).Build();
+        Assert.Equal(configuredAllowed, host.AllowsSampleJob(settings, 2, payment: true));
+        Assert.Equal(inventoryAllowed, host.AllowsSampleJob(settings, 2, payment: true, inventory: true));
+    }
+
     private sealed class TestEnvironment : Microsoft.Extensions.Hosting.IHostEnvironment
     {
         public string EnvironmentName { get; set; } = "Testing";

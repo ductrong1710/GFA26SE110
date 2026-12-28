@@ -1405,9 +1405,11 @@ Theo [MF01-UC-016](MF01_BUSINESS_WORKFLOWS.md), mỗi Pi chỉ có một phiên 
 
 ### MF01 – Giới hạn dữ liệu mô phỏng
 
-Lượt mẫu chỉ lấy cảm biến và kênh đo đã gắn trong cấu hình của công việc. DHT11 có nhiệt độ và độ ẩm không khí, SOIL_MOISTURE có độ ẩm đất. Không đòi thiết bị kết nối, tín hiệu ACK hoặc bay thật để tạo mẫu. Vẫn đối chiếu thiết bị, Zone và chân đấu nối đã lưu. Cấu hình cũ thiếu SetupSensors chỉ được dùng tạo mẫu nếu sơ đồ đấu nối khớp. Kết quả có nhãn giả lập và không được ghi vào luồng số liệu vận hành.
+Khi chưa lưu đấu nối hoặc cấu hình nào, Development bật InstallationSimulation__Enabled cho phép dùng thiết bị đã cấp phát để lập báo cáo mẫu. Khi đã có đấu nối hoặc cấu hình, chỉ dùng mẫu theo cấu hình đã lắp. Cần hoàn thiện cấu hình nếu còn thiếu. Tắt Enabled để ngừng tạo và sử dụng mẫu.
 
-Development cho phép KTV được phân công tạo số liệu mẫu cho mọi công việc lắp mới đủ điều kiện. InstallationSimulation__AcceptanceEnabled=true cho phép chủ trại nghiệm thu mẫu sau khi xác nhận rủi ro, sau đó Admin có thể chủ động tạo liên kết PayOS thật. Duyệt phương án, giữ kho, nghiệm thu và tác vụ nền không tự tạo đơn trên Development. Giữ kiểm tra quyền, hợp đồng, đặt cọc, số tiền và đối soát. Lượt mẫu không chứng minh kiểm thử phần cứng và không kích hoạt quyền thuê, kể cả khi đã thu đủ. Các điều kiện bay thật và kiểm thử IoT giữ nguyên. Xem MF01_BUSINESS_WORKFLOWS.md.
+Lượt mẫu theo cấu hình chỉ lấy cảm biến và kênh đo đã gắn trong cấu hình của công việc. DHT11 có nhiệt độ và độ ẩm không khí, SOIL_MOISTURE có độ ẩm đất. Không đòi thiết bị kết nối, tín hiệu ACK hoặc bay thật để tạo mẫu. Vẫn đối chiếu thiết bị, Zone và chân đấu nối đã lưu. Cấu hình cũ thiếu SetupSensors chỉ được dùng tạo mẫu nếu sơ đồ đấu nối khớp. Kết quả có nhãn giả lập và không được ghi vào luồng số liệu vận hành.
+
+Development cho phép KTV được phân công tạo số liệu mẫu cho mọi công việc lắp mới đủ điều kiện. Cả hai loại mẫu đều cần InstallationSimulation__AcceptanceEnabled=true để nghiệm thu và tạo liên kết PayOS. Mẫu từ kho còn bắt buộc InstallationSimulation__JobId và InstallationSimulation__PaymentJobId cùng khớp công việc. Mẫu theo cấu hình cũng phải khớp cả hai nếu đã khai báo một trong hai mã. Khi chủ trại đã xác nhận rủi ro và nghiệm thu thành công, hệ thống tự tạo liên kết cho phần còn phải trả. Admin chỉ cấp lại khi có lỗi hoặc hết hạn. Giữ kiểm tra quyền, hợp đồng, đặt cọc, số tiền và đối soát. Lượt mẫu không chứng minh kiểm thử phần cứng và không kích hoạt quyền thuê, kể cả khi đã thu đủ. Các điều kiện bay thật và kiểm thử IoT giữ nguyên. Xem MF01_BUSINESS_WORKFLOWS.md.
 
 ## Tái cấp phát bộ thu
 

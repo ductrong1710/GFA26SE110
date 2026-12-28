@@ -60,7 +60,7 @@ public sealed record FieldWorkView(int Revision, string Status, bool CanWork, bo
     FieldShortage[]? SupplementScope = null, FieldWiring[]? Wiring = null, FieldStockReturnCandidate[]? WarehousePending = null,
     FieldStockSummary? StockSummary = null, Dictionary<int, string>? SetupIssues = null, bool CanLinkFarm = false,
     bool FarmLinked = false, bool CanCreateSample = false, bool SampleBasis = false,
-    FieldBoundaryProgress? BoundaryProgress = null, int? SamplePreviewId = null);
+    FieldBoundaryProgress? BoundaryProgress = null, int? SamplePreviewId = null, bool InventorySample = false);
 
 public sealed record FieldBoundaryProgress(bool Complete, int[] ConfirmedZoneIds)
 {
