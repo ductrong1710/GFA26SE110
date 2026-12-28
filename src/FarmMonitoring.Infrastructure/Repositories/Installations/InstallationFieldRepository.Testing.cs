@@ -193,6 +193,12 @@ public sealed partial class InstallationFieldRepository
         var layout = await LayoutAsync(scope, ct);
         if (layout.Survey is not null)
             layout = WithActualGeometry(layout, Draft(trip.ReportDraftJson)?.Geometry ?? (await LatestSnapshotAsync(jobId, ct))?.ActualGeometry);
+        if (sample && environment.AllowsInventorySample(groundSettings, jobId))
+        {
+            var result = await InventorySampleAsync(scope, layout, trip, previous.FirstOrDefault(), input.ExecutionId, now, ct);
+            await tx.CommitAsync(ct);
+            return result;
+        }
         var assets = await ConnectionAssetsAsync(scope, layout, now, ct);
         var gateways = assets.Where(x => x.View.Kind == "UAV_GATEWAY").ToArray();
         if (gateways.Length != 1 || gateways[0].Setup.GatewayId is not int gatewayId)
@@ -296,13 +302,7 @@ public sealed partial class InstallationFieldRepository
             var versions = snapshot.Configurations.ToDictionary(v => v.Id);
             var records = snapshot.Channels.Select(c => new InstallationTestRecord(
                 $"sample-{attempt.Id}-{c.Id}", c.ConfigurationId, versions[c.ConfigurationId].Hash, c.SerialId,
-                c.Code, $"sample-{attempt.Id}-{c.SerialId}", c.Measurement switch
-                {
-                    "air_temperature" => 26.5m,
-                    "air_humidity" => 64m,
-                    "soil_moisture" => 50m,
-                    _ => throw new ConflictException("Chưa có dữ liệu mẫu cho loại cảm biến này.")
-                }, now)).ToArray();
+                c.Code, $"sample-{attempt.Id}-{c.SerialId}", SampleValue(c.Measurement), now)).ToArray();
             var results = EvaluateReadings(attempt.Id, snapshot, records, versions.Keys.ToHashSet(), now, now);
             if (results.Length == 0 || results.Any(r => r.Status != InstallationTestSensorStatus.Passed))
                 throw new ConflictException("Dữ liệu mẫu không đủ kênh cho cấu hình đã lưu.");
@@ -488,6 +488,12 @@ public sealed partial class InstallationFieldRepository
         int gatewayId, DateTimeOffset now, CancellationToken ct, bool requireOpenInstallation = true)
     {
         var sample = attempt.State == InstallationTestState.Simulated;
+        if (snapshot.SampleDevices is { } devices)
+            return sample && attempt.InstallationJobId is int jobId && attempt.ServicePlanId is null &&
+                environment.AllowsInventorySample(groundSettings, jobId) &&
+                await db.InstallationJobs.AnyAsync(j => j.Id == jobId && j.TechnicianId == attempt.TechnicianId &&
+                    j.InstallationRequest.FarmId == attempt.FarmId, ct) &&
+                (await SampleInventoryAsync(jobId, ct)).SequenceEqual(devices);
         if (sample && (!AllowsSample(attempt.InstallationJobId) || attempt.ServicePlanId != null || snapshot.SampleUavSerialId is null))
             return false;
         var sampleReviewJobId = sample && !requireOpenInstallation ? attempt.InstallationJobId : null;

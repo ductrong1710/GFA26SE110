@@ -21,7 +21,10 @@ public sealed record InstallationTestChannel(int Id, int ConfigurationId, int Se
 public sealed record InstallationTestSnapshot(int GatewayId, string FarmName, FieldZone[] Zones,
     FieldConfigurationVersion[] Configurations, InstallationTestChannel[] Channels, bool IsPartial = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    int? SampleUavSerialId = null);
+    int? SampleUavSerialId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    InstallationSampleDevice[]? SampleDevices = null);
+public sealed record InstallationSampleDevice(int SerialId, int LineId, int TypeId, string Serial, string? DriverCode);
 public sealed record InstallationTestView(int Id, int Number, Guid ExecutionId, InstallationTestState State,
     DateTimeOffset PreparedAt, DateTimeOffset? FlightStartedAt, DateTimeOffset? FlightEndedAt,
     DateTimeOffset? DeadlineAt, int RetriesUsed, InstallationTestSnapshot Snapshot,

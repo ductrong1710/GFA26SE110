@@ -136,6 +136,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
     [InlineData(false, true, null, true)]
     [InlineData(false, true, null, true, true)]
     [InlineData(false, true, null, true, false, true)]
+    [InlineData(false, true, null, false, false, true)]
     public async Task AssignedEngineerCanResubmitAndAdminApprovesWithoutOperationalSideEffects(bool onlineCheckout, bool farmDevices,
         string? verifyActivation, bool linkFromStock = false, bool groundTest = false, bool sampleTest = false)
     {
@@ -1315,6 +1316,130 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             survey.Zones.Select(zone => new InstallationZoneBoundaryInput(zone.Id, new(zone.Boundary, "SURVEY_CONFIRMED", true))).ToArray());
         await using var responseScope = host.Services.CreateAsyncScope();
         var verifyDb = responseScope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        async Task VerifySampleReport(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> enabled,
+            HttpClient client, InstallationTestView simulated, FieldWorkView after, int before, Func<Task>? checkDevices = null)
+        {
+            var photo = new EvidenceImageData("image/png", "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=");
+            var submit = await client.PostAsJsonAsync(path + "/reports",
+                new FieldReportInput(after.Revision, true, "Sample results", null, null, [photo]));
+            Assert.True(submit.IsSuccessStatusCode, await submit.Content.ReadAsStringAsync());
+            if (checkDevices is not null) await checkDevices();
+            var reportRow = await verifyDb.InstallationReports.AsNoTracking().SingleAsync(r => r.JobId == jobId);
+            Assert.Equal(simulated.Id, JsonDocument.Parse(reportRow.FieldSnapshotJson!).RootElement.GetProperty("basisTestId").GetInt32());
+            Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync(path + "/trip/start-return",
+                new FieldVersion(await Revision(client)))).StatusCode);
+            var decision = new FieldDecision(await Revision(client), reportRow.Id, true, null);
+            Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/reports/review", decision)).StatusCode);
+            client.DefaultRequestHeaders.Authorization = admin.DefaultRequestHeaders.Authorization;
+            var review = await client.PostAsJsonAsync(path + "/reports/review", decision);
+            Assert.True(review.IsSuccessStatusCode, await review.Content.ReadAsStringAsync());
+            using var sampleOwner = await Login("owner@example.com", enabled);
+            var acceptancePath = $"/api/installation-acceptances/{jobId}";
+            var acceptanceView = await Read(await sampleOwner.GetAsync(acceptancePath));
+            Assert.True(acceptanceView.GetProperty("sampleBasis").GetBoolean());
+            Assert.False(acceptanceView.GetProperty("canAcceptSample").GetBoolean());
+            var roundView = acceptanceView.GetProperty("round");
+            var accept = new AcceptanceDecision(roundView.GetProperty("id").GetInt32(), reportRow.Revision, true, null,
+                AcknowledgeSamplePayment: true);
+            var decidePath = acceptancePath + "/decision";
+            Assert.Equal(HttpStatusCode.Conflict, (await sampleOwner.PostAsJsonAsync(decidePath, accept)).StatusCode);
+            var provider = new PayOsRentalDepositTests.AdjustedCheckoutProvider();
+            using var paymentsEnabled = enabled.WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["TestFixture:SimulationPaymentJobId"] = jobId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                }));
+                builder.ConfigureServices(services => services.AddSingleton<IPayOsClient>(provider));
+            });
+            using var buyer = paymentsEnabled.CreateClient();
+            buyer.DefaultRequestHeaders.Authorization = tech.DefaultRequestHeaders.Authorization;
+            Assert.Equal(HttpStatusCode.Forbidden, (await buyer.PostAsJsonAsync(decidePath, accept)).StatusCode);
+            buyer.DefaultRequestHeaders.Authorization = sampleOwner.DefaultRequestHeaders.Authorization;
+            Assert.True((await Read(await buyer.GetAsync(acceptancePath))).GetProperty("canAcceptSample").GetBoolean());
+            Assert.Equal(HttpStatusCode.BadRequest, (await buyer.PostAsJsonAsync(decidePath,
+                accept with { AcknowledgeSamplePayment = false })).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await buyer.PostAsJsonAsync(decidePath,
+                accept with { ReportRevision = accept.ReportRevision + 1 })).StatusCode);
+            Assert.Equal(0, provider.Creates);
+            var accepted = await buyer.PostAsJsonAsync(decidePath, accept);
+            Assert.True(accepted.IsSuccessStatusCode, await accepted.Content.ReadAsStringAsync());
+            Assert.Equal(HttpStatusCode.Conflict, (await buyer.PostAsJsonAsync(decidePath, accept)).StatusCode);
+            Assert.Equal(1, provider.Creates);
+            var paidRental = await verifyDb.Set<ElectronicRental>().AsNoTracking().SingleAsync(r => r.AcceptanceId == accept.RoundId);
+            var contractPath = $"/api/electronic-rentals/{paidRental.Id}";
+            Assert.True((await Read(await buyer.GetAsync(contractPath))).GetProperty("sampleBasis").GetBoolean());
+            var balance = Assert.Single((await Read(await buyer.GetAsync(contractPath + "/payments"))).EnumerateArray());
+            Assert.Equal("PENDING", balance.GetProperty("status").GetString());
+            Assert.Equal(paidRental.BalanceVnd, balance.GetProperty("amountVnd").GetInt64());
+            Assert.Null(paidRental.BalanceVerifiedAt);
+            var verifiedPayment = new PayOsVerifiedWebhook(true, "00", balance.GetProperty("orderCode").GetInt64(),
+                paidRental.BalanceVnd, balance.GetProperty("paymentLinkId").GetString()!, "sample-balance", now.ToString("O"));
+            using var callbackClient = paymentsEnabled.CreateClient();
+            for (var repeat = 0; repeat < 2; repeat++)
+                Assert.Equal(HttpStatusCode.OK, (await callbackClient.PostAsJsonAsync("/api/payments/payos/webhook",
+                    verifiedPayment, new JsonSerializerOptions())).StatusCode);
+            var reconciled = await verifyDb.Set<ElectronicRental>().AsNoTracking().SingleAsync(r => r.Id == paidRental.Id);
+            Assert.NotNull(reconciled.BalanceVerifiedAt);
+            Assert.Null(reconciled.ActivatedAt);
+            Assert.Equal(1, provider.Creates);
+            Assert.Equal(before, await verifyDb.SensorReadings.CountAsync());
+        }
+
+        if (sampleTest && !linkFromStock)
+        {
+            using var enabled = host.WithWebHostBuilder(builder =>
+                builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["TestFixture:SimulationJobId"] = jobId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["TestFixture:InventorySample"] = "true"
+                })));
+            using var client = enabled.CreateClient();
+            var endpoint = path + "/tests/sample";
+            var command = new PrepareInstallationTest(Guid.NewGuid(), view.Revision);
+            client.DefaultRequestHeaders.Authorization = admin.DefaultRequestHeaders.Authorization;
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(endpoint, command)).StatusCode);
+            client.DefaultRequestHeaders.Authorization = tech.DefaultRequestHeaders.Authorization;
+            Assert.True((await Work(client)).CanCreateSample);
+            Assert.False(view.CanComplete);
+            var before = await verifyDb.SensorReadings.CountAsync();
+            var response = await client.PostAsJsonAsync(endpoint, command);
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+            var simulated = (await Read(response)).Deserialize<InstallationTestView>(json)!;
+            Assert.Equal(InstallationTestState.Simulated, simulated.State);
+            Assert.Empty(simulated.Snapshot.Configurations);
+            Assert.Equal(view.Devices.Count(d => d.LineId.HasValue), simulated.Snapshot.SampleDevices!.Length);
+            Assert.DoesNotContain(simulated.Snapshot.SampleDevices, d => d.SerialId == spare.SerialId);
+            Assert.Null(simulated.FlightStartedAt);
+            Assert.Null(simulated.FlightEndedAt);
+            Assert.Equal(4, simulated.Results!.Length);
+            Assert.All(simulated.Results, r =>
+            {
+                Assert.Equal("soil_moisture", Assert.Single(r.Target.Measurements).MeasurementCode);
+                Assert.Equal(50m, Assert.Single(r.Observations).Value);
+            });
+            Assert.Equal(simulated.Id, (await Read(await client.PostAsJsonAsync(endpoint,
+                command with { ExecutionId = Guid.NewGuid() }))).GetProperty("id").GetInt32());
+            var after = await Work(client);
+            Assert.True(after.SampleBasis);
+            Assert.True(after.CanComplete, after.ReportReadiness?.Reason);
+            Assert.False((await Work(tech)).CanComplete);
+            Assert.All(after.Devices, device => Assert.False(device.PositionConfirmed));
+            Assert.False(await verifyDb.Set<InstallationDeviceSetup>().AnyAsync(d => d.StockSerial.Report.JobId == jobId));
+            Assert.False(await verifyDb.Set<InstallationGatewayConfiguration>().AnyAsync(c => c.JobId == jobId));
+            // A missing main serial invalidates the sample even when a spare of the same type exists.
+            var issued = verifyDb.Set<InstallationStockSerial>().Where(s => s.Id == uav.SerialId);
+            Assert.Equal(1, await issued.ExecuteUpdateAsync(u => u.SetProperty(s => s.FieldUnavailableAt, now)));
+            Assert.False((await Work(client)).CanComplete);
+            Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(endpoint,
+                command with { ExecutionId = Guid.NewGuid() })).StatusCode);
+            Assert.Equal(1, await issued.ExecuteUpdateAsync(u => u.SetProperty(s => s.FieldUnavailableAt, (DateTimeOffset?)null)));
+            Assert.True((await Work(client)).CanComplete);
+            await VerifySampleReport(enabled, client, simulated, after, before);
+            return;
+        }
+
         var setupUav = new Uav { Code = $"field-uav-{jobId}", Name = "Installation UAV", Status = "READY", CreatedAt = now };
         var setupGateway = new Gateway { Code = $"field-gateway-{jobId}", Name = "Installation gateway", GatewayType = "UAV_GATEWAY", Status = "READY", CreatedAt = now };
         verifyDb.AddRange(setupUav, setupGateway);
@@ -1493,71 +1618,10 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                 Assert.False(await verifyDb.Set<InstallationGatewayConfiguration>().AnyAsync(g => g.JobId == jobId &&
                     (g.SensorGatewayAcknowledgedAt != null || g.UavGatewayAcknowledgedAt != null)));
 
-                var photo = new EvidenceImageData("image/png", "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=");
-                var submit = await client.PostAsJsonAsync(path + "/reports",
-                    new FieldReportInput(after.Revision, true, "Sample results", null, null, [photo]));
-                Assert.True(submit.IsSuccessStatusCode, await submit.Content.ReadAsStringAsync());
-                Assert.Empty(await fields.DeviceConfigurationsAsync(receiver.Id, now, default));
-                var reportRow = await verifyDb.InstallationReports.AsNoTracking().SingleAsync(r => r.JobId == jobId);
-                Assert.Equal(simulated.Id, JsonDocument.Parse(reportRow.FieldSnapshotJson!).RootElement.GetProperty("basisTestId").GetInt32());
-                Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync(path + "/trip/start-return",
-                    new FieldVersion(await Revision(client)))).StatusCode);
-                var decision = new FieldDecision(await Revision(client), reportRow.Id, true, null);
-                Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/reports/review", decision)).StatusCode);
-                client.DefaultRequestHeaders.Authorization = admin.DefaultRequestHeaders.Authorization;
-                var review = await client.PostAsJsonAsync(path + "/reports/review", decision);
-                Assert.True(review.IsSuccessStatusCode, await review.Content.ReadAsStringAsync());
-                using var sampleOwner = await Login("owner@example.com", enabled);
-                var acceptancePath = $"/api/installation-acceptances/{jobId}";
-                var acceptanceView = await Read(await sampleOwner.GetAsync(acceptancePath));
-                Assert.True(acceptanceView.GetProperty("sampleBasis").GetBoolean());
-                Assert.False(acceptanceView.GetProperty("canAcceptSample").GetBoolean());
-                var roundView = acceptanceView.GetProperty("round");
-                var accept = new AcceptanceDecision(roundView.GetProperty("id").GetInt32(), reportRow.Revision, true, null,
-                    AcknowledgeSamplePayment: true);
-                var decidePath = acceptancePath + "/decision";
-                Assert.Equal(HttpStatusCode.Conflict, (await sampleOwner.PostAsJsonAsync(decidePath, accept)).StatusCode);
-                var provider = new PayOsRentalDepositTests.AdjustedCheckoutProvider();
-                using var paymentsEnabled = enabled.WithWebHostBuilder(builder =>
+                await VerifySampleReport(enabled, client, simulated, after, before, async () =>
                 {
-                    builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                    {
-                        ["TestFixture:SimulationPaymentJobId"] = jobId.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    }));
-                    builder.ConfigureServices(services => services.AddSingleton<IPayOsClient>(provider));
+                    Assert.Empty(await fields.DeviceConfigurationsAsync(receiver.Id, now, default));
                 });
-                using var buyer = paymentsEnabled.CreateClient();
-                buyer.DefaultRequestHeaders.Authorization = tech.DefaultRequestHeaders.Authorization;
-                Assert.Equal(HttpStatusCode.Forbidden, (await buyer.PostAsJsonAsync(decidePath, accept)).StatusCode);
-                buyer.DefaultRequestHeaders.Authorization = sampleOwner.DefaultRequestHeaders.Authorization;
-                Assert.True((await Read(await buyer.GetAsync(acceptancePath))).GetProperty("canAcceptSample").GetBoolean());
-                Assert.Equal(HttpStatusCode.BadRequest, (await buyer.PostAsJsonAsync(decidePath,
-                    accept with { AcknowledgeSamplePayment = false })).StatusCode);
-                Assert.Equal(HttpStatusCode.Conflict, (await buyer.PostAsJsonAsync(decidePath,
-                    accept with { ReportRevision = accept.ReportRevision + 1 })).StatusCode);
-                Assert.Equal(0, provider.Creates);
-                var accepted = await buyer.PostAsJsonAsync(decidePath, accept);
-                Assert.True(accepted.IsSuccessStatusCode, await accepted.Content.ReadAsStringAsync());
-                Assert.Equal(HttpStatusCode.Conflict, (await buyer.PostAsJsonAsync(decidePath, accept)).StatusCode);
-                Assert.Equal(1, provider.Creates);
-                var paidRental = await verifyDb.Set<ElectronicRental>().AsNoTracking().SingleAsync(r => r.AcceptanceId == accept.RoundId);
-                var contractPath = $"/api/electronic-rentals/{paidRental.Id}";
-                Assert.True((await Read(await buyer.GetAsync(contractPath))).GetProperty("sampleBasis").GetBoolean());
-                var balance = Assert.Single((await Read(await buyer.GetAsync(contractPath + "/payments"))).EnumerateArray());
-                Assert.Equal("PENDING", balance.GetProperty("status").GetString());
-                Assert.Equal(paidRental.BalanceVnd, balance.GetProperty("amountVnd").GetInt64());
-                Assert.Null(paidRental.BalanceVerifiedAt);
-                var verifiedPayment = new PayOsVerifiedWebhook(true, "00", balance.GetProperty("orderCode").GetInt64(),
-                    paidRental.BalanceVnd, balance.GetProperty("paymentLinkId").GetString()!, "sample-balance", now.ToString("O"));
-                using var callbackClient = paymentsEnabled.CreateClient();
-                for (var repeat = 0; repeat < 2; repeat++)
-                    Assert.Equal(HttpStatusCode.OK, (await callbackClient.PostAsJsonAsync("/api/payments/payos/webhook",
-                        verifiedPayment, new JsonSerializerOptions())).StatusCode);
-                var reconciled = await verifyDb.Set<ElectronicRental>().AsNoTracking().SingleAsync(r => r.Id == paidRental.Id);
-                Assert.NotNull(reconciled.BalanceVerifiedAt);
-                Assert.Null(reconciled.ActivatedAt);
-                Assert.Equal(1, provider.Creates);
-                Assert.Equal(before, await verifyDb.SensorReadings.CountAsync());
                 return;
             }
             if (groundTest)

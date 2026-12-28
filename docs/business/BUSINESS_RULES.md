@@ -1405,7 +1405,7 @@ Theo [MF01-UC-016](MF01_BUSINESS_WORKFLOWS.md), mỗi Pi chỉ có một phiên 
 
 ### MF01 – Giới hạn dữ liệu mô phỏng
 
-Chỉ lượt Simulated được bật riêng cho công việc Development mới được dùng thử lập và duyệt báo cáo mà chưa cần ghép UAV. Chỉ khi InstallationSimulation__PaymentJobId và InstallationSimulation__JobId cùng khớp công việc Development, chủ trại mới được xác nhận nghiệm thu mẫu và tiếp tục thanh toán qua PayOS thật. Cần xác nhận riêng rủi ro thu tiền. Giữ kiểm tra quyền, hợp đồng, đặt cọc, số tiền và đối soát. Lượt mẫu không chứng minh kiểm thử phần cứng và không kích hoạt quyền thuê, kể cả khi đã thu đủ. Các điều kiện bay thật và kiểm thử IoT giữ nguyên. Xem MF01_BUSINESS_WORKFLOWS.md.
+Trên Development, khi bật InstallationSimulation__Enabled, KTV được phân công có thể tạo lượt Simulated cho mọi công việc lắp mới MF01 thông thường đã bắt đầu lắp đặt và nhận đủ thiết bị. Quy tắc này thay giới hạn một công việc ở bước tạo mẫu. Mẫu chỉ thay phần lắp đặt và kiểm thử phần cứng để lập, duyệt báo cáo. Ảnh, duyệt báo cáo và xử lý sai lệch vẫn bắt buộc. Chỉ khi InstallationSimulation__PaymentJobId và InstallationSimulation__JobId cùng khớp công việc Development, chủ trại mới được xác nhận nghiệm thu mẫu và tiếp tục thanh toán qua PayOS thật. Cần xác nhận riêng rủi ro thu tiền. Giữ kiểm tra quyền, hợp đồng, đặt cọc, số tiền và đối soát. Lượt mẫu không chứng minh kiểm thử phần cứng và không kích hoạt quyền thuê, kể cả khi đã thu đủ. Các điều kiện bay thật và kiểm thử IoT giữ nguyên. Xem MF01_BUSINESS_WORKFLOWS.md.
 
 ## Tái cấp phát bộ thu
 

@@ -142,6 +142,29 @@ public sealed class EnvironmentFileTests : IDisposable
         Assert.Equal(expected, host.AllowsSampleJob(settings, 1, payment: true));
     }
 
+    [Theory]
+    [InlineData("Development", "true", true)]
+    [InlineData("Development", "false", false)]
+    [InlineData("Development", "invalid", false)]
+    [InlineData("Production", "true", false)]
+    [InlineData("Staging", "true", false)]
+    [InlineData("Testing", "true", false)]
+    public void Inventory_sample_never_expands_payment_scope(string name, string flag, bool allowed)
+    {
+        var host = new TestEnvironment { EnvironmentName = name };
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["InstallationSimulation:Enabled"] = flag,
+            ["InstallationSimulation:JobId"] = "1",
+            ["InstallationSimulation:PaymentJobId"] = "1"
+        }).Build();
+        Assert.Equal(allowed, host.AllowsSampleJob(settings, 1));
+        Assert.Equal(allowed, host.AllowsSampleJob(settings, 2));
+        Assert.False(host.AllowsSampleJob(settings, 0));
+        Assert.False(host.AllowsSampleJob(settings, 2, payment: true));
+        Assert.Equal(name == "Development", host.AllowsSampleJob(settings, 1, payment: true));
+    }
+
     private sealed class TestEnvironment : Microsoft.Extensions.Hosting.IHostEnvironment
     {
         public string EnvironmentName { get; set; } = "Testing";

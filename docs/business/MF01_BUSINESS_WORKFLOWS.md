@@ -3599,15 +3599,19 @@ Chỉ dùng khi phát triển. Từ thư mục BackEnd, chạy `./scripts/Test-P
 
 ### Thử báo cáo ngay trên dữ liệu Development
 
-KTV được phân công có thể chọn **Kiểm thử → Kiểm thử lắp đặt → Tạo dữ liệu mẫu** cho đúng nhiệm vụ lắp mới đã bật InstallationSimulation__JobId. Xác nhận trong hộp thoại ghi vào database của Backend. Cần đủ serial được cấp, Raspberry Pi đã xác nhận, các bộ thu và cảm biến đã lưu đúng cấu hình, vị trí và đấu nối. Kết thúc phiên mặt đất đang chạy trước. Không thay thế lượt kiểm thử thật trong cùng chuyến.
+IMPLEMENTED. Trên Development, `InstallationSimulation__Enabled=true` (mặc định trong appsettings.Development.json) thay quy tắc giới hạn tạo mẫu theo một JobId và yêu cầu thiết lập phần cứng trước. Áp dụng cho mọi mã công việc lắp mới MF01 thông thường. Các luồng bổ sung hợp đồng, mở rộng Zone, chuyển đổi cây trồng và dịch vụ giữ quy tắc riêng.
 
-Lượt Simulated dùng dữ liệu mẫu theo kênh, giữ nguyên mốc bay và trạng thái phần cứng. KTV có thể lập báo cáo sau khi đủ xác minh và ranh giới. Nộp báo cáo vẫn cần ảnh. Admin có thể trả hoặc duyệt để xem luồng tiếp theo. Đây là thay đổi trực tiếp trên công việc, bao gồm thông báo. Nên trả báo cáo nếu cần kiểm thử thật tiếp. Tắt cấu hình khiến lượt mẫu mất hiệu lực làm căn cứ hoàn thành, vẫn giữ lịch sử.
+1. Sau khi nhận đủ thiết bị theo phương án đã duyệt, KTV được phân công khởi hành, xác nhận đến nơi và bắt đầu lắp đặt. Kết thúc phiên IoT mặt đất đang chạy trước. Không thay thế lượt bay thật của cùng chuyến.
+2. Mở **Thiết bị → Đến phần tạo dữ liệu mẫu** hoặc **Kiểm thử → Kiểm thử lắp đặt → Tạo dữ liệu mẫu** rồi xác nhận ghi vào database hiện tại. Backend dùng sê-ri đã cấp theo từng dòng, loại trừ hàng dự phòng, lỗi hoặc đã trả. Có thể bỏ qua đo ranh giới, xác minh thực địa, vị trí, đấu nối, khóa Pi, ACK, ghép UAV và kiểm thử phần cứng. Hệ thống giữ nguyên dữ liệu lắp đặt thực tế.
+3. Chọn **Chuyển sang báo cáo**. KTV vẫn gửi ảnh, nộp báo cáo và thực hiện thủ tục quay về. Admin duyệt hoặc trả như thường lệ. Lượt Simulated không ghi nhận bay, đồng bộ ranh giới hay cấp quyền vận hành. Các sai lệch thực tế đã ghi nhận vẫn phải được xử lý. Khi thay đổi cấp phát, hệ thống kiểm tra lại căn cứ báo cáo. Tắt cờ để ngừng tạo và dùng lượt mẫu kho làm căn cứ hoàn thành. Lịch sử vẫn được giữ.
+
+TESTED. PostgreSQL tạm kiểm tra hai Zone chưa cấu hình phần cứng, loại trừ thiết bị dự phòng, tạo mẫu lặp, gửi ảnh, duyệt báo cáo, nghiệm thu và đối soát PayOS giả lập. Edge với API mô phỏng kiểm tra hủy, lỗi, thử lại và mở báo cáo ở 390 và 1440 px. UNVERIFIED với hồ sơ người dùng và PayOS thật.
 
 #### Nghiệm thu báo cáo mẫu và thanh toán PayOS trong Development
 
 IMPLEMENTED. Quy tắc cũ chặn mọi nghiệm thu mẫu được thay thế riêng cho nhiệm vụ được bật rõ ràng. Chủ nông trại vẫn có thể phản ánh theo quy trình thông thường.
 
-1. Người vận hành đặt InstallationSimulation__JobId và InstallationSimulation__PaymentJobId cùng ID công việc lắp mới trong BackEnd/.env, rồi khởi động lại API Development. Chỉ bật biến thứ nhất nếu muốn dừng trước nghiệm thu. Production và Staging không chấp nhận các cờ này.
+1. Người vận hành đặt InstallationSimulation__JobId và InstallationSimulation__PaymentJobId cùng ID công việc lắp mới trong BackEnd/.env, rồi khởi động lại API Development. Để trống PaymentJobId nếu muốn dừng trước nghiệm thu. Production và Staging không chấp nhận các cờ này.
 2. Sau khi Admin duyệt, chủ nông trại có quyền trên đúng Farm mở báo cáo mới nhất, chọn **Xác nhận nghiệm thu**, đọc cảnh báo và đánh dấu đồng ý. Biên bản ghi rõ sử dụng mẫu, khả năng thu tiền thật và giới hạn vận hành. Không khai báo đã kiểm tra phần cứng thật.
 3. Nếu hợp đồng đã ký và còn dư nợ, hệ thống tạo liên kết PayOS thật theo luồng hiện hành. Nếu chưa ký, hoàn thành bước xác nhận hợp đồng trước. Chủ trại mở hợp đồng và kiểm tra số tiền. Chỉ thanh toán khi chấp nhận trả tiền thật. Giao dịch chỉ được ghi nhận sau xác minh như các hợp đồng thông thường.
 4. Có thể đối soát và xem lịch sử thanh toán. Báo cáo mẫu không đủ điều kiện kích hoạt. Kể cả đã thu tiền hoặc số dư bằng 0, hệ thống vẫn không cấp quyền vận hành. Sau nghiệm thu chưa có luồng tự động đổi báo cáo mẫu thành kết quả bay thật.
