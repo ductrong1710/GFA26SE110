@@ -9,7 +9,7 @@ import './deposit-history.css'
 export function EmailHistory({ attempts }) {
   if (!attempts?.length) return null
   return <SectionCard title="Lịch sử gửi email">
-    {attempts.map(item => <div className="deposit-event" key={item.id}>
+    {attempts.map(item => <div className="deposit-event deposit-mail" data-status={item.status} key={item.id}>
       <div><strong>{item.recipient}</strong><small>Giao dịch #{item.orderCode} · {date(item.sentAt ?? item.requestedAt)}</small></div>
       <div><span>{emailLabels[item.status]}</span>{item.error && <small>{item.error}</small>}</div>
     </div>)}
@@ -17,8 +17,8 @@ export function EmailHistory({ attempts }) {
 }
 
 export function TransactionHistory({ item }) {
-  return <div className="deposit-event">
-    <div><strong>{formatVnd(item.amountVnd)}</strong><small>Giao dịch <span>#{item.orderCode}</span></small></div>
+  return <div className="deposit-event" data-status={item.status}>
+    <div>{item.amountVnd != null && <strong>{formatVnd(item.amountVnd)}</strong>}<small>Giao dịch <span>#{item.orderCode}</span></small></div>
     <div>
       <PaymentStatus status={item.status} label={paymentLabels[item.status] ?? 'Không xác định'} />
       {item.paidAt ? <small>Thanh toán lúc {date(item.paidAt)}</small>

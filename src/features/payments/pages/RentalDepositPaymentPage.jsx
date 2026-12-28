@@ -165,9 +165,14 @@ function RentalDepositPayment({ consultationId, proposalId }) {
 
   const deviceNames = new Map(plan?.zones?.flatMap(zone => zone.devices?.map(device =>
     [device.snapshot.inventoryDeviceTypeId, device.snapshot.productName]) ?? []) ?? [])
-  const holdLines = hold => hold.lines.map(line => <li key={line.inventoryDeviceTypeId}>
-    {deviceNames.get(line.inventoryDeviceTypeId) ?? 'Thiết bị #' + line.inventoryDeviceTypeId} · SKU {line.sku ?? '—'} · {line.quantity} thiết bị
-  </li>)
+  const holdLines = hold => hold.lines?.length > 0 && <table className="deposit-stock" aria-label="Thiết bị giữ kho">
+    <thead><tr><th>Thiết bị</th><th>SKU</th><th>Số lượng</th></tr></thead>
+    <tbody>{hold.lines.map(line => <tr key={line.inventoryDeviceTypeId}>
+      <td>{deviceNames.get(line.inventoryDeviceTypeId) ?? 'Thiết bị #' + line.inventoryDeviceTypeId}</td>
+      <td>{line.sku ?? '—'}</td>
+      <td>{line.quantity}</td>
+    </tr>)}</tbody>
+  </table>
   const status = cancelled ? 'Đã hủy phương án' : paid ? 'Đã thanh toán'
     : unresolved ? paymentLabels[unresolved.status === 'PENDING' ? 'RECONCILIATION_REQUIRED' : paymentStatus === 'LINK_UNCONFIRMED' ? paymentStatus : unresolved.status]
       : superseded ? 'Liên kết thanh toán không còn hiệu lực' : paymentLabels[paymentStatus] ?? paymentStatus
@@ -200,7 +205,7 @@ function RentalDepositPayment({ consultationId, proposalId }) {
           ['Mã hồ sơ', '#' + consultationId], ['Mã phương án', '#' + proposalId],
           ['Khách hàng', customer.customerName], ['Số điện thoại', customer.phone],
           ['Trạng thái phương án', proposalLabels[plan.status] ?? plan.status],
-          ['Trạng thái thanh toán', <PaymentStatus status={cancelled ? 'CANCELLED' : paid ? 'SUCCEEDED' : paymentStatus === 'LINK_CREATION_FAILED' ? 'FAILED' :
+          ['Trạng thái thanh toán', <PaymentStatus key="payment-status" status={cancelled ? 'CANCELLED' : paid ? 'SUCCEEDED' : paymentStatus === 'LINK_CREATION_FAILED' ? 'FAILED' :
             unresolved ? 'WARNING' : paymentStatus} label={canStart ? 'Chưa tạo đơn PayOS' : status} />],
         ]} /></SectionCard>
         <SectionCard title="Chi phí đặt cọc" footer={<div className="app-ui-actions">
@@ -212,7 +217,7 @@ function RentalDepositPayment({ consultationId, proposalId }) {
             ...((payment?.cropFlexFeeVnd ?? plan.cropFlexFeeVnd) > 0 ? [['Phí CropFlex', formatVnd(payment?.cropFlexFeeVnd ?? plan.cropFlexFeeVnd)]] : []),
             ['Tỷ lệ đặt cọc', payment?.rateBps == null ? 'Chưa xác lập' : (payment.rateBps / 100).toLocaleString('vi-VN') + '%'],
             ['Tiền đặt cọc', formatVnd(payment?.depositVnd)],
-            ['Thanh toán lần đầu', <strong className="rental-deposit-total">{formatVnd(payment?.initialPaymentVnd)}</strong>],
+            ['Thanh toán lần đầu', formatVnd(payment?.initialPaymentVnd)],
             ['Tiền thuê còn lại', formatVnd(payment?.remainingVnd)],
           ]} />
         </SectionCard>
@@ -278,7 +283,7 @@ function RentalDepositPayment({ consultationId, proposalId }) {
         {stock ? <><Facts fields={[
           ['Trạng thái giữ kho', holdLabels[stock.status]], ['Thời điểm giữ', date(stock.createdAt)],
           ...(stock.releasedAt ? [['Thời điểm giải phóng', date(stock.releasedAt)]] : []),
-        ]} /><ul>{holdLines(stock)}</ul></> : <p>Chưa có lượt giữ kho.</p>}
+        ]} />{holdLines(stock)}</> : <p>Chưa có lượt giữ kho.</p>}
         {cancellation && <Facts fields={[
           ['Lý do hủy', cancellation.notes?.replace(/^Hủy phương án thuê #\d+: /, '')],
           ['Người hủy', cancellation.actorName ?? cancellation.userId], ['Thời điểm hủy', date(cancellation.createdAt)],
@@ -286,9 +291,9 @@ function RentalDepositPayment({ consultationId, proposalId }) {
       </SectionCard>
       <details className="deposit-history">
         <summary>Lịch sử thanh toán và giữ kho</summary>
-        {data.holds.map(hold => <article className="deposit-hold" key={hold.id}>
+        {data.holds.map(hold => <article className="deposit-hold" data-status={hold.status} key={hold.id}>
           <header>
-            <strong>Lượt giữ #{hold.id} · {holdLabels[hold.status]}</strong>
+            <strong>Lượt giữ #{hold.id}</strong><span>Kho · {holdLabels[hold.status]}</span>
           </header>
           <div className="deposit-times">
             {hold.createdAt && <span>Tạo lúc {date(hold.createdAt)}</span>}
@@ -298,7 +303,7 @@ function RentalDepositPayment({ consultationId, proposalId }) {
           </div>
           {hold.releaseReason && <p>Lý do giải phóng · {hold.releaseReason}</p>}
           {hold.id !== stock?.id && hold.lines?.length > 0 && <details>
-            <summary>Thiết bị đã giữ</summary><ul>{holdLines(hold)}</ul>
+            <summary>Thiết bị đã giữ</summary>{holdLines(hold)}
           </details>}
           {data.transactions.filter(item => item.holdId === hold.id).map(item => <TransactionHistory key={item.orderCode} item={item} />)}
         </article>)}
@@ -382,7 +387,7 @@ function RentalDepositPayment({ consultationId, proposalId }) {
           ? 'Sau khi giữ kho, bấm thanh toán đặt cọc để tạo đơn PayOS.'
           : 'Hệ thống sẽ kiểm tra tồn kho, giữ lại thiết bị và tạo liên kết thanh toán mới nếu đủ điều kiện.'}</p> : <>
           <p>Hồ sơ #{consultationId} · Phương án #{proposalId}</p>
-          {stock?.status === 'Temporary' && <><p>Thiết bị dự kiến giải phóng</p><ul>{holdLines(stock)}</ul></>}
+          {stock?.status === 'Temporary' && <><p>Thiết bị dự kiến giải phóng</p>{holdLines(stock)}</>}
           <label>Lý do hủy<textarea required maxLength={1000} value={reason} disabled={busy} onChange={event => setReason(event.target.value)} /></label>
           <label><input type="checkbox" required checked={declined} disabled={busy} onChange={event => setDeclined(event.target.checked)} />
             Tôi đã liên hệ và xác nhận khách hàng không còn nhu cầu thuê.</label>

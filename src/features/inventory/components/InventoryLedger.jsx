@@ -56,9 +56,9 @@ export default function InventoryLedger({ tab, stock }) {
     loading={stock.loading} error={stock.error?.message} rows={stock.data ?? []} />
   const groups = [
     { key: 'sku', header: 'SKU' },
-    { key: 'batchKey', header: 'Lô hàng', render: (value, row) => <button className="app-ui-button" onClick={() => {
+    { key: 'batchKey', header: 'Lô hàng', render: (value, row) => <button className="app-ui-button inventory-batch-code" title={value ?? 'Chưa có mã lô'} onClick={() => {
       setSelected(row); setPage(1)
-    }}>{value ?? 'Chưa có mã lô'}</button> },
+    }}><span>{value ?? 'Chưa có mã lô'}</span></button> },
     { key: 'receipts', header: 'Số phiếu' }, { key: 'quantity', header: 'Tổng' },
     { key: 'onShelf', header: 'Trong kho' }, { key: 'issued', header: 'Đã xuất' },
     { key: 'damaged', header: 'Hỏng' }, { key: 'waitingRepair', header: 'Chờ sửa' }, { key: 'retired', header: 'Ngừng dùng' },
@@ -76,7 +76,7 @@ export default function InventoryLedger({ tab, stock }) {
       </div>}
     {!batches && <p>Lịch sử theo mã phản ánh bản ghi kho. Với thiết bị không có tem, mã này không xác định chính xác từng thiết bị vật lý.</p>}
     {batches && <p>Số lượng trong kho bao gồm cả thiết bị đang giữ chỗ. Xem số lượng khả dụng theo SKU ở Tồn kho thiết bị.</p>}
-    <DataTable vietnamese caption={selected ? 'Thiết bị trong lô' : batches ? 'Lô hàng' : 'Biến động'}
+    <DataTable vietnamese className={batches && !selected ? 'inventory-batches' : undefined} caption={selected ? 'Thiết bị trong lô' : batches ? 'Lô hàng' : 'Biến động'}
       loading={list.loading} error={list.error?.message} rows={batches && !selected ? rows.map(x => ({ ...x, id: JSON.stringify([x.productId, x.batchKey]) })) : rows}
       columns={selected ? [...columns, { key: 'supplier', header: 'Nhà cung cấp' }, { key: 'importDate', header: 'Ngày nhập' }] : batches ? groups : events} />
     <TablePagination page={page} pageSize={pageSize} totalItems={list.data?.pagination.totalItems ?? 0}

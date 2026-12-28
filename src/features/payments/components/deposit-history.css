@@ -1,25 +1,105 @@
-.deposit-history {
+.app-ui.rental-deposit-payment {
+  background: white;
   border: 1px solid var(--ui-border);
+  border-radius: 16px;
+  padding: clamp(12px, 1.6vw, 24px);
+  grid-template-columns: minmax(0, 1fr);
+  font-variant-numeric: tabular-nums;
+  gap: 18px;
+}
+.rental-deposit-payment .app-ui-section-card {
+  --ui-card-padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.rental-deposit-payment > .app-ui-section-card {
+  border-top: 1px solid var(--ui-border);
+  padding-top: 16px;
+}
+.rental-deposit-payment .app-ui-card-header h2 { color: #11573f; font-size: 16px; }
+.rental-deposit-payment .app-ui-card-footer { border: 0; padding: 12px 0 0; }
+.rental-deposit-payment .app-ui-card-footer a { color: #146447; text-decoration: underline; text-underline-offset: 3px; }
+.rental-deposit-payment .consultation-dashboard__facts { gap: 12px 20px; }
+.rental-deposit-payment .consultation-dashboard__facts dt { font-size: 13px; color: #52665b; margin-bottom: 3px; }
+.rental-deposit-payment .consultation-dashboard__facts dd { font-size: 14px; }
+@media (min-width: 1100px) {
+  .rental-deposit-payment .consultation-dashboard__overview { gap: 24px; }
+  .rental-deposit-payment .consultation-dashboard__overview > section + section {
+    padding-left: 24px;
+    border-left: 1px solid var(--ui-border);
+  }
+  .rental-deposit-payment > section > .app-ui-card-body > dl {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  }
+}
+.deposit-stock {
+  margin-top: 14px;
+  width: 100%;
+  border-spacing: 0;
+  font-size: 14px;
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.deposit-stock :is(th, td) { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e4ece7; }
+.deposit-stock th { background: #f1f7f4; font-weight: 600; color: #365746; }
+.deposit-stock :is(th, td):last-child { width: 96px; text-align: center; font-weight: 600; }
+.deposit-history {
+  background: #f6f9f8;
+  border: 1px solid #dce8e2;
   border-radius: 12px;
   padding: 0 16px;
   overflow-wrap: anywhere;
 }
-.deposit-history > summary { cursor: pointer; padding: 14px 0; font-weight: 600; }
+.deposit-history > summary { cursor: pointer; padding: 14px 0; font-weight: 600; color: #11573f; }
 .deposit-history[open] { padding-bottom: 16px; }
-.deposit-hold { padding: 14px 0; border-top: 1px solid var(--ui-border); }
+.deposit-hold { padding: 14px 0; border-top: 1px solid #dce8e2; }
 .deposit-hold header, .deposit-event, .deposit-times {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 20px;
-  justify-content: space-between;
+  gap: 6px 16px;
   align-items: center;
 }
-.deposit-times { justify-content: flex-start; margin: 6px 0 12px; }
-.deposit-event { padding: 12px 14px; background: #f5f8f6; border-radius: 8px; overflow-wrap: anywhere; }
+.deposit-hold, .deposit-event { --accent: #52665b; --tint: #e6ece8; }
+:is(.deposit-hold, .deposit-event):is([data-status="Confirmed"], [data-status="SUCCEEDED"], [data-status="SENT"]) {
+  --accent: #116044;
+  --tint: #ddf4e8;
+}
+:is(.deposit-hold, .deposit-event):is([data-status="Temporary"], [data-status="PENDING"], [data-status="SENDING"]) {
+  --accent: #884900;
+  --tint: #fff0cc;
+}
+.deposit-event:is([data-status="FAILED"], [data-status="EXPIRED"]) { --accent: #a13127; --tint: #ffebe7; }
+.deposit-hold header span, .deposit-mail > div:last-child span {
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: var(--tint);
+  color: var(--accent);
+  display: inline-block;
+  font-weight: 600;
+  font-size: 13px;
+}
+.deposit-times { margin: 8px 0 12px; }
+.deposit-event {
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-radius: 8px;
+  border-left: 3px solid var(--accent);
+  background: white;
+  overflow-wrap: anywhere;
+}
+.deposit-history .app-ui-section-card { background: transparent; }
+.deposit-mail { border-left-color: #4679b6; }
 .deposit-event + .deposit-event { margin-top: 8px; }
 .deposit-event > div { min-width: 0; }
+.deposit-event > div:last-child { text-align: right; }
 .deposit-event small, .deposit-times { color: #52665b; font-size: 13px; }
 .deposit-event small { display: block; margin-top: 4px; }
 @media (max-width: 600px) {
-  .deposit-event { flex-direction: column; align-items: flex-start; }
+  .deposit-event { flex-direction: column; align-items: flex-start; padding: 10px; }
+  .deposit-event > div:last-child { text-align: left; }
+  .deposit-history { padding-inline: 10px; }
+  .deposit-stock :is(th, td) { padding: 8px 4px; font-size: 13px; }
+  .deposit-stock :is(th, td):last-child { width: 54px; }
 }

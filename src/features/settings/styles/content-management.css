@@ -12,9 +12,11 @@
   min-width: 0;
   box-sizing: border-box;
   grid-template-columns: minmax(0, 1fr);
-  padding-inline: 0;
-  padding-block-start: 16px;
-  gap: 10px;
+  background: white;
+  border: 1px solid var(--ui-border);
+  border-radius: 16px;
+  padding: clamp(12px, 1.5vw, 22px);
+  gap: 16px;
 }
 .inventory-overview > :is(.content-category-filters, .content-list-panel),
 .inventory-overview .inventory-stock-table {
@@ -23,6 +25,18 @@
   box-sizing: border-box;
 }
 .inventory-overview > .content-category-filters { flex-wrap: wrap; overflow: visible; margin-inline: 0; }
+.inventory-overview > .inventory-import-grid { padding: 0; }
+.inventory-overview .inventory-batches :is(th, td) { padding: 12px 9px; font-variant-numeric: tabular-nums; }
+.inventory-overview .inventory-batches :is(th, td):nth-child(n+3) { text-align: center; }
+.inventory-overview .inventory-batch-code {
+  width: 148px;
+  max-width: 100%;
+  padding-inline: 8px;
+  font-variant-numeric: tabular-nums;
+  background: #eff8f3;
+  border-color: #cce6d8;
+}
+.inventory-batch-code span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .content-list-panel.inventory-stock { padding: clamp(12px, 1.4vw, 20px); }
 .inventory-stock .inventory-stock-stats { margin: 0 0 16px; }
 .inventory-stock-stats > div { background: var(--ui-subtle); }

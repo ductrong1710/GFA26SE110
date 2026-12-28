@@ -22,7 +22,7 @@ async function mockWorkspace(page, role) {
       '/api/consultations/42/proposals/7/deposit-payment/details': { holds: [], transactions: [payment], depositOverview: {} },
       '/api/public-devices/7': { id: 7, title: 'Cảm biến DHT11 ' + 'đo nhiệt độ và độ ẩm '.repeat(8), measurements: [] },
     }[path] ?? []
-    const pagination = path === '/api/payments/payos' || path === '/api/notifications'
+    const pagination = path === '/api/payments/payos' || path === '/api/notifications' || new URL(route.request().url()).searchParams.has('page')
       ? { page: 1, totalItems: 1, totalPages: 1, pageSize: 10 } : undefined
     return route.fulfill({ json: { success: true, data, pagination } })
   })
@@ -105,3 +105,33 @@ for (const role of ['FarmEngineer', 'Technician', 'FarmOwner']) {
     expect(requests.filter(path => path.includes('/deposit-payment/'))).toHaveLength(0)
   })
 }
+
+test('Admin sidebar preserves scroll and batch codes stay aligned', async ({ page }, info) => {
+  await mockWorkspace(page, 'FarmAdministrator')
+  await page.route('**/api/admin/inventory/batches*', route => route.fulfill({ json: {
+    success: true, pagination: { totalItems: 2, totalPages: 1 },
+    data: ['123', 'DEMO-20261207'].map(batchKey => ({ productId: 1, sku: 'PILOT-UAV-01', batchKey,
+      receipts: 1, quantity: 1, onShelf: 1, issued: 0, damaged: 0, waitingRepair: 0, retired: 0,
+      firstDate: '2026-12-07', lastDate: '2026-12-07' })),
+  } }))
+  await page.setViewportSize({ width: 1440, height: 720 })
+  await page.goto('/app/payments')
+  const nav = page.locator('.app-sidebar-nav')
+  await nav.locator('summary').filter({ hasText: 'Quản trị' }).click()
+  const before = await nav.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop })
+  expect(before).toBeGreaterThan(0)
+  await nav.getByRole('link', { name: 'Quản lý kho' }).click()
+  await page.getByRole('button', { name: 'Lô hàng', exact: true }).click()
+  const codes = page.locator('.inventory-batch-code')
+  await expect(codes).toHaveCount(2)
+  expect(await nav.evaluate(el => el.scrollTop)).toBe(before)
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 720 })
+    const sizes = await codes.evaluateAll(nodes => nodes.map(el => [el.offsetWidth, el.offsetHeight]))
+    expect(sizes[0]).toEqual(sizes[1])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1)
+    await page.screenshot({ animations: 'disabled', path: info.outputPath('inventory-batches-' + width + '.png') })
+  }
+  await codes.last().click()
+  await expect(page.getByRole('heading', { name: 'PILOT-UAV-01 · DEMO-20261207' })).toBeVisible()
+})

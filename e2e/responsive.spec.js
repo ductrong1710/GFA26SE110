@@ -92,6 +92,9 @@ test('Admin rental deposit detail fits desktop and small screens', async ({ page
     if (url.origin !== origin) return route.abort()
     if (!url.pathname.startsWith('/api/')) return route.continue()
     const base = '/api/consultations/42'
+    if (url.pathname === '/api/farms') return route.fulfill({ json: {
+      success: true, data: [], pagination: { page: 1, totalItems: 0, totalPages: 0, pageSize: 100 },
+    } })
     if (url.pathname.endsWith('/deposit-payment/email')) {
       expect(route.request().method()).toBe('POST')
       expect(Object.keys(route.request().postDataJSON()).sort()).toEqual(['confirmUncertain', 'expectedLastAttemptId', 'orderCode', 'requestId'])
@@ -115,7 +118,10 @@ test('Admin rental deposit detail fits desktop and small screens', async ({ page
         currentHoldId: 2,
         depositOverview: { paymentStatus: 'PENDING', holdStatus: 'Temporary', rateBps: 3000, rentalVnd: 165000,
           cropFlexFeeVnd: 16500, depositVnd: 49500, initialPaymentVnd: 66000, remainingVnd: 115500 },
-        holds: [{ id: 2, status: 'Temporary', lines: [] }, { id: 1, status: 'Released', lines: [] }],
+        holds: [{ id: 2, status: 'Temporary', lines: [
+          { inventoryDeviceTypeId: 3, sku: 'PILOT-SENSOR-GW-01', quantity: 2 },
+          { inventoryDeviceTypeId: 4, sku: 'PILOT-DHT11-01', quantity: 3 },
+        ] }, { id: 1, status: 'Released', lines: [] }],
         transactions: [
           { holdId: 2, orderCode: 22, status: 'PENDING', expiresAt },
           { holdId: 1, orderCode: 11, status: 'EXPIRED' },
@@ -160,6 +166,8 @@ test('Admin rental deposit detail fits desktop and small screens', async ({ page
   await emailDialog.getByRole('button', { name: 'Xác nhận gửi' }).click()
   await expect(page.getByRole('button', { name: 'Gửi lại email' })).toBeEnabled()
   await page.locator('summary').filter({ hasText: 'Lịch sử thanh toán và giữ kho' }).click()
+  await expect(page.locator('#app-main > [role="alert"]')).toHaveCount(0)
+  await expect(page.getByRole('table', { name: 'Thiết bị giữ kho' })).toContainText('PILOT-DHT11-01')
   await page.locator('.deposit-history').screenshot({ path: testInfo.outputPath('deposit-history.png') })
   await expect(page.getByText('#11', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Lịch sử gửi email' })).toBeVisible()
@@ -167,6 +175,8 @@ test('Admin rental deposit detail fits desktop and small screens', async ({ page
   await expect(page.getByRole('link', { name: 'Mở liên kết thanh toán' })).toHaveCount(1)
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
+    await page.locator('#app-main').evaluate(el => { el.scrollTop = 0 })
+    await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('deposit-' + width + '.png') })
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1)
   }
   await page.reload()

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { getCurrentNavigationItem, getNavigationForRole } from '../config/navigation'
 import { useAuth } from '../providers/AuthContext'
@@ -39,12 +39,12 @@ export default function AppSidebar({ sidebarRef, mobile, open, onClose }) {
     aria-modal={mobile && open ? true : undefined} aria-label="Điều hướng không gian làm việc">
     <div className="app-sidebar-brand">
       <Link to="/app/dashboard" className="app-brand" onClick={onClose} aria-label="Tổng quan Smart Farm">
-        <span className="app-brand-mark app-brand-mark-image" aria-hidden="true"><img src="/images/smartfarm-logo.png" alt="" /></span>
+        <span className="app-brand-mark app-brand-mark-image" aria-hidden="true"><img src="/favicon.svg?v=4" alt="" /></span>
         <span>Smart Farm<small>MẠNG LƯỚI NÔNG TRẠI</small></span>
       </Link>
       <button type="button" className="app-icon-button app-sidebar-close" onClick={onClose} aria-label="Đóng thanh điều hướng"><AppIcon name="close" /></button>
     </div>
-    <SidebarMenu key={`${activeRole}:${pathname}:${open}`} items={navigation} pathname={pathname} onClose={onClose} />
+    <SidebarMenu key={`${activeRole}:${open}`} items={navigation} pathname={pathname} onClose={onClose} />
     <div className="app-sidebar-footer">
       <Link to="/" className="app-public-link">Về trang chủ <AppIcon name="arrow" size={16} /></Link>
     </div>
@@ -63,10 +63,21 @@ function SidebarMenu({ items, pathname, onClose }) {
   const term = searchKey(query)
   const results = term ? items.filter(item => searchKey(item.label).includes(term)) : direct
 
-  useEffect(() => {
-    if (term) nav.current.scrollTop = 0
-    else nav.current.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest' })
-  }, [term])
+  useLayoutEffect(() => {
+    const menu = nav.current
+    if (term) {
+      menu.scrollTop = 0
+      return
+    }
+    const selected = menu.querySelector('[aria-current="page"]')
+    if (!selected) return
+    const section = selected.closest('details')
+    if (section) section.open = true
+    const bounds = menu.getBoundingClientRect()
+    const item = selected.getBoundingClientRect()
+    if (item.top < bounds.top) menu.scrollTop += item.top - bounds.top
+    else if (item.bottom > bounds.bottom) menu.scrollTop += item.bottom - bounds.bottom
+  }, [term, pathname])
 
   const link = item => <li key={item.path}>
     <Link to={item.path} onClick={() => { setQuery(''); onClose?.() }} className="app-nav-link"
@@ -93,11 +104,7 @@ function SidebarMenu({ items, pathname, onClose }) {
       <ul>{results.map(link)}</ul>
       {!term && groups.length > 0 && <ul className="app-nav-sections">
         {groups.map(({ title, icon, children }) => {
-          const active = children.some(item => item.path === current?.path)
-          return <li key={title}><details className="app-nav-disclosure" open={active}
-            onToggle={({ currentTarget }) => {
-              if (currentTarget.open) currentTarget.scrollIntoView?.({ block: 'nearest' })
-            }}>
+          return <li key={title}><details className="app-nav-disclosure">
             <summary className="app-nav-link"><AppIcon name={icon} size={19} /><span>{title}</span><AppIcon name="down" size={17} /></summary>
             <ul>{children.map(link)}</ul>
           </details></li>

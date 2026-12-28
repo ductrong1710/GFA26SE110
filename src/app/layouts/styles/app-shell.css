@@ -53,7 +53,8 @@ html:has(.app-shell), body:has(.app-shell) { overflow: hidden; }
 .app-brand-mark i:nth-child(3) { height: 24px; }
 .app-brand-mark-image { position: relative; display: block; flex: 0 0 36px; width: 36px; height: 36px; overflow: hidden; transform: none; }
 .app-brand-mark-image img { position: absolute; top: 0; left: -9px; width: 54px; height: 36px; max-width: none; object-fit: fill; filter: brightness(2.8) contrast(1.2) saturate(1.35); mix-blend-mode: screen; }
-.app-sidebar .app-brand-mark-image { border: 1px solid rgb(183 223 180 / 36%); border-radius: 8px; background: #214934; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 4%); }
+.app-sidebar .app-brand-mark-image { border-radius: 8px; background: white; }
+.app-sidebar .app-brand-mark-image img { position: static; width: 100%; height: 100%; filter: none; mix-blend-mode: normal; }
 .app-nav-search { display: flex; align-items: center; gap: 9px; margin: 0 16px 12px; padding: 0 12px; border: 1px solid #39584b; border-radius: 8px; background: #19372e; color: #abc5b7; }
 .app-nav-search input { display: block; width: 100%; min-width: 0; height: 38px; padding: 0; border: 0; outline: none; background: transparent; color: white; color-scheme: dark; }
 .app-nav-search input::placeholder { color: #abc5b7; }
