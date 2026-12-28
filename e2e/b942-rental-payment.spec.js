@@ -118,11 +118,12 @@ for (const width of [1440, 768, 390]) {
     }
     try {
       const issuer = await open(true)
-      const issue = issuer.getByRole('button', { name: 'Thanh toán tiền thuê qua PayOS' })
-      await expect(issue).toBeVisible()
-      await capture(issuer, 'manual-checkout')
+      await expect(issuer.getByText('Đang chuẩn bị tạo liên kết', { exact: true })).toBeVisible()
+      await expect(issuer.getByRole('button', { name: /Thanh toán tiền thuê qua PayOS|Cấp lại liên kết thanh toán/ })).toHaveCount(0)
+      await capture(issuer, 'automatic-checkout')
       expect(stage).toBe('NOT_CREATED')
-      await issue.click()
+      stage = 'PENDING'
+      await issuer.reload()
       await expect(issuer.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toBeVisible()
       await issuer.close()
       const owner = await open(false)
@@ -163,7 +164,7 @@ for (const width of [1440, 768, 390]) {
       await expect(owner.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toHaveCount(0)
       await owner.getByRole('button', { name: 'Thử kích hoạt lại' }).click()
       await expect(owner.getByText('Hết hạn toàn nông trại')).toBeVisible()
-      await owner.getByText('Zone C', { exact: true }).click()
+      await owner.locator('summary').getByText('Zone C', { exact: true }).click()
       await expect(owner.locator('details').filter({ has: owner.getByText('Zone C', { exact: true }) }).getByText(/Thời hạn từ.*01\/04\/2027/)).toBeVisible()
       await capture(owner, 'owner-active')
 

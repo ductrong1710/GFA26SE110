@@ -66,8 +66,9 @@ test('public pages and role navigation remain usable on narrow screens', async (
         await expect(menu).toHaveAttribute('aria-expanded', 'false')
         await menu.click()
         const engineer = role === 'FarmEngineer'
-        if (admin || role === 'FarmOwner') await drawer.getByText('Quản lý lắp đặt', { exact: true }).click()
-        await drawer.getByRole('link', { name: engineer ? 'Tư vấn' : 'Công việc lắp đặt', exact: true }).click()
+        const owner = role === 'FarmOwner'
+        if (admin || owner) await drawer.getByText(owner ? 'Lắp đặt và hợp đồng' : 'Quản lý lắp đặt', { exact: true }).click()
+        await drawer.getByRole('link', { name: engineer ? 'Tư vấn' : owner ? 'Tiến độ và nghiệm thu' : 'Công việc lắp đặt', exact: true }).click()
         await expect(page).toHaveURL(engineer ? /\/app\/consultations$/ : /\/app\/installation-jobs$/)
         await expect(menu).toHaveAttribute('aria-expanded', 'false')
         await fits()

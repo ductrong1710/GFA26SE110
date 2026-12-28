@@ -252,8 +252,7 @@ for (const priceChanged of [false, true]) test(priceChanged ? 'Engineer confirms
 })
 
 test('Administrator reads applied route results and historical fees', async ({ page }, testInfo) => {
-  await page.clock.install({ time: new Date('2026-11-30T04:00:00+07:00') })
-  await page.clock.pauseAt(new Date('2026-11-30T04:00:01+07:00'))
+  await page.clock.install({ time: new Date('2026-11-30T03:55:00+07:00') })
   const user = { id: 1, fullName: 'Quản trị viên kiểm thử', roles: ['FarmAdministrator'] }
   const origin = { latitude: 10.78, longitude: 106.7 }
   const destination = { latitude: 10.9, longitude: 106.8 }
@@ -281,6 +280,8 @@ test('Administrator reads applied route results and historical fees', async ({ p
   })
   await page.goto('/app/consultations/42?section=visit')
   const countdown = page.getByRole('timer', { name: 'Còn lại đến hạn thanh toán' })
+  await expect(countdown).toBeVisible({ timeout: 15000 })
+  await page.clock.pauseAt(new Date('2026-11-30T04:00:01+07:00'))
   await expect(countdown).toHaveText('01:59:59')
   await page.clock.runFor(1000)
   await expect(countdown).toHaveText('01:59:58')
