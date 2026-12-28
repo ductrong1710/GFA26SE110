@@ -515,6 +515,44 @@ for (const screen of ['technician', 'report', 'acceptance']) {
   })
 }
 
+test('Owner request shows the technician and groups long equipment lists', async ({ page }, info) => {
+  const { pageErrors } = await setup(page, info, 1440, { id: 2, fullName: 'Chủ trại', roles: ['FarmOwner'] })
+  const job = { id: 41, technicianId: 7, technicianName: 'Nguyễn Long', scheduledAt: timestamp,
+    status: 'AWAITING_CUSTOMER_ACCEPTANCE', hasCustomerAcceptance: true,
+    history: ['ASSIGNED', 'STOCK_ISSUED'].map((action, id) => ({ id, action, technicianId: 7, note: 'Kho nội bộ', createdAt: timestamp })) }
+  const request = { id: 2, status: 'APPROVED', farmName: 'An Hoa', customerName: 'Chủ trại', assignment: { id: 41 },
+    payment: { amountPaidVnd: 65400, paidAt: timestamp }, zones: zones.map(z => ({ ...z, rentalMonths: 2 })),
+    lines: [...Array.from({ length: 15 }, (_, id) => ({ id, quantity: 2, productName: 'Cảm biến độ ẩm ' + id,
+      surveyZoneId: 10, installationLocation: 'Zone A' })),
+      { id: 16, quantity: 1, productName: 'Gateway-' + 'X'.repeat(85), surveyZoneId: 11 },
+      { id: 17, quantity: 1, productName: 'UAV' }] }
+  await page.route('**/api/installation-requests/2', route => route.fulfill({ json: { success: true, data: request } }))
+  await page.route('**/api/installation-jobs/41', route => route.fulfill({ json: { success: true, data: job } }))
+  await page.goto('/app/installation-requests/2?section=history')
+  await expect(page.getByRole('cell', { name: 'Nguyễn Long' })).toBeVisible()
+  await expect(page.getByText('Kho nội bộ')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Xem kết quả lắp đặt' })).toHaveAttribute('href', jobUrl + '/acceptance')
+  await page.getByRole('tab', { name: 'Hồ sơ và thiết bị' }).click()
+  const card = page.locator('.request-equipment')
+  await expect(card.getByText('30 thiết bị')).toBeVisible()
+  await expect(card.getByText('UAV')).toBeVisible()
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 850 })
+    await expect.poll(() => card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await card.screenshot({ path: info.outputPath('equipment-' + width + '.png') })
+    const shared = card.locator('.installation-request-zone').last()
+    await shared.scrollIntoViewIfNeeded()
+    await expect(shared.getByText('UAV')).toBeInViewport()
+    await shared.screenshot({ path: info.outputPath('shared-' + width + '.png') })
+  }
+  await card.getByText('Xem thêm 6 dòng').click()
+  await card.getByText('Xem thêm 3 dòng').click()
+  await expect(card.locator('li')).toHaveCount(17)
+  await card.getByText('Thu gọn').click()
+  await expect(card.locator('li')).toHaveCount(8)
+  expect(pageErrors).toEqual([])
+})
+
 test('Owner acceptance shows readings and recenters the farm', async ({ page }, info) => {
   const { view, pageErrors } = await setup(page, info, 1440, { id: 2, fullName: 'Chủ trại', roles: ['FarmOwner'] })
   await page.route('**/api/farms?*', route => route.fulfill({ json: { success: true, data: [], pagination: { totalPages: 1 } } }))
