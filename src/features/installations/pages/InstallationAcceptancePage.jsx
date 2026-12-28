@@ -153,7 +153,7 @@ export default function InstallationAcceptancePage({ adminList = false }) {
         </SectionCard>
       })}
       <SectionCard title="Ảnh minh chứng lắp đặt"><EvidenceImages vietnamese images={view.installationImages} /></SectionCard>
-      <SectionCard title="Lịch sử nghiệm thu"><DataTable vietnamese rows={view.history} columns={[
+      {admin && <SectionCard title="Lịch sử nghiệm thu"><DataTable vietnamese rows={view.history} columns={[
         { key: 'reportRevision', header: 'Phiên bản báo cáo', render: (value, row) => {
           const next = new URLSearchParams(listParams)
           next.set('round', row.id)
@@ -161,7 +161,7 @@ export default function InstallationAcceptancePage({ adminList = false }) {
         } },
         { key: 'outcome', header: 'Kết quả', render: value => outcome[value] },
         { key: 'decidedAt', header: 'Thời điểm', render: time },
-      ]} /></SectionCard>
+      ]} /></SectionCard>}
     </div>}
     {dialog && view && <AcceptanceDialog key={dialog} {...{ dialog, view, path }} close={() => setDialog(null)}
       finish={message => { setDialog(null); setNotice(message); reloadLatest() }} />}

@@ -424,6 +424,11 @@ for (const screen of ['technician', 'report', 'acceptance']) {
     })
     await page.goto(screen === 'technician' ? jobUrl + '?work=devices' : screen === 'report'
       ? '/app/installation-reports/41/9?view=devices' : '/app/installation-acceptances/41?round=8')
+    if (screen === 'acceptance') {
+      const history = page.getByRole('region', { name: 'Lịch sử nghiệm thu' })
+      await expect(history.getByRole('columnheader')).toHaveCount(3)
+      await expect(history.locator('a[href$="?round=8"]')).toBeVisible()
+    }
     const card = page.locator('.installation-overview')
     const list = card.locator('.sensor-panel')
     const scope = card.getByLabel('Phạm vi hiển thị')
@@ -528,9 +533,13 @@ test('Owner acceptance shows readings and recenters the farm', async ({ page }, 
   await page.route('**/api/installation-acceptances/41*', route => route.fulfill({ json: { success: true, data } }))
   await page.goto(jobUrl + '/acceptance')
   await expect(page.getByRole('link', { name: 'Mở Google Maps' })).toHaveAttribute('href', data.address)
-  const history = page.getByRole('region', { name: 'Lịch sử nghiệm thu' })
-  await expect(history.getByRole('columnheader')).toHaveCount(3)
-  await expect(history.getByRole('link', { name: 'Phiên bản 1' })).toHaveAttribute('href', /\?round=8$/)
+  await expect(page.getByText('Lịch sử nghiệm thu')).toHaveCount(0)
+  const nav = page.getByRole('navigation', { name: 'Điều hướng chính' })
+  await expect(nav.locator('summary')).toHaveCount(3)
+  await expect(nav.getByRole('link', { name: 'Tiến độ và nghiệm thu' })).toHaveAttribute('aria-current', 'page')
+  await expect(nav.locator('a[href="/app/sensors"], a[href="/app/devices"], a[href="/app/missions"]')).toHaveCount(0)
+  await expect(nav.getByRole('link', { name: 'Dữ liệu cảm biến' })).toBeVisible()
+  await nav.screenshot({ path: info.outputPath('owner-menu.png') })
   const search = page.getByPlaceholder('Tìm trong menu')
   await search.focus()
   await expect(search).toHaveCSS('outline-style', 'none')
