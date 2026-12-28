@@ -20,6 +20,7 @@ import FarmDeviceLink from './FarmDeviceLink'
 import InstallationTests from './InstallationTests'
 import InstallationGroundTests from './InstallationGroundTests'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
+import { displaySerial } from '../../../shared/utils/deviceIdentifier.js'
 import InstallationRemediation from './InstallationRemediation'
 import { DataTable, SectionCard } from '../../../shared/ui'
 import { isPointInsidePolygon } from '../../../shared/utils/geo'
@@ -174,6 +175,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   const latest = view.reports[0]
   const tripReport = view.reports.find(row => row.tripId === trip.id)
   const spares = view.devices.filter(device => device.lineId == null)
+  const spareSerials = spares.map(device => device.serial).filter(Boolean)
   const canReceive = view.canReview && view.trips.some(trip => trip.returnedAt)
   const separateVerification = !view.canReview && Boolean(view.verification?.checks.length)
   const devicePages = [
@@ -451,7 +453,8 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       <h3 className="installation-stock-heading">Thiết bị dự phòng còn lại</h3>
       {spares.length ? <DataTable vietnamese rows={spares.map(x => ({ ...x, id: x.serialId }))} columns={[
         { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' },
-        { key: 'serial', header: 'Số sê-ri', render: serial => <DeviceIdentifier key={serial} inline label="Số sê-ri" value={serial} /> },
+        { key: 'serial', header: 'Số sê-ri', render: serial => <DeviceIdentifier key={serial} inline label="Số sê-ri" value={serial}
+          ambiguous={serial && displaySerial(serial, spareSerials) === serial} /> },
         ...(canReceive ? [{ key: 'receipt', header: 'Hoàn kho', render: (_, row) =>
           <button className={button} type="button" onClick={() => open('receive', row)}>Xác nhận đã nhận lại</button> }] : []),
       ]} /> : <p>Không còn thiết bị dự phòng đã xuất.</p>}
@@ -485,7 +488,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       {view.sampleBasis && <p role="status"><strong>Dữ liệu mẫu.</strong> Báo cáo dùng số liệu cảm biến mô phỏng. Thanh toán qua PayOS vẫn dùng tiền thật.</p>}
       {view.sampleBasis && view.canWork && <DeviceGroups {...view} hideFarm showDeviceMaps={false} />}
       {view.reportReadiness && <>
-        <p><strong>{view.canComplete ? 'Đủ điều kiện báo cáo hoàn thành' : view.reportReadiness.reason}</strong></p>
+        <p><strong>{view.canComplete ? 'Đủ điều kiện báo cáo hoàn thành' : reportReason(view)}</strong></p>
         <dl className="farm-detail-grid">
           <div><dt>Đã xác nhận lắp đặt</dt><dd>{view.reportReadiness.installed}/{view.requirements.reduce((total, row) => total + row.quantity, 0)} thiết bị</dd></div>
           <div><dt>Kiểm thử toàn nông trại</dt><dd>{view.reportReadiness.total != null
@@ -519,6 +522,16 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   </>
 }
 
+function reportReason(view) {
+  const ready = view.reportReadiness
+  if (view.canReview && view.boundaryProgress?.complete && !view.actualGeometry && ready?.workArea === 'devices') {
+    return ready.installed < view.requirements.reduce((sum, line) => sum + line.quantity, 0)
+      ? 'KTV cần xác nhận các thiết bị còn lại.'
+      : 'Chờ KTV gửi báo cáo để đối chiếu ranh giới thực tế.'
+  }
+  return ready?.reason
+}
+
 function InstallationChecklist({ view, trip, progress, latest, manualCount, goToWork, returnAction, selected, onSelect }) {
   const ready = view.reportReadiness
   const handover = progress?.stage === 'HANDOVER' || Boolean(trip.installationCompletedAt && view.status !== 'REWORK')
@@ -526,10 +539,10 @@ function InstallationChecklist({ view, trip, progress, latest, manualCount, goTo
   const result = value => value == null ? 'Chưa có dữ liệu' : value ? 'Đã xác nhận' : 'Chưa xác nhận'
   const checks = view.verification?.checks.filter(item => item.required && item.kind !== 'boundary') ?? []
   const required = view.requirements.reduce((sum, line) => sum + line.quantity, 0)
-  const boundary = view.actualGeometry?.farm?.boundary &&
+  const boundary = view.boundaryProgress?.complete ?? (view.actualGeometry?.farm?.boundary &&
     (view.actualGeometry.farm.confirmedOnSite || view.actualGeometry.farm.method === 'OFFICIAL') &&
     view.zones.every(zone => view.actualGeometry.zones?.some(entry => entry.zoneId === zone.id &&
-      entry.shape?.confirmedOnSite && entry.shape.boundary))
+      entry.shape?.confirmedOnSite && entry.shape.boundary)))
   const readings = view.devices.filter(device => device.readings?.some(reading =>
     reading.measuredAt && reading.value != null)).length
   const rows = handover ? [
@@ -560,7 +573,7 @@ function InstallationChecklist({ view, trip, progress, latest, manualCount, goTo
     <JobChecklist title={handover ? 'Đối chiếu bàn giao' : 'Việc cần kiểm tra tại vườn'} rows={rows} actions={returnAction}
       selected={selected} onSelect={handover ? undefined : onSelect} />
     {!handover && <p>Kết nối và cấu hình · Xem đăng ký, chân nối và phản hồi từng thiết bị. Số liệu cảm biến · {readings} thiết bị có dữ liệu đo{view.sampleBasis && ' giả lập'}.</p>}
-    {!handover && ready?.reason && <p>{ready.reason}</p>}
+    {!handover && ready?.reason && <p>{reportReason(view)}</p>}
     {!handover && view.canWork && trip.installationStartedAt &&
       <button className={button} type="button" onClick={() => goToWork(ready?.workArea || 'reports')}>
         {ready?.workArea === 'tests' ? 'Đến phần kiểm thử' : ready?.workArea ? 'Kiểm tra thiết bị' : 'Xem điều kiện báo cáo'}

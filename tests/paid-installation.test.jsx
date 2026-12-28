@@ -142,18 +142,19 @@ it.each([['stock', 1], ['intake', 0]])('opens the %s notification step on an adv
   expect(steps[2].getAttribute('aria-current')).toBe('step')
 })
 
-it('shows a full spare serial once and copies it directly, with a manual fallback', async () => {
+it('shortens long spare serials but copies the full code and reveals it on clipboard failure', async () => {
   const serial = 'PILOT-SENSOR-GW-01-123-0002'
   const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Denied'))
   vi.stubGlobal('navigator', { clipboard: { writeText } })
   render(<DeviceIdentifier inline label="Số sê-ri" value={serial} />)
-  expect(screen.getByText(serial).closest('details')).toBeNull()
+  expect(screen.getByText('PILOT-SE…123-0002').title).toBe(serial)
   const copy = screen.getByRole('button', { name: 'Sao chép Số sê-ri ' + serial })
   fireEvent.click(copy)
   await screen.findByText('Đã sao chép.')
   expect(writeText).toHaveBeenCalledWith(serial)
   fireEvent.click(copy)
   await screen.findByText(/sao chép mã thủ công/)
+  expect(screen.getByText(serial)).toBeTruthy()
 })
 
 it('opens only the selected Farm device in a dialog and restores focus when closed', () => {
@@ -190,6 +191,9 @@ it('separates sensor readings from gateway checks and uses only confirmed actual
   expect(screen.getByText('Ranh giới đã xác nhận')).toBeTruthy()
   root.rerender(panel(false))
   expect(screen.getByText(/Cần lưu và xác nhận ranh giới/)).toBeTruthy()
+  root.rerender(<DeviceGroups zones={[{ id: 3, name: 'Zone A' }]} devices={rows} requirements={rows}
+    requiresActualBoundary boundaryProgress={{ complete: true, confirmedZoneIds: [3] }} />)
+  expect(screen.getByText('Ranh giới đã xác nhận')).toBeTruthy()
 })
 
 it('shows approved stock and readiness without a technician receipt action', async () => {
@@ -318,6 +322,24 @@ it('loads the farm marker and recalculates the route on office changes without s
   expect(request).toHaveBeenCalledWith('/api/installation-requests/12/trip-preview', expect.objectContaining({
     body: { officeCode: 'A2', appointmentAt: '2090-01-12T04:00:00.000Z', preparationMinutes: 30, installationMinutes: 90 },
   }))
+})
+
+it.each([true, false])('shows admin boundary progress and gates the spare receipt column on return (%s)', async returned => {
+  const serial = 'PILOT-SENSOR-GW-01-123-0002'
+  vi.spyOn(api, 'request').mockResolvedValue({
+    revision: 7, canReview: true, status: 'IN_PROGRESS', trips: [{ id: 1, number: 1, plan: {},
+      installationStartedAt: '2090-01-11T03:00:00Z', returnedAt: returned ? '2090-01-11T04:00:00Z' : null }],
+    serverTime: '2090-01-11T04:10:00Z', faults: [], reports: [], zones: [], requirements: [],
+    devices: [{ name: 'Gateway', sku: 'GW', serialId: 1, serial, lineId: null }],
+    requiresActualBoundary: true, boundaryProgress: { complete: true, confirmedZoneIds: [] },
+    reportReadiness: { workArea: 'devices', installed: 0, reason: 'Xác nhận đủ thiết bị và ranh giới thực tế trong tab Thiết bị.' },
+  })
+  render(<MemoryRouter><InstallationFieldWork job={{ id: 48, revision: 7 }} defaultWork="devices" showChecklist /></MemoryRouter>)
+  await screen.findByText('Đã có ranh giới xác nhận')
+  expect(screen.getByText(/Chờ KTV gửi báo cáo để đối chiếu/)).toBeTruthy()
+  expect(screen.getByText('PILOT-SE…123-0002').title).toBe(serial)
+  expect(Boolean(screen.queryByRole('columnheader', { name: 'Hoàn kho' }))).toBe(returned)
+  expect(Boolean(screen.queryByRole('button', { name: 'Xác nhận đã nhận lại' }))).toBe(returned)
 })
 
 it('keeps the return trip actionable while the customer is reviewing, without suggesting activation', async () => {

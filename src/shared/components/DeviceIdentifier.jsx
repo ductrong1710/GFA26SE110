@@ -23,7 +23,7 @@ export function DeviceIdentifier({ label, value, ambiguous = false, inline = fal
     }
   }
   if (inline) return <div className="device-identifier-inline">
-    <code>{value}</code>
+    <code title={value}>{status === 'error' ? value : preview}</code>
     <button type="button" title={feedback || 'Sao chép ' + label} aria-label={'Sao chép ' + label + ' ' + value} onClick={copy}>
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
         {copied ? <path d="m4 12 5 5L20 6" /> : <>

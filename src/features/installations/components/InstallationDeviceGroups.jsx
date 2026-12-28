@@ -26,7 +26,7 @@ function deviceStatus(device, sample) {
 }
 
 export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSetup, onFault, remoteSetupSerialIds, requiresActualBoundary,
-  actualGeometry, sampleBasis, tests, basisTestId,
+  actualGeometry, boundaryProgress, sampleBasis, tests, basisTestId,
   selectedZone, showDeviceMaps = true, canPlaceLocally = false, showFarmAcrossZones = false, hideFarm = false, farmSetupSerials = [] }) {
   const farm = hideFarm ? [] : requirements.some(line => line.equipmentScope === 'FARM') ||
     devices.some(device => device.lineId != null && device.zoneId == null && device.equipmentScope === 'FARM')
@@ -44,7 +44,8 @@ export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSet
     const sensorCount = lines.filter(line => sensors.some(sensor => sensor.lineId === line.lineId))
       .reduce((total, line) => total + line.quantity, 0)
     const shape = actualGeometry?.zones?.find(item => item.zoneId === zone.id)?.shape
-    const confirmedBoundary = shape ? shape.confirmedOnSite && shape.boundary : requiresActualBoundary && zone.boundary
+    const confirmedBoundary = boundaryProgress?.confirmedZoneIds?.includes(zone.id) ??
+      (shape ? shape.confirmedOnSite && shape.boundary : requiresActualBoundary && zone.boundary)
     return <SectionCard key={zone.id ?? 'farm'} title={zone.name}>
       <div className="installation-device-summary">
         {!isFarm && <div className="installation-zone-status">

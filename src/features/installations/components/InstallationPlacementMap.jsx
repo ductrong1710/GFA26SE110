@@ -158,7 +158,9 @@ export default function InstallationPlacementMap({ view, selectedZone, onZoneSel
       {mode !== 'survey' && visibleZones.filter(zone => zone.boundary).map(zone => <li key={zone.id} aria-current={zone === selected || undefined}>
         <span className="installation-map-swatch installation-map-swatch--boundary" style={{ color: zoneColor(zone) }} />{zone.name}
       </li>)}
-      {!hasMeasured && <li>Chưa có ranh giới thực tế</li>}
+      {!hasMeasured && <li>{view.boundaryProgress
+        ? 'Bản đồ ranh giới thực tế sẽ hiển thị khi KTV gửi báo cáo.'
+        : 'Chưa có ranh giới thực tế'}</li>}
       {[...new Map(mapped.map(device => [sensorType(device), sensorColor(device)]))].map(([type, color]) =>
         <li key={type}><span className="installation-map-swatch installation-map-swatch--actual" style={{ backgroundColor: color }} />{type}</li>)}
     </ul>
