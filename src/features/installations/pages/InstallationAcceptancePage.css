@@ -29,12 +29,26 @@
 }
 .acceptance-content > :first-child > .app-ui-card-header { flex-wrap: nowrap; }
 .acceptance-content #acceptance-map { isolation: isolate; }
+.acceptance-revision { color: #126449; text-decoration: underline; text-underline-offset: 3px; }
 .acceptance-content :is(.acceptance-totals, .acceptance-meta, .acceptance-shared, .acceptance-values) {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
   gap: 12px;
   margin: 16px 0;
 }
+.acceptance-content .acceptance-meta {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(320px, 30%)), 1fr));
+  gap: 0 28px;
+}
+.acceptance-meta > div {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  padding: 12px 0;
+  border-bottom: 1px solid #e2ebe6;
+}
+.acceptance-meta dt { font-size: 13px; }
+.acceptance-meta dd { font-size: 15px; font-weight: 600; line-height: 1.5; }
 .acceptance-totals > div, .acceptance-shared li, .acceptance-values > div {
   padding: 12px 16px;
   background: #f3f7f5;

@@ -517,6 +517,7 @@ test('Owner acceptance shows readings and recenters the farm', async ({ page }, 
     route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>' }))
   const round = { id: 8, reportRevision: 1, reportId: 9, outcome: 'Open', serialIds: [] }
   const data = { ...view, round, history: [round], farmName: 'Farm A', sampleBasis: true, canDecide: true,
+    address: 'https://maps.app.goo.gl/example', customerName: 'Chủ trại', requestId: 2, completedAt: timestamp, reviewedAt: timestamp,
     canAcceptSample: false, testPassed: 1, testTotal: 1, requirements: rows.map(d => ({ ...d, quantity: 1 })),
     installationImages: [], complaintImages: [], devices: rows.map(d => ({ ...d, latest: [], passed: true,
       measurements: d.serialId === 3 ? ['air_humidity', 'air_temperature'] : [],
@@ -526,6 +527,14 @@ test('Owner acceptance shows readings and recenters the farm', async ({ page }, 
       ] : [] })) }
   await page.route('**/api/installation-acceptances/41*', route => route.fulfill({ json: { success: true, data } }))
   await page.goto(jobUrl + '/acceptance')
+  await expect(page.getByRole('link', { name: 'Mở Google Maps' })).toHaveAttribute('href', data.address)
+  const history = page.getByRole('region', { name: 'Lịch sử nghiệm thu' })
+  await expect(history.getByRole('columnheader')).toHaveCount(3)
+  await expect(history.getByRole('link', { name: 'Phiên bản 1' })).toHaveAttribute('href', /\?round=8$/)
+  const search = page.getByPlaceholder('Tìm trong menu')
+  await search.focus()
+  await expect(search).toHaveCSS('outline-style', 'none')
+  await page.locator('.app-nav-search').screenshot({ path: info.outputPath('search-focus.png') })
   await expect(page.getByText('26,5 °C')).toBeVisible()
   await expect(page.getByText('64 %')).toBeVisible()
   await expect(page.getByText('Thiết bị không đo trực tiếp.')).toBeVisible()
@@ -540,6 +549,7 @@ test('Owner acceptance shows readings and recenters the farm', async ({ page }, 
     const header = page.getByRole('region', { name: 'Kết quả lắp đặt' }).locator('.app-ui-card-header')
     await expect(header.getByText('Chờ nghiệm thu')).toBeVisible()
     await header.screenshot({ path: info.outputPath('result-heading-' + width + '.png') })
+    await page.locator('.acceptance-meta').screenshot({ path: info.outputPath('meta-' + width + '.png') })
     await page.getByRole('button', { name: /Tài khoản Chủ trại/ }).click()
     await expect(page.getByRole('link', { name: 'Đổi mật khẩu' })).toBeInViewport()
     await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeInViewport()

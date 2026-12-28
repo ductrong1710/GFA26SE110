@@ -12,6 +12,7 @@ import ApiState from '../../../shared/components/ApiState'
 import ChannelHistory from '../../sensors/components/ChannelHistory'
 import EvidenceImages from '../../../shared/components/EvidenceImages'
 import FarmZoneMap from '../../farms/components/FarmZoneMap'
+import { OpenGoogleMaps } from '../../../shared/components/GoogleMapLinkInput'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import { DataTable, PageHeader, SectionCard, StatusBadge } from '../../../shared/ui'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
@@ -76,7 +77,8 @@ export default function InstallationAcceptancePage({ adminList = false }) {
         <dl className="acceptance-meta">
           <div><dt>Hồ sơ lắp đặt</dt><dd>#{view.requestId} · Báo cáo phiên bản {round.reportRevision}</dd></div>
           <div><dt>Khách hàng</dt><dd>{view.customerName}</dd></div>
-          <div><dt>Địa chỉ trang trại</dt><dd>{view.address || 'Chưa ghi nhận địa chỉ'}</dd></div>
+          <div><dt>Địa chỉ trang trại</dt><dd>{/^https:\/\/(?:maps\.app\.goo\.gl\/|(?:www\.)?google\.com\/maps\/|maps\.google\.com\/)/i.test(view.address)
+            ? <OpenGoogleMaps href={view.address} /> : view.address || 'Chưa ghi nhận địa chỉ'}</dd></div>
           <div><dt>Ngày hoàn thành</dt><dd>{time(view.completedAt)}</dd></div>
           <div><dt>Ngày duyệt kỹ thuật</dt><dd>{time(view.reviewedAt)}</dd></div>
         </dl>
@@ -152,16 +154,13 @@ export default function InstallationAcceptancePage({ adminList = false }) {
       })}
       <SectionCard title="Ảnh minh chứng lắp đặt"><EvidenceImages vietnamese images={view.installationImages} /></SectionCard>
       <SectionCard title="Lịch sử nghiệm thu"><DataTable vietnamese rows={view.history} columns={[
-        { key: 'reportRevision', header: 'Phiên bản báo cáo' },
+        { key: 'reportRevision', header: 'Phiên bản báo cáo', render: (value, row) => {
+          const next = new URLSearchParams(listParams)
+          next.set('round', row.id)
+          return <Link className="acceptance-revision" to={'?' + next}>Phiên bản {value}</Link>
+        } },
         { key: 'outcome', header: 'Kết quả', render: value => outcome[value] },
         { key: 'decidedAt', header: 'Thời điểm', render: time },
-        { key: 'resolution', header: 'Hướng xử lý', render: value => resolution[value] ?? '—' },
-        { key: 'view', header: 'Thao tác', render: (_, row) => <button type="button" className={button}
-          onClick={() => {
-            const next = new URLSearchParams(listParams)
-            next.set('round', row.id)
-            setParams(next)
-          }}>Xem lượt nghiệm thu</button> },
       ]} /></SectionCard>
     </div>}
     {dialog && view && <AcceptanceDialog key={dialog} {...{ dialog, view, path }} close={() => setDialog(null)}
