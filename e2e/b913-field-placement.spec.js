@@ -533,6 +533,7 @@ test('Owner request shows the technician and groups long equipment lists', async
   await expect(page.getByText('Chi tiết yêu cầu #2')).toHaveCount(0)
   await expect(page.locator('.installation-request-back')).toHaveAttribute('href', '/app/installation-requests')
   await expect(page.locator('.installation-request-back svg')).toHaveCount(0)
+  await expect(page.locator('.installation-request-back')).toHaveCSS('text-decoration-line', 'underline')
   await expect(page.getByText('Kho nội bộ')).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Xem kết quả lắp đặt' })).toHaveAttribute('href', jobUrl + '/acceptance')
   await page.getByRole('tab', { name: 'Hồ sơ và thiết bị' }).click()
@@ -557,6 +558,16 @@ test('Owner request shows the technician and groups long equipment lists', async
   await expect(card.locator('li')).toHaveCount(17)
   await card.getByText('Thu gọn').click()
   await expect(card.locator('li')).toHaveCount(8)
+  job.acceptanceDeadlineAt = timestamp
+  job.farmName = request.farmName
+  await page.goto(jobUrl)
+  const handover = page.locator('.owner-handover')
+  await expect(handover.getByRole('link', { name: 'Xem kết quả lắp đặt' })).toHaveAttribute('href', jobUrl + '/acceptance')
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 850 })
+    await expect.poll(() => handover.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await page.locator('.owner-installation').screenshot({ animations: 'disabled', path: info.outputPath('handover-' + width + '.png') })
+  }
   expect(pageErrors).toEqual([])
 })
 
