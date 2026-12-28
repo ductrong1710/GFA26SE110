@@ -16,6 +16,8 @@ import ManagementDialog from '../../../shared/components/ManagementDialog'
 import { DataTable, PageHeader, SectionCard, StatusBadge } from '../../../shared/ui'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
 import { measurementLabels } from '../api/installationHardware'
+import '../components/InstallationDeviceSummary.css'
+import './InstallationAcceptancePage.css'
 
 const outcome = { Open: 'Chờ nghiệm thu', Disputed: 'Chưa đồng ý nghiệm thu', Accepted: 'Đã nghiệm thu' }
 const resolution = { Remote: 'Kiểm tra và chỉnh sửa từ xa', OnSite: 'Xử lý tại trang trại' }
@@ -63,22 +65,22 @@ export default function InstallationAcceptancePage({ adminList = false }) {
     ]} actions={round && <StatusBadge status={round.outcome} label={outcome[round.outcome]} />} />
     <ApiState vietnamese {...query} />
     {notice && <p role="status">{notice}</p>}
-    {view && <>
+    {view && <div className="acceptance-content">
       <SectionCard title="Kết quả lắp đặt">
-        <p><strong>{view.farmName}</strong> · {view.zones.length} Khu vực</p>
-        <dl className="farm-detail-grid">
+        <p><strong>{view.farmName}</strong> · {view.zones.length} khu vực</p>
+        <dl className="acceptance-totals">
           <div><dt>Lắp đặt</dt><dd><strong>{view.devices.length}/{view.requirements.reduce((sum, row) => sum + row.quantity, 0)} thiết bị đã lắp</strong></dd></div>
           <div><dt>Kiểm tra thiết bị</dt><dd>{view.devices.filter(device => device.passed).length}/{view.devices.length} đạt</dd></div>
-          {view.testTotal != null && <div><dt>Kiểm thử toàn nông trại</dt><dd><strong>{view.testPassed}/{view.testTotal} cảm biến đạt</strong></dd></div>}
+          {view.testTotal != null && <div><dt>Kiểm thử toàn nông trại{view.sampleBasis && ' · Dữ liệu mẫu'}</dt><dd>{view.testPassed}/{view.testTotal} cảm biến đạt</dd></div>}
         </dl>
-        <dl className="farm-detail-grid">
+        <dl className="acceptance-meta">
           <div><dt>Hồ sơ lắp đặt</dt><dd>#{view.requestId} · Báo cáo phiên bản {round.reportRevision}</dd></div>
           <div><dt>Khách hàng</dt><dd>{view.customerName}</dd></div>
           <div><dt>Địa chỉ trang trại</dt><dd>{view.address || 'Chưa ghi nhận địa chỉ'}</dd></div>
           <div><dt>Ngày hoàn thành</dt><dd>{time(view.completedAt)}</dd></div>
           <div><dt>Ngày duyệt kỹ thuật</dt><dd>{time(view.reviewedAt)}</dd></div>
         </dl>
-        {view.sampleBasis && <p role="status"><strong>Báo cáo sử dụng dữ liệu mẫu.</strong>{' '}
+        {view.sampleBasis && <p className="acceptance-warning" role="status"><strong>Báo cáo sử dụng dữ liệu mẫu.</strong>{' '}
           {view.canDecide && !view.canAcceptSample ? 'Chưa bật nghiệm thu mẫu cho công việc này.' :
             'PayOS có thể thu tiền thật. Thanh toán không kích hoạt quyền vận hành khi chưa có kết quả kiểm thử thật.'}</p>}
         {view.canDecide && <div className="app-ui-actions">
@@ -101,9 +103,9 @@ export default function InstallationAcceptancePage({ adminList = false }) {
           {action.latitude != null && ' · ' + action.latitude + ', ' + action.longitude}</li>)}</ul>
       </SectionCard>}
       {view.devices.some(device => device.zoneId == null) && <SectionCard title="Thiết bị dùng chung cấp nông trại">
-        <ul>{view.devices.filter(device => device.zoneId == null).map(device => <li key={device.serialId}>
+        <ul className="acceptance-shared">{view.devices.filter(device => device.zoneId == null).map(device => <li key={device.serialId}>
           <strong>{device.name}</strong>
-          <DeviceIdentifier label="Số sê-ri" value={device.serial} />
+          <DeviceIdentifier inline ambiguous label="Số sê-ri" value={device.serial} />
           <AcceptancePosition device={device} />
         </li>)}</ul>
       </SectionCard>}
@@ -134,17 +136,22 @@ export default function InstallationAcceptancePage({ adminList = false }) {
           <p>{zone.crop || 'Chưa ghi nhận cây trồng'} · {view.hasActualGeometry ? 'Diện tích thực tế ' + areaInHectares(zone.actualAreaM2) :
             zone.declaredAreaHa == null ? 'Chưa ghi nhận diện tích' : zone.declaredAreaHa + ' ha'}
             {' · Đã lắp '}{devices.length}/{required} thiết bị</p>
-          <DataTable vietnamese rows={devices.map(device => ({ ...device, id: device.serialId }))} columns={[
-            { key: 'name', header: 'Thiết bị' }, { key: 'serial', header: 'Số sê-ri', render: value => <DeviceIdentifier label="Số sê-ri" value={value} /> },
-            { key: 'measurements', header: 'Chức năng giám sát', render: value => value.map(code => measurementLabels[code] ?? code).join(', ') || '—' },
-            { key: 'passed', header: 'Kết quả kiểm tra', render: value => value ? 'Đạt' : 'Chưa đạt' },
-            { key: 'position', header: 'Vị trí', render: (_, row) => <AcceptancePosition device={row} /> },
-            { key: 'readings', header: 'Số đo', render: (_, row) => <DeviceReadings device={row} history={can(P.SENSORS_VIEW)} /> },
-          ]} />
+          <ul className="acceptance-devices">
+            {devices.map(device => <li key={device.serialId}>
+              <div>
+                <strong>{device.name}</strong>
+                <DeviceIdentifier inline ambiguous label="Số sê-ri" value={device.serial} />
+                <AcceptancePosition device={device} />
+              </div>
+              <span className={device.passed ? 'acceptance-pass' : 'acceptance-fail'}>{device.passed ? 'Đạt' : 'Chưa đạt'}</span>
+              <DeviceReadings device={device} sample={view.sampleBasis} history={can(P.SENSORS_VIEW)} />
+            </li>)}
+          </ul>
+          {!devices.length && <p>Chưa có thiết bị trong khu vực này.</p>}
         </SectionCard>
       })}
       <SectionCard title="Ảnh minh chứng lắp đặt"><EvidenceImages vietnamese images={view.installationImages} /></SectionCard>
-      <details><summary>Lịch sử nghiệm thu</summary><DataTable vietnamese rows={view.history} columns={[
+      <SectionCard title="Lịch sử nghiệm thu"><DataTable vietnamese rows={view.history} columns={[
         { key: 'reportRevision', header: 'Phiên bản báo cáo' },
         { key: 'outcome', header: 'Kết quả', render: value => outcome[value] },
         { key: 'decidedAt', header: 'Thời điểm', render: time },
@@ -155,8 +162,8 @@ export default function InstallationAcceptancePage({ adminList = false }) {
             next.set('round', row.id)
             setParams(next)
           }}>Xem lượt nghiệm thu</button> },
-      ]} /></details>
-    </>}
+      ]} /></SectionCard>
+    </div>}
     {dialog && view && <AcceptanceDialog key={dialog} {...{ dialog, view, path }} close={() => setDialog(null)}
       finish={message => { setDialog(null); setNotice(message); reloadLatest() }} />}
   </>
@@ -189,22 +196,35 @@ function AcceptanceMap({ view }) {
   const farm = useMemo(() => ({ boundary }), [boundary])
   if (!boundary && !zones.some(zone => zone.boundary) && !nodes.some(node => node.latitude != null && node.longitude != null))
     return <p>Chưa có ranh giới hoặc tọa độ đã ghi nhận.</p>
-  return <FarmZoneMap acceptance {...{ farm, zones, nodes }} />
+  return <FarmZoneMap acceptance recenterToFarm {...{ farm, zones, nodes }} />
 }
 
-function DeviceReadings({ device, history }) {
+function ReadingGroup({ title, readings }) {
+  return <div>
+    <strong>{title}</strong>
+    <dl className="acceptance-values">
+      {readings.map(row => <div key={row.id ?? (row.channelCode || row.measurementCode)} data-code={row.measurementCode}>
+        <dt>{measurementLabels[row.measurementCode] ?? row.name ?? row.measurementCode}</dt>
+        <dd>{row.value == null ? 'Chưa có số đo' : row.value.toLocaleString('vi-VN', { maximumFractionDigits: 10 }) + ' ' + (row.unit ?? '')}</dd>
+        {row.measuredAt && <small>{time(row.measuredAt)}</small>}
+      </div>)}
+    </dl>
+  </div>
+}
+
+function DeviceReadings({ device, history, sample }) {
   const [showHistory, setShowHistory] = useState(false)
-  const reading = row => row.value == null ? 'Chưa có dữ liệu mới' : row.value + ' ' + (row.unit ?? '') + ' · ' + time(row.measuredAt)
-  return <details><summary>Xem dữ liệu</summary>
-    <h4>Kết quả kiểm tra khi lắp đặt</h4>
-    {device.checkedReadings.length ? <ul>{device.checkedReadings.map(row =>
-      <li key={row.channelCode || row.measurementCode}>{measurementLabels[row.measurementCode] ?? row.name}: {reading(row)}</li>)}</ul> : <p>Không có số đo trong báo cáo kiểm tra.</p>}
-    {device.latest.length > 0 && <><h4>Dữ liệu giám sát mới nhất</h4>
-      <ul>{device.latest.map(row => <li key={row.id}>{row.name}: {reading(row)}</li>)}</ul></>}
-    {history && device.latest.length > 0 && <button type="button" className={button} aria-expanded={showHistory}
+  const { checkedReadings = [], latest = [], measurements = [] } = device
+  if (!measurements.length && !checkedReadings.length && !latest.length)
+    return <p className="acceptance-muted">Thiết bị không đo trực tiếp.</p>
+  return <div className="acceptance-readings">
+    {checkedReadings.length ? <ReadingGroup title={sample ? 'Số đo mẫu khi kiểm thử' : 'Số đo khi kiểm thử'} readings={checkedReadings} />
+      : <p>{measurements.map(code => measurementLabels[code] ?? code).join(', ')} · Chưa có số đo trong báo cáo.</p>}
+    {latest.length > 0 && <ReadingGroup title="Dữ liệu giám sát mới nhất" readings={latest} />}
+    {history && latest.length > 0 && <button type="button" className={button} aria-expanded={showHistory}
       onClick={() => setShowHistory(value => !value)}>Lịch sử dữ liệu thiết bị</button>}
-    {showHistory && <ChannelHistory vietnamese channels={device.latest.map(row => ({ ...row, channelCode: row.code }))} />}
-  </details>
+    {showHistory && <ChannelHistory vietnamese channels={latest.map(row => ({ ...row, channelCode: row.code }))} />}
+  </div>
 }
 
 function AcceptanceDialog({ dialog, view, path, close, finish }) {

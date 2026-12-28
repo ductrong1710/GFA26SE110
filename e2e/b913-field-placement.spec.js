@@ -510,6 +510,37 @@ for (const screen of ['technician', 'report', 'acceptance']) {
   })
 }
 
+test('Owner acceptance shows readings and recenters the farm', async ({ page }, info) => {
+  const { view, pageErrors } = await setup(page, info, 1440, { id: 2, fullName: 'Chủ trại', roles: ['FarmOwner'] })
+  await page.route('**/api/farms?*', route => route.fulfill({ json: { success: true, data: [], pagination: { totalPages: 1 } } }))
+  await page.route(url => ['services.arcgisonline.com', 'tile.openstreetmap.org'].includes(url.hostname),
+    route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>' }))
+  const round = { id: 8, reportRevision: 1, reportId: 9, outcome: 'Open', serialIds: [] }
+  const data = { ...view, round, history: [round], farmName: 'Farm A', sampleBasis: true, canDecide: true,
+    canAcceptSample: false, testPassed: 1, testTotal: 1, requirements: rows.map(d => ({ ...d, quantity: 1 })),
+    installationImages: [], complaintImages: [], devices: rows.map(d => ({ ...d, latest: [], passed: true,
+      measurements: d.serialId === 3 ? ['air_humidity', 'air_temperature'] : [],
+      checkedReadings: d.serialId === 3 ? [
+        { measurementCode: 'air_humidity', unit: '%', value: 64, measuredAt: timestamp },
+        { measurementCode: 'air_temperature', unit: '°C', value: 26.5, measuredAt: timestamp },
+      ] : [] })) }
+  await page.route('**/api/installation-acceptances/41*', route => route.fulfill({ json: { success: true, data } }))
+  await page.goto(jobUrl + '/acceptance')
+  await expect(page.getByText('26,5 °C')).toBeVisible()
+  await expect(page.getByText('64 %')).toBeVisible()
+  await expect(page.getByText('Thiết bị không đo trực tiếp.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sao chép Số sê-ri S-101' })).toBeVisible()
+  await page.locator('.leaflet-control-zoom-out').click()
+  await page.getByRole('button', { name: 'Về nông trại' }).click()
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 850 })
+    const list = page.locator('.acceptance-devices').first()
+    await expect.poll(() => list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await list.screenshot({ path: info.outputPath('owner-' + width + '.png') })
+  }
+  expect(pageErrors).toEqual([])
+})
+
 test('Admin compares report wiring and archived readings without expanding rows', async ({ page }, info) => {
   const { view, pageErrors } = await setup(page, info, 1440, { id: 1, fullName: 'Admin', roles: ['FarmAdministrator'] })
   await page.route('**/api/farms?*', route => route.fulfill({ json: { success: true, data: [], pagination: { totalPages: 1 } } }))
