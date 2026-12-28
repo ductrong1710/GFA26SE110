@@ -1,3 +1,29 @@
+.installation-spares .spare-sku {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--ui-muted);
+  overflow-wrap: anywhere;
+}
+.installation-spares .spare-return-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 16px;
+  padding: 5px 11px;
+  background: #fff4dc;
+  color: #874809;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.installation-spares .spare-return-waiting::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d97706;
+}
 .device-identifier-inline {
   display: inline-grid;
   grid-template-columns: minmax(0, auto) 32px;

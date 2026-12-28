@@ -324,7 +324,7 @@ it('loads the farm marker and recalculates the route on office changes without s
   }))
 })
 
-it.each([true, false])('shows admin boundary progress and gates the spare receipt column on return (%s)', async returned => {
+it.each([true, false])('shows admin boundary progress and keeps the receipt column visible before and after return (%s)', async returned => {
   const serial = 'PILOT-SENSOR-GW-01-123-0002'
   vi.spyOn(api, 'request').mockResolvedValue({
     revision: 7, canReview: true, status: 'IN_PROGRESS', trips: [{ id: 1, number: 1, plan: {},
@@ -338,7 +338,9 @@ it.each([true, false])('shows admin boundary progress and gates the spare receip
   await screen.findByText('Đã có ranh giới xác nhận')
   expect(screen.getByText(/Chờ KTV gửi báo cáo để đối chiếu/)).toBeTruthy()
   expect(screen.getByText('PILOT-SE…123-0002').title).toBe(serial)
-  expect(Boolean(screen.queryByRole('columnheader', { name: 'Hoàn kho' }))).toBe(returned)
+  expect(screen.getByRole('cell', { name: 'Gateway SKU · GW' })).toBeTruthy()
+  expect(screen.getByRole('columnheader', { name: 'Hoàn kho' })).toBeTruthy()
+  expect(Boolean(screen.queryByText('Chờ KTV về trụ sở'))).toBe(!returned)
   expect(Boolean(screen.queryByRole('button', { name: 'Xác nhận đã nhận lại' }))).toBe(returned)
 })
 

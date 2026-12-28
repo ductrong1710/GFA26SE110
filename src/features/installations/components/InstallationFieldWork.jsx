@@ -451,12 +451,16 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       </details>}
       <WarehouseReturns key={view.revision} {...{ view, pending, change, error }} />
       <h3 className="installation-stock-heading">Thiết bị dự phòng còn lại</h3>
-      {spares.length ? <DataTable vietnamese rows={spares.map(x => ({ ...x, id: x.serialId }))} columns={[
-        { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' },
+      {spares.length ? <DataTable vietnamese className="installation-spares" rows={spares.map(x => ({ ...x, id: x.serialId }))} columns={[
+        { key: 'name', header: 'Thiết bị', render: (name, row) => <>
+          <span>{name}</span>{' '}
+          {row.sku && <small className="spare-sku">SKU · {row.sku}</small>}
+        </> },
         { key: 'serial', header: 'Số sê-ri', render: serial => <DeviceIdentifier key={serial} inline label="Số sê-ri" value={serial}
           ambiguous={serial && displaySerial(serial, spareSerials) === serial} /> },
-        ...(canReceive ? [{ key: 'receipt', header: 'Hoàn kho', render: (_, row) =>
-          <button className={button} type="button" onClick={() => open('receive', row)}>Xác nhận đã nhận lại</button> }] : []),
+        ...(view.canReview ? [{ key: 'receipt', header: 'Hoàn kho', render: (_, row) => canReceive
+          ? <button className={button} type="button" onClick={() => open('receive', row)}>Xác nhận đã nhận lại</button>
+          : <span className="spare-return-waiting">Chờ KTV về trụ sở</span> }] : []),
       ]} /> : <p>Không còn thiết bị dự phòng đã xuất.</p>}
       <FaultList faults={view.faults.map(fault => view.warehousePending?.some(row => row.serialId === fault.serialId)
           ? { ...fault, needsReceipt: false } : fault)} onReceive={canReceive ? row => open('receive', row) : null} />
