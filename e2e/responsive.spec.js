@@ -76,7 +76,7 @@ test('public pages and role navigation remain usable on narrow screens', async (
   }
 })
 
-test('Admin rental deposit detail fits desktop and small screens', async ({ page, baseURL }) => {
+test('Admin rental deposit detail fits desktop and small screens', async ({ page, baseURL }, testInfo) => {
   await page.clock.install()
   const expiresAt = new Date(Date.now() + 3600000).toISOString()
   let detailReads = 0
@@ -160,6 +160,7 @@ test('Admin rental deposit detail fits desktop and small screens', async ({ page
   await emailDialog.getByRole('button', { name: 'Xác nhận gửi' }).click()
   await expect(page.getByRole('button', { name: 'Gửi lại email' })).toBeEnabled()
   await page.locator('summary').filter({ hasText: 'Lịch sử thanh toán và giữ kho' }).click()
+  await page.locator('.deposit-history').screenshot({ path: testInfo.outputPath('deposit-history.png') })
   await expect(page.getByText('#11', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Lịch sử gửi email' })).toBeVisible()
   await expect(page.getByText('Máy chủ thư đã chấp nhận', { exact: true }).last()).toBeVisible()
@@ -265,13 +266,16 @@ test('Admin payment management opens the selected rental and site visit attempts
   await expect(table.getByText('Phí tư vấn tại vườn')).toBeVisible()
   await expect(table.getByText('Đặt cọc thuê thiết bị')).toHaveCount(2)
   await page.getByRole('button', { name: 'Trang tiếp theo' }).click()
-  await expect(table.getByText('44', { exact: true })).toBeVisible()
+  await expect(table.locator('a[href$="/site-visits/42/44"]')).toBeVisible()
   await page.getByRole('button', { name: 'Trang trước' }).click()
-  await expect(table.getByText('44', { exact: true })).toHaveCount(0)
+  await expect(table.locator('a[href$="/site-visits/42/44"]')).toHaveCount(0)
   await page.getByRole('searchbox', { name: 'Tìm kiếm', exact: true }).fill('Nguyễn')
   await page.getByRole('combobox', { name: 'Trạng thái', exact: true }).selectOption('EXPIRED')
   await expect(table.getByRole('row')).toHaveCount(2)
-  await table.getByRole('link', { name: 'Xem chi tiết' }).click()
+  await expect(table.getByRole('columnheader', { name: 'Mã giao dịch' })).toHaveCount(0)
+  const detail = table.getByRole('link', { name: 'Chi tiết', exact: true })
+  await expect(detail).toHaveCSS('white-space', 'nowrap')
+  await detail.click()
   const retryDetails = page.locator('.rental-deposit-payment').getByRole('button', { name: 'Thử lại', exact: true })
   await expect(retryDetails).toBeVisible()
   await expect(page.getByRole('link', { name: 'Mở liên kết thanh toán' })).toHaveCount(0)

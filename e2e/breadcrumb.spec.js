@@ -38,7 +38,7 @@ test('Breadcrumb thanh toán giữ URL cấp cha và tên động sau F5', async
   await page.goto(list, { waitUntil: 'domcontentloaded' })
   await expect(moduleTitle).toBeVisible()
   await expect(trail).toHaveCount(0)
-  await page.getByRole('link', { name: 'Xem chi tiết', exact: true }).click()
+  await page.getByRole('link', { name: 'Chi tiết', exact: true }).click()
   await expect(trail.locator('[aria-current="page"]')).toHaveText('Chi tiết thanh toán đặt cọc #7')
   await expect(moduleTitle).toBeVisible()
   await page.reload({ waitUntil: 'domcontentloaded' })

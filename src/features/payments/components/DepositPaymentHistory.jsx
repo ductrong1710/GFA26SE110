@@ -4,24 +4,27 @@ import { SectionCard } from '../../../shared/ui'
 import { formatVnd } from '../../../shared/utils/display'
 import { emailLabels } from '../constants/depositPayment.js'
 import { date } from '../utils/depositDate.js'
-import { Facts } from './DepositFacts.jsx'
+import './deposit-history.css'
 
 export function EmailHistory({ attempts }) {
   if (!attempts?.length) return null
   return <SectionCard title="Lịch sử gửi email">
-    {attempts.map(item => <Facts key={item.id} fields={[
-      ['Giao dịch', '#' + item.orderCode], ['Người nhận', item.recipient], ['Quản trị viên thực hiện', item.adminName],
-      ['Yêu cầu lúc', date(item.requestedAt)], ['Máy chủ thư chấp nhận lúc', date(item.sentAt)],
-      ['Trạng thái', emailLabels[item.status]], ...(item.error ? [['Thông báo', item.error]] : []),
-    ]} />)}
+    {attempts.map(item => <div className="deposit-event" key={item.id}>
+      <div><strong>{item.recipient}</strong><small>Giao dịch #{item.orderCode} · {date(item.sentAt ?? item.requestedAt)}</small></div>
+      <div><span>{emailLabels[item.status]}</span>{item.error && <small>{item.error}</small>}</div>
+    </div>)}
   </SectionCard>
 }
 
 export function TransactionHistory({ item }) {
-  return <Facts fields={[
-    ['Giao dịch', '#' + item.orderCode], ['Trạng thái', <PaymentStatus status={item.status} label={paymentLabels[item.status] ?? 'Không xác định'} />],
-    ['Số tiền', formatVnd(item.amountVnd)], ['Tạo lúc', date(item.createdAt)],
-    ['Hết hạn', date(item.expiresAt)], ['Thanh toán', date(item.paidAt)],
-    [item.status === 'CANCELLED' ? 'Hủy lúc' : 'Đối soát', date(item.verifiedAt)],
-  ]} />
+  return <div className="deposit-event">
+    <div><strong>{formatVnd(item.amountVnd)}</strong><small>Giao dịch <span>#{item.orderCode}</span></small></div>
+    <div>
+      <PaymentStatus status={item.status} label={paymentLabels[item.status] ?? 'Không xác định'} />
+      {item.paidAt ? <small>Thanh toán lúc {date(item.paidAt)}</small>
+        : item.status === 'CANCELLED' && item.verifiedAt ? <small>Hủy lúc {date(item.verifiedAt)}</small>
+        : item.expiresAt && ['PENDING', 'EXPIRED'].includes(item.status) ? <small>Hết hạn lúc {date(item.expiresAt)}</small>
+        : item.createdAt && <small>Tạo lúc {date(item.createdAt)}</small>}
+    </div>
+  </div>
 }

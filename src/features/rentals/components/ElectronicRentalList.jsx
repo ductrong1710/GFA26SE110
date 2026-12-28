@@ -34,7 +34,7 @@ export function ElectronicRentalList() {
           const due = row.admin && row.zonePeriods?.filter(term => zoneRenewalStatus(term.endsAt) !== 'Còn hạn')
           const detail = path + '/' + row.id
           return <div className="rental-document-actions">
-            <Link className="app-ui-button" to={detail}>Xem chi tiết</Link>
+            <Link className="app-ui-button" style={{ whiteSpace: 'nowrap' }} to={detail}>Chi tiết</Link>
             {due?.length > 0 && <Link to={detail + '?renewZone=' + due[0].zoneId}>{due.length} Khu vực cần theo dõi</Link>}
           </div>
         } },

@@ -73,15 +73,24 @@ function TariffEditor({ policy, latest, reload, close, saved }) {
     }
   }
 
-  return <ManagementDialog title="Chỉnh sửa biểu phí" closeDisabled={pending} onClose={() => { if (!pending) close() }}>
+  const field = (group, index) => {
+    const [key, label] = groups[group][1][index]
+    return <input type="number" aria-label={label} required disabled={pending || confirming}
+      min={key === 'freeBelowKm' ? '.001' : '0'} step={group === 0 ? '.001' : '1'}
+      value={values[key]} onChange={event => setValues(previous => ({ ...previous, [key]: event.target.value }))} />
+  }
+  const threshold = value => value === '' ? '…' : format(value)
+
+  return <ManagementDialog className="tariff-editor" title="Chỉnh sửa biểu phí" closeDisabled={pending} onClose={() => { if (!pending) close() }}>
     <form className="management-form" onSubmit={event => { event.preventDefault(); setConfirming(true) }}>
-      {groups.map(([title, entries], index) => <fieldset key={title} disabled={pending || confirming}>
-        <legend>{title}</legend>
-        {entries.map(([key, label]) => <label key={key}>{label}
-          <input type="number" required min={key === 'freeBelowKm' ? '.001' : '0'} step={index === 0 ? '.001' : '1'}
-            value={values[key]} onChange={event => setValues(previous => ({ ...previous, [key]: event.target.value }))} />
-        </label>)}
-      </fieldset>)}
+      <div className="tariff-fields">
+        <strong>Mốc khoảng cách (km)</strong><strong>Mức phí (VNĐ)</strong>
+        <div><span>Dưới</span>{field(0, 0)}</div><div>Miễn phí</div>
+        <div><span>Từ {threshold(values.freeBelowKm)} đến</span>{field(0, 1)}</div><div>{field(1, 0)}</div>
+        <div><span>Trên {threshold(values.firstTierThroughKm)} đến</span>{field(0, 2)}</div><div>{field(1, 1)}</div>
+        <div>Trên {threshold(values.baseThroughKm)} km</div>
+        <div><span>{values.baseVnd === '' ? '…' : money(values.baseVnd)} +</span>{field(1, 2)}<span>đ/km vượt</span></div>
+      </div>
       <label>Lý do thay đổi biểu phí
         <textarea required maxLength={500} value={reason} disabled={pending || confirming} onChange={event => setReason(event.target.value)} />
       </label>

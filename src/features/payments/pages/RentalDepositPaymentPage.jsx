@@ -277,23 +277,31 @@ function RentalDepositPayment({ consultationId, proposalId }) {
       <SectionCard title="Giữ kho">
         {stock ? <><Facts fields={[
           ['Trạng thái giữ kho', holdLabels[stock.status]], ['Thời điểm giữ', date(stock.createdAt)],
-          ['Thời điểm giải phóng', date(stock.releasedAt)],
+          ...(stock.releasedAt ? [['Thời điểm giải phóng', date(stock.releasedAt)]] : []),
         ]} /><ul>{holdLines(stock)}</ul></> : <p>Chưa có lượt giữ kho.</p>}
         {cancellation && <Facts fields={[
           ['Lý do hủy', cancellation.notes?.replace(/^Hủy phương án thuê #\d+: /, '')],
           ['Người hủy', cancellation.actorName ?? cancellation.userId], ['Thời điểm hủy', date(cancellation.createdAt)],
         ]} />}
       </SectionCard>
-      <details className="consultation-archive">
+      <details className="deposit-history">
         <summary>Lịch sử thanh toán và giữ kho</summary>
-        {data.holds.map(hold => <SectionCard key={hold.id} title={`Lượt giữ #${hold.id} · ${holdLabels[hold.status]}`}>
-          <Facts fields={[
-            ['Tạo lúc', date(hold.createdAt)], ['Hết hạn', date(hold.expiresAt)], ['Xác nhận', date(hold.confirmedAt)],
-            ['Giải phóng', date(hold.releasedAt)], ['Lý do giải phóng', hold.releaseReason],
-          ]} />
-          <ul>{holdLines(hold)}</ul>
+        {data.holds.map(hold => <article className="deposit-hold" key={hold.id}>
+          <header>
+            <strong>Lượt giữ #{hold.id} · {holdLabels[hold.status]}</strong>
+          </header>
+          <div className="deposit-times">
+            {hold.createdAt && <span>Tạo lúc {date(hold.createdAt)}</span>}
+            {hold.status === 'Temporary' && hold.expiresAt && <span>Hết hạn lúc {date(hold.expiresAt)}</span>}
+            {hold.confirmedAt && <span>Xác nhận lúc {date(hold.confirmedAt)}</span>}
+            {hold.releasedAt && <span>Giải phóng lúc {date(hold.releasedAt)}</span>}
+          </div>
+          {hold.releaseReason && <p>Lý do giải phóng · {hold.releaseReason}</p>}
+          {hold.id !== stock?.id && hold.lines?.length > 0 && <details>
+            <summary>Thiết bị đã giữ</summary><ul>{holdLines(hold)}</ul>
+          </details>}
           {data.transactions.filter(item => item.holdId === hold.id).map(item => <TransactionHistory key={item.orderCode} item={item} />)}
-        </SectionCard>)}
+        </article>)}
         {data.transactions.filter(item => !data.holds.some(hold => hold.id === item.holdId))
           .map(item => <TransactionHistory key={item.orderCode} item={item} />)}
         <EmailHistory attempts={email?.history} />

@@ -1,0 +1,25 @@
+.deposit-history {
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  padding: 0 16px;
+  overflow-wrap: anywhere;
+}
+.deposit-history > summary { cursor: pointer; padding: 14px 0; font-weight: 600; }
+.deposit-history[open] { padding-bottom: 16px; }
+.deposit-hold { padding: 14px 0; border-top: 1px solid var(--ui-border); }
+.deposit-hold header, .deposit-event, .deposit-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  justify-content: space-between;
+  align-items: center;
+}
+.deposit-times { justify-content: flex-start; margin: 6px 0 12px; }
+.deposit-event { padding: 12px 14px; background: #f5f8f6; border-radius: 8px; overflow-wrap: anywhere; }
+.deposit-event + .deposit-event { margin-top: 8px; }
+.deposit-event > div { min-width: 0; }
+.deposit-event small, .deposit-times { color: #52665b; font-size: 13px; }
+.deposit-event small { display: block; margin-top: 4px; }
+@media (max-width: 600px) {
+  .deposit-event { flex-direction: column; align-items: flex-start; }
+}

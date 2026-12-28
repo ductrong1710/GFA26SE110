@@ -100,8 +100,8 @@ export default function InstallationJobsPage() {
         { key: 'customerName', header: 'Khách hàng' }, { key: 'farmName', header: 'Trang trại', render: (value, row) => row.zoneExpansionId ? <>{value}<br /><small>Thuê cho khu vực mới</small></> : value },
         { key: 'scheduledAt', header: 'Lịch lắp đặt', render: displayVietnameseTime },
         { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={labels[value]} /> },
-        { key: 'action', header: 'Thao tác', render: (_, row) => <Link className="app-ui-button"
-          to={jobRoute + '/' + row.id + (params.size ? '?' + params : '')}>Xem chi tiết</Link> },
+        { key: 'action', header: 'Thao tác', render: (_, row) => <Link className="app-ui-button" style={{ whiteSpace: 'nowrap' }}
+          to={jobRoute + '/' + row.id + (params.size ? '?' + params : '')}>Chi tiết</Link> },
       ]} footer={pagination?.totalItems > 0 && <TablePagination page={page} totalPages={pagination.totalPages} pageSize={pagination.pageSize}
         totalItems={pagination.totalItems} onPageChange={next => setParams({ ...filters, page: next })} />} />
   </>

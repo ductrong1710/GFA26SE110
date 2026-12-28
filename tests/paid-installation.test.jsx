@@ -103,7 +103,7 @@ it('accepts a pending assignment using its revision and does not offer to start 
     <Route path="/" element={<InstallationJobsPage />} />
     <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
   </Routes></MemoryRouter>)
-  fireEvent.click(await screen.findByRole('link', { name: 'Xem chi tiết' }))
+  fireEvent.click(await screen.findByRole('link', { name: 'Chi tiết' }))
   const response = within(await screen.findByRole('region', { name: 'Phản hồi công việc' }))
   const progress = screen.getByRole('region', { name: 'Tiến trình lắp đặt' })
   const contact = screen.getByRole('region', { name: 'Thông tin khách hàng' })

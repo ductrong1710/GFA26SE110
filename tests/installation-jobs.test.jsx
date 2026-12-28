@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render as renderComponent, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import InstallationJobsPage, { InstallationJobDetailPage, InstallationWorkspacePage } from '../src/features/installations/pages/InstallationJobsPage'
+import InstallationQueue from '../src/features/installations/components/InstallationQueue'
 import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
 import InstallationGroundTests from '../src/features/installations/components/InstallationGroundTests'
 import InstallationTests from '../src/features/installations/components/InstallationTests'
@@ -495,6 +496,21 @@ it('prioritizes pending manual checks and returns to the first one from the chec
   await vi.waitFor(() => expect(document.activeElement).toBe(first))
 })
 
+it('hides an empty installation queue and displays new tasks on refresh', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.spyOn(api, 'request').mockResolvedValueOnce({ items: [], pagination: { totalItems: 0 } })
+      .mockResolvedValueOnce({ items: [{ id: 1, action: 'ASSIGN', farm: 'Farm A' }], pagination: { totalItems: 1 } })
+    await act(async () => { render(<InstallationQueue />) })
+    expect(screen.queryByRole('table')).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(30000) })
+    expect(screen.getByRole('heading', { name: 'Việc cần xử lý (1)' })).toBeTruthy()
+    expect(screen.getByText(/Farm A/)).toBeTruthy()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('starts assigned work with the displayed revision', async () => {
   const row = { id: 3, installationRequestId: 8, technicianId: 9, revision: 2, status: 'ASSIGNED', farmName: 'Rice farm', lines: [], history: [] }
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => options.method === 'POST'
@@ -503,7 +519,7 @@ it('starts assigned work with the displayed revision', async () => {
     <Route path="/" element={<InstallationJobsPage />} />
     <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
   </Routes>)
-  fireEvent.click(await screen.findByRole('link', { name: 'Xem chi tiết' }))
+  fireEvent.click(await screen.findByRole('link', { name: 'Chi tiết' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Bắt đầu lắp đặt' }))
   expect(await screen.findByText('Đã bắt đầu lắp đặt.')).toBeTruthy()
   expect(request).toHaveBeenCalledWith('/api/installation-jobs/3/start', { method: 'POST', body: { expectedRevision: 2 } })
