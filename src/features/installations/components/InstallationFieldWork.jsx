@@ -144,7 +144,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   const checks = view.verification?.checks ?? []
   const completedIds = new Set(view.verification?.results.map(result => result.id))
   const missing = checks.filter(row => row.required && !completedIds.has(row.id))
-  const missingVerification = missing.length > 0
+  const missingVerification = missing.length > 0 && !view.sampleBasis
   const manual = missing.filter(row => row.kind !== 'boundary')
   const missingBoundary = missing.find(row => row.kind === 'boundary')
   const prioritized = [
@@ -359,6 +359,12 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
         Xác nhận vị trí lắp đặt thiết bị
       </Link>}</>}>
       <InstallationPlacementMap view={view} selectedZone={selectedZone} installedOnly onZoneSelect={setSelectedZone} />
+      {edit && view.canCreateSample && <div className="app-ui-actions">
+        <strong>Development</strong>
+        {view.sampleBasis && view.canComplete
+          ? <button type="button" className={primary} onClick={() => goToWork('reports')}>Lập báo cáo với dữ liệu mẫu</button>
+          : <button type="button" className={button} onClick={() => goToWork('tests')}>Đến phần tạo dữ liệu mẫu</button>}
+      </div>}
       {zoneSetup && trip.installationStartedAt && <AutomaticSetupStatus view={view} jobId={job.id}
         selectedZone={selectedZone} pending={pending} onTests={() => goToWork('tests')}
         retry={() => change('/reports/draft', { retryAutomaticSetup: true, complete: false }, 'PUT')} />}

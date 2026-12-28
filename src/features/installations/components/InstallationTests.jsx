@@ -10,6 +10,7 @@ import ManagementDialog from '../../../shared/components/ManagementDialog'
 import Icon from '../../../shared/components/Icon'
 import { shortIdentifier } from '../../../shared/utils/deviceIdentifier.js'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
+import { InventorySampleResults } from './InventorySampleResults'
 import { SensorResultMap } from './SensorResultMap.jsx'
 
 export { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
@@ -32,7 +33,8 @@ const labels = { Passed: 'Đạt', WaitingForData: 'Chờ dữ liệu', NoData: 
 
 const duration = seconds => [Math.floor(seconds / 60), seconds % 60].map(value => String(value).padStart(2, '0')).join(':')
 
-const sensorCount = attempt => attempt.snapshot.configurations.reduce((sum, item) => sum + item.configuration.sensors.length, 0)
+const sensorCount = attempt => attempt.snapshot.sampleDevices ? attempt.results?.length ?? 0
+  : attempt.snapshot.configurations.reduce((sum, item) => sum + item.configuration.sensors.length, 0)
 
 const passedCount = attempt => attempt.results?.filter(item => item.status === 'Passed').length ?? 0
 
@@ -215,7 +217,7 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
       Mô phỏng kiểm thử toàn nông trại với 4 cảm biến DHT11. Dữ liệu chỉ lưu trong cơ sở dữ liệu thử nghiệm.
     </p>}
     {confirmSample && <ManagementDialog title="Tạo dữ liệu mẫu" closeLabel="Đóng" onClose={() => !pending && setConfirmSample(false)}>
-      <p>Ghi một lượt kiểm thử mô phỏng cho công việc #{jobId} vào cơ sở dữ liệu hiện tại theo cấu hình cảm biến đã lưu.</p>
+      <p>Ghi một lượt kiểm thử mô phỏng cho công việc #{jobId} vào cơ sở dữ liệu hiện tại theo thiết bị đã cấp phát. Trên Development, bạn có thể bỏ qua lắp đặt và kiểm thử phần cứng để lập báo cáo.</p>
       <p>Bạn có thể lập và gửi báo cáo cho quản trị viên. Nếu bật nghiệm thu mẫu trên Development, chủ trại có thể thanh toán bằng tiền thật. Dữ liệu mẫu không chứng minh đã bay hoặc cấp quyền vận hành.</p>
       <div className="app-ui-actions">
         <button type="button" className="app-ui-button" disabled={pending} onClick={() => setConfirmSample(false)}>Hủy</button>
@@ -255,7 +257,7 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
       </div>
       {failed.length > 0 && <section><h3>Thiết bị cần kiểm tra</h3>
         <ul className="installation-test-sensors">{failed.map(row => deviceRow(row, true))}</ul></section>}
-      {attempt.snapshot.zones.map(zone => <details className="installation-test-zone" key={attempt.id + ':' + zone.id}>
+      {attempt.snapshot.sampleDevices ? <InventorySampleResults test={attempt} /> : attempt.snapshot.zones.map(zone => <details className="installation-test-zone" key={attempt.id + ':' + zone.id}>
         <summary>{zone.name}{result && ' · ' + rows.filter(row => row.zone?.id === zone.id && row.entry?.status === 'Passed').length
           + '/' + rows.filter(row => row.zone?.id === zone.id).length + ' đạt'}</summary>
         <ul className="installation-test-sensors">{rows.filter(row => row.zone?.id === zone.id &&

@@ -580,6 +580,37 @@ const failed = { ...prepared, sessionId: 'old', executionId: 'old-run', state: '
         { channelId: 1, channelCode: 'T', measurementCode: 'AIR_TEMPERATURE', qualityStatus: 'VALID', value: 22 },
         { channelId: 2, channelCode: 'H', measurementCode: 'HUMIDITY', qualityStatus: null, value: null },
       ] }] } }
+it.each([true, false])('respects pending field checks on the report form (sample basis %s)', async sampleBasis => {
+  const t = new Date().toISOString()
+  vi.spyOn(api, 'request').mockResolvedValue({
+    status: 'IN_PROGRESS', canWork: true, canComplete: true, sampleBasis, serverTime: t,
+    trips: [{ id: 1, departedAt: t, arrivedAt: t, installationStartedAt: t, plan: { appointmentAt: t } }],
+    zones: [], devices: [], faults: [], requirements: [], reports: [],
+    verification: { checks: [{ id: 1, kind: 'boundary', required: true }], results: [] },
+  })
+  render(<InstallationFieldWork job={{ id: 42 }} defaultWork="reports" />)
+  const create = await screen.findByRole('button', { name: 'Lập báo cáo hoàn thành' })
+  expect(create.disabled).toBe(!sampleBasis)
+  if (sampleBasis) expect(screen.getByText(/Báo cáo dùng kết quả mô phỏng/)).toBeTruthy()
+})
+
+it('uses issued sensors for sample totals and opens reports without a physical configuration', async () => {
+  const report = vi.fn()
+  vi.spyOn(api, 'request').mockResolvedValue([{ id: 6, number: 1, state: 'Simulated', resultCurrent: true,
+    preparedAt: '2026-12-16T08:00:00Z', snapshot: { farmName: 'Farm', configurations: [],
+      zones: [{ id: 7, name: 'Zone A' }], sampleDevices: [{ serialId: 12 }],
+      channels: [{ id: -1, measurement: 'air_temperature', unit: '°C' }] },
+    results: [{ target: { setupId: -12, serial: 'DHT11-12', zoneId: 7 }, status: 'Passed',
+      observations: [{ channelId: -1, value: 26.5 }] }] }])
+  renderComponent(<InstallationTests jobId={2} revision={9} requiresMount canWork canCreateSample onReport={report} />)
+  await screen.findByText('1/1')
+  expect(screen.getByText(/Zone A · 1 cảm biến mô phỏng/)).toBeTruthy()
+  expect(screen.getByText(/26.5 °C/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Tạo dữ liệu mẫu' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Chuyển sang báo cáo' }))
+  expect(report).toHaveBeenCalledTimes(1)
+})
+
 const groundReady = { canPrepare: true, canStart: true, blockers: [], scope: groundScope }
 
 it('stops polling empty flight history until the Pi is mounted, and recovers from a timeout', async () => {
