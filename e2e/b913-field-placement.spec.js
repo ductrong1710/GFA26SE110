@@ -523,6 +523,18 @@ test('Technician starts the return trip while a submitted report awaits review',
   await expect(page.getByRole('button', { name: 'Bắt đầu quay về' }).first()).toBeVisible()
   await expect(page.getByRole('button', { name: 'Xem báo cáo' }).first()).toBeVisible()
   await page.screenshot({ path: info.outputPath('submitted.png') })
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.getByRole('button', { name: 'Bắt đầu quay về' }).first().click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText('rời Farm A')
+    await expect(dialog).toContainText('Xác nhận đã về trụ sở')
+    await expect(dialog.getByRole('button', { name: 'Xác nhận quay về' })).toBeInViewport()
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await dialog.screenshot({ path: info.outputPath('return-' + width + '.png') })
+    await dialog.getByRole('button', { name: 'Hủy' }).click()
+    await expect(dialog).toBeHidden()
+  }
   view.trips[0].returnStartedAt = timestamp
   await page.reload()
   await page.getByRole('button', { name: 'Xác nhận đã về trụ sở' }).first().click()

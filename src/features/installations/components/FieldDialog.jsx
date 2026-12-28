@@ -132,17 +132,21 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
     return change('/trip/' + type, { images: type === 'arrive'
       ? images.map(({ contentType, dataBase64 }) => ({ contentType, dataBase64 })) : undefined })
   }
-  if (type === 'depart' || type === 'start-installation') return <ManagementDialog title={title}
+  const returning = type === 'start-return'
+  if (type === 'depart' || type === 'start-installation' || returning) return <ManagementDialog title={title}
     className="site-work-progress__depart-dialog" closeLabel="Đóng" closeDisabled={pending}
     onClose={() => { if (!pending) close() }}>
-    <p>{type === 'depart'
+    {returning ? <>
+      <p>Bạn đã sẵn sàng rời <strong>{view.surveyGeometry?.farmName || 'nông trại'}</strong> để về trụ sở? Hệ thống sẽ ghi nhận giờ bắt đầu quay về khi bạn xác nhận.</p>
+      <p>Khi đến nơi, chọn <strong>Xác nhận đã về trụ sở</strong> và bàn giao thiết bị cần hoàn kho (nếu có).</p>
+    </> : <p>{type === 'depart'
       ? 'Xác nhận bắt đầu chuyến đi theo lịch đã chốt? Thời gian sẽ được ghi nhận từ máy chủ.'
-      : 'Bạn có muốn bắt đầu lắp đặt thiết bị tại trang trại? Hệ thống sẽ ghi nhận thời điểm bắt đầu khi bạn xác nhận.'}</p>
+      : 'Bạn có muốn bắt đầu lắp đặt thiết bị tại trang trại? Hệ thống sẽ ghi nhận thời điểm bắt đầu khi bạn xác nhận.'}</p>}
     {error && <div className="management-error" role="alert">{error}</div>}
     <div className="site-work-progress__dialog-actions">
       <button type="button" className={button} disabled={pending} onClick={close}>Hủy</button>
       <button type="button" className={primary} disabled={pending}
-        onClick={() => change('/trip/' + type)}>{pending ? 'Đang lưu…' : 'Xác nhận'}</button>
+        onClick={() => change('/trip/' + type)}>{pending ? 'Đang lưu…' : returning ? 'Xác nhận quay về' : 'Xác nhận'}</button>
     </div>
   </ManagementDialog>
   const positionMap = type === 'setup' && !mountedGateway && <SensorLocationMap vietnamese {...point}
