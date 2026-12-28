@@ -327,6 +327,15 @@
       "sourceCases": 2
     },
     {
+      "name": "FarmMonitoring.IntegrationTests.InstallationPreviewTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.InstallationPreviewTests"
+      ],
+      "weight": 1,
+      "sourceCases": 1
+    },
+    {
       "name": "FarmMonitoring.IntegrationTests.InstallationDossierTests",
       "collection": "PostgreSQL Auth",
       "classes": [
