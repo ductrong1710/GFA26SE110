@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import Icon from '../../../shared/components/Icon'
 import { useManagement } from '../../../app/providers/ManagementContext'
 import { ROLE_LABELS, ROLES, USER_ASSIGNABLE_ROLES } from '../../../app/config/roles'
 import { displayTime } from '../../../shared/utils/display'
@@ -51,9 +52,17 @@ export default function UsersPage() {
       { key: 'createdAt', header: 'Ngày tạo', render: (at) => at ? <time dateTime={at}>{displayTime(at)}</time> : 'Chưa ghi nhận' },
       { key: 'actions', header: 'Thao tác', render: (_, record) => {
         const isAdministrator = record.roles.includes(ROLES.ADMINISTRATOR)
-        return <div className="management-row-actions">
-          <button onClick={() => setDialog({ mode: 'edit', record })} aria-label={`Chỉnh sửa ${record.fullName}`}>Chỉnh sửa</button>
-          {!isAdministrator && <button onClick={() => setDialog({ mode: 'status', record })} aria-label={`${record.status === 'ACTIVE' ? 'Ngừng hoạt động' : 'Kích hoạt'} ${record.fullName}`}>{record.status === 'ACTIVE' ? 'Ngừng hoạt động' : 'Kích hoạt'}</button>}
+        const active = record.status === 'ACTIVE'
+        const action = active ? 'Ngừng hoạt động' : 'Kích hoạt'
+        return <div className="app-ui-row-icons">
+          <button type="button" className="app-ui-button app-ui-row-icon" title="Chỉnh sửa"
+            onClick={() => setDialog({ mode: 'edit', record })} aria-label={`Chỉnh sửa ${record.fullName}`}>
+            <Icon name="pencil" size={17} />
+          </button>
+          {!isAdministrator && <button type="button" className={`app-ui-button app-ui-row-icon${active ? ' is-warning' : ''}`}
+            onClick={() => setDialog({ mode: 'status', record })} title={action} aria-label={`${action} ${record.fullName}`}>
+            <Icon name={active ? 'lock' : 'check'} size={17} />
+          </button>}
         </div>
       } },
     ]} footer={rows.length > 0 && <TablePagination page={page} totalPages={totalPages} pageSize={pageSize} totalItems={rows.length}

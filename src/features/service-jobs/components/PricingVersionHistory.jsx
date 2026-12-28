@@ -3,6 +3,12 @@ import ManagementDialog from '../../../shared/components/ManagementDialog'
 
 const number = value => value.toLocaleString('vi-VN', { maximumFractionDigits: 3 })
 
+export function pricingDetailColumn(open) {
+  return { key: 'actions', header: 'Thao tác', render: (_, row) =>
+    <button type="button" className="app-ui-button" style={{ whiteSpace: 'nowrap' }}
+      aria-haspopup="dialog" onClick={() => open(row)}>Chi tiết</button> }
+}
+
 export function pricingVersionChanges(versions, version, fields) {
   const previous = versions.find(row => row.id === version.id - 1)
   return {

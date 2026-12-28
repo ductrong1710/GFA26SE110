@@ -91,7 +91,6 @@ try {
   await expect(admin.getByText(/Căn cứ báo cáo.*4\/4 đạt/)).toBeVisible()
   await nav.getByRole('button', { name: 'Báo cáo', exact: true }).click()
   await admin.getByRole('button', { name: 'Duyệt kỹ thuật', exact: true }).click()
-  await admin.getByRole('button', { name: 'Xác nhận', exact: true }).click()
   await expect(admin.getByRole('status').filter({ hasText: 'Đã duyệt báo cáo' })).toBeVisible()
   await owner.goto(jobUrl + '/acceptance')
   await expect(owner.getByText('4/4 cảm biến đạt', { exact: true })).toBeVisible()

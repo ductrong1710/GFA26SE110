@@ -1,0 +1,158 @@
+.test-history .installation-test-history-list button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid #dce6e1;
+  border-radius: 12px;
+  color: #19382e;
+  background: white;
+  cursor: pointer;
+}
+.test-history button[aria-current="true"] { background: #f5faf7; border-color: #91bba8; }
+.test-history .installation-test-history-list button:is(:hover, :focus-visible) { border-color: #146748; background: #edf8f2; }
+.test-history__heading, .test-history__result { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.test-history__heading strong { font-size: 16px; }
+.test-history__heading time { margin-left: auto; color: #52665e; font-size: 13px; }
+.test-history__heading > span, .test-history [data-tone] {
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #106447;
+  background: #def2e7;
+}
+.test-history [data-tone="sample"] { color: #185782; background: #e4f2ff; }
+.test-history [data-tone="pending"] { color: #864408; background: #fff0d6; }
+.test-history__result { font-size: 14px; }
+.test-history .installation-test-history-list svg { grid-area: 1 / 2 / 3 / 3; color: #146748; }
+.test-history__note { margin: 0 16px 16px; color: #52665e; font-size: 13px; }
+@media (max-width: 480px) {
+  .test-history__heading time { flex-basis: 100%; }
+}
+
+.management-dialog.sample-confirm {
+  width: min(580px, calc(100vw - 28px));
+  overflow-wrap: anywhere;
+}
+.sample-confirm > header { align-items: flex-start; }
+.sample-confirm > header h2 { font-weight: 700; }
+.sample-confirm > header p { margin: 4px 0 0; font-size: 14px; color: #50655c; }
+.sample-confirm > header button { flex-shrink: 0; font-size: 20px; }
+.sample-confirm-body {
+  padding: 20px 24px;
+  display: grid;
+  gap: 14px;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.sample-confirm-body p { margin: 0; }
+.sample-confirm-note {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 10px;
+  background: #eef5ff;
+  color: #224c78;
+  padding: 14px 16px;
+  border-radius: 10px;
+}
+.sample-confirm-note svg { margin-top: 2px; }
+.sample-confirm-note p { margin-top: 4px; font-size: 14px; }
+.sample-confirm-payment { background: #fff5df; color: #774609; }
+.sample-confirm > footer { background: white; }
+@media (max-width: 540px) {
+  .sample-confirm-body { padding: 16px 18px; gap: 12px; }
+  .sample-confirm-note { padding: 12px; gap: 8px; }
+  .sample-confirm > footer { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+  .sample-confirm > footer button { white-space: normal; height: auto; }
+}
+.sample-overview.installation-test-overview {
+  background: #f5f8fc;
+  border: 1px solid #dbe5f3;
+  border-radius: 14px;
+  padding: 18px;
+  align-items: center;
+}
+.sample-overview .installation-test-status { color: #234e86; }
+.sample-overview .installation-test-status svg { flex-shrink: 0; }
+.sample-overview progress { height: 8px; margin-bottom: 6px; }
+.sample-overview progress::-webkit-progress-value { background: #386fa8; }
+.sample-overview .installation-test-count strong { font-size: 28px; color: #234e86; }
+.installation-test-overview .test-config-changed {
+  padding: 10px 14px;
+  border-left: 3px solid #d19734;
+  border-radius: 6px;
+  background: #fff4dc;
+  color: #744508;
+  font-size: 15px;
+}
+.sample-zone {
+  container-type: inline-size;
+  margin-top: 20px;
+  border-radius: 14px;
+  border: 1px solid var(--ui-border);
+  background: white;
+  overflow-wrap: anywhere;
+}
+.sample-zone > header, .sample-gateway-title, .sample-sensor-meta, .sample-gateway-title strong {
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+}
+.sample-zone > header { padding: 16px 18px 10px; }
+.sample-zone > header h3 { font-weight: 700; font-size: 19px; color: #134b38; }
+.sample-zone > header span {
+  font-size: 13px;
+  font-weight: 600;
+  color: #285287;
+  background: #eaf2ff;
+  border-radius: 20px;
+  padding: 4px 10px;
+}
+.sample-gateway-title {
+  justify-content: space-between;
+  margin: 0 16px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #f1f6f3;
+  font-size: 15px;
+}
+.sample-gateway-title strong { flex-wrap: nowrap; gap: 8px; }
+.sample-gateway-title svg { flex-shrink: 0; color: #126449; }
+.sample-zone code { font: 14px/1.5 Consolas, monospace; color: #40574e; }
+.sample-zone .sample-sensors { margin: 0; padding: 0 18px; list-style: none; }
+.sample-sensors > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 18px 0;
+}
+.sample-sensors > li + li { border-top: 1px solid var(--ui-border); }
+.sample-sensor-info { display: grid; gap: 8px; }
+.sample-sensor-info h4 { font-size: 16px; font-weight: 650; }
+.sample-sensor-meta { color: #50655c; font-size: 14px; }
+.sample-sensor-meta code + span { font-weight: 600; color: #244c41; }
+.sample-received, .sample-pending { color: #116147; font-weight: 600; }
+.sample-pending { color: #904710; }
+.sample-received::before, .sample-pending::before { content: '●'; margin-right: 6px; font-size: 11px; }
+.sample-zone .sample-measures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.sample-measures > div { background: #edf6ef; color: #125d42; border-radius: 10px; padding: 12px 16px; }
+.sample-measures [data-measure="air_temperature"] { background: #fff3e9; color: #9a4511; }
+.sample-measures [data-measure="air_humidity"] { background: #edf5ff; color: #175590; }
+.sample-measures dt { font-size: 14px; font-weight: 500; }
+.sample-measures dd { font-size: 24px; font-weight: 700; margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+@container (max-width: 780px) {
+  .sample-sensors > li { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .sample-zone .sample-measures { grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); }
+  .sample-measures > div { padding: 10px; }
+  .sample-measures dd { font-size: 20px; }
+}

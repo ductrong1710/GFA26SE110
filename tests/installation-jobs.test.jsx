@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render as renderComponent, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import InstallationJobsPage, { InstallationJobDetailPage, InstallationWorkspacePage } from '../src/features/installations/pages/InstallationJobsPage'
+import InstallationQueue from '../src/features/installations/components/InstallationQueue'
 import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
 import InstallationGroundTests from '../src/features/installations/components/InstallationGroundTests'
 import InstallationTests from '../src/features/installations/components/InstallationTests'
@@ -229,8 +230,7 @@ it('opens a separate placement page from the overview and returns to the selecte
   fireEvent.click(screen.getByRole('link', { name: 'Xác nhận vị trí lắp đặt thiết bị' }))
   expect((await screen.findByRole('combobox', { name: 'Khu vực' })).value).toBe('2')
   expect(screen.queryByText('Tổng quan vị trí lắp đặt')).toBeNull()
-  fireEvent.click(screen.getByRole('link', { name: 'Về tổng quan vị trí lắp đặt' }))
-  expect((await screen.findByRole('combobox', { name: 'Phạm vi hiển thị' })).value).toBe('2')
+  expect(screen.queryByRole('link', { name: 'Về tổng quan vị trí lắp đặt' })).toBeNull()
 })
 
 it('places a sensor within the measured zone and preserves other wiring when saving its pin', async () => {
@@ -496,6 +496,21 @@ it('prioritizes pending manual checks and returns to the first one from the chec
   await vi.waitFor(() => expect(document.activeElement).toBe(first))
 })
 
+it('hides an empty installation queue and displays new tasks on refresh', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.spyOn(api, 'request').mockResolvedValueOnce({ items: [], pagination: { totalItems: 0 } })
+      .mockResolvedValueOnce({ items: [{ id: 1, action: 'ASSIGN', farm: 'Farm A' }], pagination: { totalItems: 1 } })
+    await act(async () => { render(<InstallationQueue />) })
+    expect(screen.queryByRole('table')).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(30000) })
+    expect(screen.getByRole('heading', { name: 'Việc cần xử lý (1)' })).toBeTruthy()
+    expect(screen.getByText(/Farm A/)).toBeTruthy()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('starts assigned work with the displayed revision', async () => {
   const row = { id: 3, installationRequestId: 8, technicianId: 9, revision: 2, status: 'ASSIGNED', farmName: 'Rice farm', lines: [], history: [] }
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => options.method === 'POST'
@@ -504,7 +519,7 @@ it('starts assigned work with the displayed revision', async () => {
     <Route path="/" element={<InstallationJobsPage />} />
     <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
   </Routes>)
-  fireEvent.click(await screen.findByRole('link', { name: 'Xem chi tiết' }))
+  fireEvent.click(await screen.findByRole('link', { name: 'Chi tiết' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Bắt đầu lắp đặt' }))
   expect(await screen.findByText('Đã bắt đầu lắp đặt.')).toBeTruthy()
   expect(request).toHaveBeenCalledWith('/api/installation-jobs/3/start', { method: 'POST', body: { expectedRevision: 2 } })
@@ -531,8 +546,14 @@ it('saves a scoped sample only after confirmation and refreshes the report witho
   const saved = vi.fn()
   const report = vi.fn()
   const sample = { id: 5, number: 1, state: 'Simulated', resultCurrent: true, preparedAt: '2026-12-16T08:00:00Z',
-    snapshot: { farmName: 'Nông trại', configurations: [{ configuration: { sensors: [{ setupId: 7 }] } }], zones: [] },
-    results: [{ target: { setupId: 7 }, status: 'Passed' }] }
+    snapshot: { farmName: 'Nông trại', zones: [{ id: 1, name: 'Vườn 1' }], configurations: [
+      { id: 10, configuration: { zoneId: 1, nodeCode: 'GW-1', sensorGatewaySerial: 'ESP-1', sensors: [
+        { setupId: 7, serial: 'SOIL-7', driverCode: 'SOIL_MOISTURE', signalPin: 'A0',
+          channels: [{ channelCode: 'soil', measurementCode: 'soil_moisture' }] },
+      ] } },
+    ] },
+    results: [{ target: { setupId: 7, measurements: [{ measurementCode: 'soil_moisture', channelId: 9 }] },
+      observations: [{ channelId: 9, value: 50, measuredAt: '2026-12-16T08:00:00Z' }], status: 'Passed' }] }
   let created = false
   const request = vi.spyOn(api, 'request').mockImplementation(async (url, options) => {
     if (options.method === 'POST') {
@@ -552,16 +573,36 @@ it('saves a scoped sample only after confirmation and refreshes the report witho
   rerender(panel(true))
   const open = await screen.findByRole('button', { name: 'Tạo dữ liệu mẫu' })
   fireEvent.click(open)
+  const confirm = screen.getByRole('dialog', { name: 'Tạo dữ liệu mẫu' })
+  expect(confirm.textContent).toContain('Công việc #42')
+  expect(confirm.textContent).toContain('thanh toán bằng tiền thật')
   fireEvent.click(screen.getByRole('button', { name: 'Hủy' }))
+  expect(screen.queryByRole('dialog', { name: 'Tạo dữ liệu mẫu' })).toBeNull()
   expect(created).toBe(false)
   fireEvent.click(open)
   fireEvent.click(screen.getByRole('button', { name: 'Tạo và lưu vào công việc' }))
   await screen.findByText(/Dữ liệu mẫu · Không phải kết quả kiểm thử thật/)
+  expect(screen.getByRole('progressbar', { name: 'Tỷ lệ cảm biến nhận dữ liệu mẫu' })).toBeTruthy()
+  expect(screen.getByText('Đã nhận dữ liệu mẫu')).toBeTruthy()
+  expect(screen.getByText('50 %')).toBeTruthy()
+  expect(screen.getByText(/Độ ẩm đất/)).toBeTruthy()
+  expect(screen.getByText(/Chân kết nối · A0/)).toBeTruthy()
+  expect(screen.getByText(/SOIL-7/)).toBeTruthy()
+  expect(screen.getByText('GW-1')).toBeTruthy()
   expect(request.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1)
   expect(saved).toHaveBeenCalledTimes(1)
   expect(screen.queryByText('Kiểm thử đạt')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Chuyển sang báo cáo' }))
   expect(report).toHaveBeenCalledTimes(1)
+  rerender(<InstallationTests jobId={42} revision={9} canWork canCreateSample field={{ samplePreviewId: 5,
+    devices: [{ setupId: 7, latestReadings: [{ channelCode: 'soil', measurementCode: 'soil_moisture',
+      value: 0, unit: '%', measuredAt: sample.preparedAt }] }] }} />)
+  expect(screen.getByText('0 %')).toBeTruthy()
+  expect(screen.getByText(/Dữ liệu thật ·/)).toBeTruthy()
+  rerender(<InstallationTests jobId={42} revision={10} canWork canCreateSample field={{ samplePreviewId: null }} />)
+  expect(screen.queryByText('50 %')).toBeNull()
+  expect(screen.getByText(/Vui lòng tạo lại dữ liệu mẫu/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Tạo dữ liệu mẫu' })).toBeTruthy()
 })
 
 const groundPath = '/api/installation-jobs/42/field-work/ground-tests'
@@ -580,17 +621,17 @@ const failed = { ...prepared, sessionId: 'old', executionId: 'old-run', state: '
         { channelId: 1, channelCode: 'T', measurementCode: 'AIR_TEMPERATURE', qualityStatus: 'VALID', value: 22 },
         { channelId: 2, channelCode: 'H', measurementCode: 'HUMIDITY', qualityStatus: null, value: null },
       ] }] } }
-it.each([true, false])('respects pending field checks on the report form (sample basis %s)', async sampleBasis => {
+it.each([[true, true], [true, false], [false, false]])('respects pending field checks (sample %s, inventory %s)', async (sampleBasis, inventorySample) => {
   const t = new Date().toISOString()
   vi.spyOn(api, 'request').mockResolvedValue({
-    status: 'IN_PROGRESS', canWork: true, canComplete: true, sampleBasis, serverTime: t,
+    status: 'IN_PROGRESS', canWork: true, canComplete: true, sampleBasis, inventorySample, serverTime: t,
     trips: [{ id: 1, departedAt: t, arrivedAt: t, installationStartedAt: t, plan: { appointmentAt: t } }],
     zones: [], devices: [], faults: [], requirements: [], reports: [],
     verification: { checks: [{ id: 1, kind: 'boundary', required: true }], results: [] },
   })
   render(<InstallationFieldWork job={{ id: 42 }} defaultWork="reports" />)
   const create = await screen.findByRole('button', { name: 'Lập báo cáo hoàn thành' })
-  expect(create.disabled).toBe(!sampleBasis)
+  expect(create.disabled).toBe(!inventorySample)
   if (sampleBasis) expect(screen.getByText(/Báo cáo dùng kết quả mô phỏng/)).toBeTruthy()
 })
 

@@ -1,0 +1,66 @@
+.sensor-overview-layout { --sensor-height: clamp(420px, 54vh, 580px); align-items: start; }
+.sensor-overview-layout > [role="status"] { display: grid; place-items: center; background: #f5f8f6; padding: 20px; border-radius: 12px; }
+.sensor-panel { max-height: var(--sensor-height); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; min-width: 0; overflow-wrap: anywhere; }
+@container (min-width: 840px) {
+  .installation-overview-layout.sensor-overview-layout { grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr); }
+  .sensor-overview-layout :is(.sensor-panel, .boundary-map), .sensor-overview-layout > [role="status"] { height: var(--sensor-height); }
+}
+.sensor-panel h3 { margin: 0 0 7px; font-size: 16px; }
+.sensor-panel > section + section { margin-top: 16px; }
+.sensor-panel details, .sensor-tile { margin-bottom: 8px; }
+.sensor-panel summary, .sensor-tile > header, .sensor-tile > footer, .sensor-tile > header button, .sensor-tile dt {
+  display: flex; align-items: center; gap: 6px;
+}
+.sensor-panel summary {
+  list-style: none; background: #e9f4ed; color: #135e43; border-radius: 9px; padding: 10px 12px;
+  cursor: pointer; font-weight: 650; gap: 10px; line-height: 1.4;
+}
+.sensor-panel summary::-webkit-details-marker { display: none; }
+.sensor-panel summary span { flex: 1; }
+.sensor-panel details[open] > summary > svg:last-child { transform: rotate(180deg); }
+.sensor-panel summary small, .sensor-tile small, .sensor-tile dt { color: #53655d; font-size: 12px; font-weight: 400; }
+.sensor-panel summary small, .sensor-tile small { display: block; }
+.sensor-tile {
+  border: 1px solid #dbe5df; border-radius: 10px; padding: 10px 12px; margin-top: 8px;
+  background: white; line-height: 1.4; font-variant-numeric: tabular-nums;
+}
+.sensor-panel [data-active="true"] { box-shadow: inset 0 0 0 2px #197552; background: #f5fcf8; }
+.sensor-tile > header { justify-content: space-between; margin-bottom: 3px; align-items: baseline; }
+.sensor-tile > header button {
+  background: transparent; border: 0; font: inherit; padding: 2px 0; cursor: pointer; text-align: left; color: #116346;
+  font-weight: 650; font-size: 14px; overflow-wrap: anywhere;
+}
+.sensor-tile > header svg { flex-shrink: 0; }
+.sensor-tile > header .sensor-history { font-size: 12px; font-weight: 500; white-space: nowrap; flex: none; color: #435d52; }
+.sensor-tile > header button:disabled { opacity: 1; cursor: default; }
+.sensor-tile > header button:hover:enabled { text-decoration: underline; }
+.sensor-tile > dl, .sensor-tile > p {
+  margin: 7px 0 0; border-top: 1px solid #e3ebe6; padding-top: 7px;
+  display: grid; gap: 6px; grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.sensor-tile > p { display: block; color: #576c62; font-size: 13px; }
+.sensor-tile dd { margin: 2px 0 0; font-size: 18px; font-weight: 650; }
+.sensor-tile > footer { flex-wrap: wrap; justify-content: space-between; margin-top: 5px; }
+.sensor-tile .sample-label { color: #195f8f; background: #edf6fc; padding: 1px 6px; border-radius: 5px; }
+.management-dialog.reading-dialog { width: min(740px, calc(100vw - 28px)); font-size: 14px; overflow-wrap: anywhere; }
+.reading-dialog > header p { margin: 4px 0 0; color: #53655d; font-size: 13px; }
+.reading-dialog .management-form { gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.reading-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.reading-controls label { flex: 1 1 130px; }
+.reading-controls .app-ui-button[aria-pressed="true"] { background: #146345; color: white; }
+.management-dialog.reading-dialog .management-form > .reading-empty {
+  display: grid; place-items: center; min-height: 144px; padding: 24px;
+  border-radius: 10px; background: #f5f8f6; color: #274b3d;
+  text-align: center; font-size: 18px; font-weight: 600; line-height: 1.5;
+}
+.reading-stats { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); font-size: 13px; }
+.reading-stats div { background: #f6f9f7; padding: 10px; border-radius: 8px; }
+.reading-stats strong { display: block; font-size: 18px; }
+.reading-chart { min-width: 0; font-size: 12px; }
+@media (max-width: 540px) {
+  .reading-dialog.management-dialog > header, .reading-dialog .management-form { padding: 12px; }
+  .reading-controls label:has(input[type="datetime-local"]) { flex-basis: 100%; }
+  .reading-controls .app-ui-button { padding-inline: 8px; font-size: 12px; }
+  .reading-stats div { padding: 6px; }
+  .sensor-tile { padding: 9px; }
+}

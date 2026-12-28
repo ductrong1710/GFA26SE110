@@ -27,7 +27,7 @@ const trip = { id: 1, number: 1, departedAt: timestamp, arrivedAt: timestamp, in
 const jobUrl = '/app/installation-jobs/41'
 const placementUrl = serialId => jobUrl + '/devices/' + serialId + '/placement'
 
-async function setup(page, testInfo, width) {
+async function setup(page, testInfo, width, actor = user) {
   const pageErrors = []
   page.on('pageerror', error => pageErrors.push(error.message))
   await page.setViewportSize({ width, height: 900 })
@@ -57,7 +57,7 @@ async function setup(page, testInfo, width) {
     configurations: [],
   }
   await page.addInitScript(value => localStorage.setItem('smartfarm.api.session',
-    JSON.stringify({ user: value, accessToken: 'fixture', refreshToken: 'fixture' })), user)
+    JSON.stringify({ user: value, accessToken: 'fixture', refreshToken: 'fixture' })), actor)
   await page.route(/^https:\/\/(?:services\.arcgisonline\.com|tile\.openstreetmap\.org)\//, route => route.abort())
   await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
     const url = new URL(route.request().url())
@@ -96,9 +96,9 @@ async function setup(page, testInfo, width) {
     }
     const hardware = { drivers: [{ code: 'SOIL_MOISTURE', label: 'Cảm biến độ ẩm đất', signal: 'ANALOG' }],
       boards: [{ code: 'NODEMCU_V2_ESP12E', label: 'NodeMCU', pins: [{ code: 'A0', label: 'A0 · Analog', signal: 'ANALOG' },
-        { code: 'GPIO4', label: 'D2 · GPIO4', signal: 'DIGITAL' }] }] }
+        { code: 'GPIO4', label: 'D2 · GPIO4', signal: 'DIGITAL' }, { code: 'GPIO5', label: 'D1 · GPIO5', signal: 'DIGITAL' }] }] }
     const data = url.pathname === '/api/installations/hardware-catalog' ? hardware
-      : url.pathname === '/api/auth/me' ? user : url.pathname.endsWith('/field-work') ? view
+      : url.pathname === '/api/auth/me' ? actor : url.pathname.endsWith('/field-work') ? view
       : /\/field-work\/sensor-configurations\/\d+$/.test(url.pathname) ? { history: [] }
       : url.pathname.endsWith('/field-work/connections') ? { ...topology, revision: view.revision } : url.pathname === '/api/installation-jobs/41' ? job : []
     return route.fulfill({ json: { success: true, data } })
@@ -185,8 +185,9 @@ for (const width of [390, 768, 1440]) {
       await expect(page.locator('.ant-select-item-option-content').filter({ hasText: other })).toHaveCount(0)
       await picker.press('Escape')
     }
-    await page.getByRole('link', { name: 'Về tổng quan vị trí lắp đặt' }).click()
-    await expect(page.getByLabel('Phạm vi hiển thị')).toHaveValue('11')
+    await expect(page.getByRole('link', { name: 'Về tổng quan vị trí lắp đặt' })).toHaveCount(0)
+    await page.goBack()
+    await expect(page.getByLabel('Phạm vi hiển thị')).toBeVisible()
     expect(pageErrors).toEqual([])
   })
 
@@ -253,7 +254,7 @@ for (const width of [390, 768, 1440]) {
       await actual.press('Enter')
       await expect(mapCard.locator('.leaflet-popup-content')).toContainText('SKU S-01')
       await expect(mapCard.locator('.leaflet-popup-content')).toContainText('Serial S-101')
-      await expect(mapCard.getByRole('region', { name: 'Dữ liệu thiết bị đã lắp', exact: true })).toContainText('Chưa có dữ liệu cảm biến.')
+      await expect(mapCard.getByRole('region', { name: 'Dữ liệu thiết bị đã lắp', exact: true })).toContainText('Chưa có số đo')
       await focus.selectOption('11')
       // Overview retains all markers. Only the inspector and equipment list follow the selected zone.
       const south = mapCard.getByRole('region', { name: 'Thiết bị tại Zone B' })
@@ -278,7 +279,11 @@ for (const width of [390, 768, 1440]) {
       expect(submissions.at(-1).body.proposedPointKey).toBeUndefined()
       const gatewayRow = page.getByRole('row').filter({ hasText: 'UG-101' })
       await gatewayRow.getByText('Xem thông tin thiết bị', { exact: true }).click()
-      await expect(gatewayRow.getByText('Mã IoT uav-gateway', { exact: true })).toBeVisible()
+      const details = page.getByRole('dialog', { name: 'Thông tin thiết bị' })
+      await expect(details.getByText('UG-101', { exact: true })).toBeVisible()
+      await expect(details.locator('dt:text-is("Mã IoT") + dd')).toHaveText('uav-gateway')
+      await details.getByRole('button', { name: 'Đóng hộp thoại' }).click()
+      await expect(details).toHaveCount(0)
       await expect(mapCard.getByRole('button', { name: /UG-101/ })).toHaveCount(0)
     })
     const connections = page.getByRole('region', { name: 'Cấu hình và kiểm tra IoT', exact: true })
@@ -371,5 +376,474 @@ for (const width of [390, 768, 1440]) {
     await expect(placement.getByRole('textbox', { name: 'Ghi chú', exact: true })).toHaveValue('')
     await expect(placement.getByText(/GPS gốc:/)).toHaveCount(0)
     expect(submissions).toEqual([])
+  })
+}
+
+for (const screen of ['technician', 'report', 'acceptance']) {
+  test('Sensor overview and history for ' + screen, async ({ page }, info) => {
+    const actor = screen === 'technician' ? user : { id: 1, fullName: 'Admin thử nghiệm', roles: ['FarmAdministrator'] }
+    const { view, pageErrors } = await setup(page, info, 1440, actor)
+    // Keep the browser suite offline while exercising Leaflet's real polygon and marker layers.
+    await page.route(url => ['services.arcgisonline.com', 'tile.openstreetmap.org'].includes(url.hostname), route =>
+      route.fulfill({ contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#edf2ed"/></svg>' }))
+    const errors = []
+    page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()) })
+    const readings = [
+      { measurementCode: 'air_temperature', channelCode: 'temp', unit: '°C', value: 26.5, measuredAt: timestamp },
+      { measurementCode: 'air_humidity', channelCode: 'hum', unit: '%', value: 64, measuredAt: timestamp },
+    ]
+    view.devices = []
+    view.wiring = []
+    view.samplePreviewId = 1
+    for (const [i, count] of [2, 1, 5, 10].entries()) {
+      const zoneId = i < 2 ? 10 : 11
+      const latitude = 10.7015 + i % 2 * 0.0013
+      const longitude = i < 2 ? 106.8015 : 106.8055
+      const gatewaySerialId = 100 + i
+      view.devices.push({ ...rows[3], zoneId, serialId: gatewaySerialId, serial: 'SG-' + gatewaySerialId,
+        sensorBoardCode: 'NODEMCU_V2_ESP12E', latitude, longitude, positionConfirmed: true, readings: [], measurements: [] })
+      for (let j = 0; j < count; j++) {
+        const serialId = 200 + 10 * i + j
+        view.devices.push({ ...rows[2], serialId, zoneId, name: 'DHT11', serial: 'PILOT-DHT11-' + serialId,
+          positionConfirmed: true, latitude: latitude + (j % 2 ? 0.00043 : -0.00043), longitude: longitude + (1 + Math.floor(j / 2)) * 0.00055,
+          measurements: readings.map(r => r.measurementCode), readings, latestReadings: readings.map(r => ({ ...r, simulated: true })) })
+        view.wiring.push({ gatewaySerialId, sensorSerialId: serialId, pin: 'GPIO' + (4 + j) })
+      }
+    }
+    const report = { id: 9, revision: 4, status: 'APPROVED', complete: true, createdAt: timestamp, tripId: 1 }
+    const round = { id: 8, reportRevision: 4, reportId: 9, outcome: 'Accepted', serialIds: [] }
+    await page.route('**/api/**', route => {
+      const path = new URL(route.request().url()).pathname
+      const data = path === '/api/admin/installation-reports/41/9' ? report
+        : path === '/api/installation-jobs/41/field-work/reports/9' ? { ...view, report, trip, images: [], arrivalImages: [] }
+        : path === '/api/installation-acceptances/41' ? { ...view, round, history: [{ ...round, id: 10 }, round],
+          devices: view.devices.map(d => ({ ...d, latest: [], checkedReadings: d.readings })), installationImages: [], complaintImages: [] }
+        : undefined
+      return data ? route.fulfill({ json: { success: true, data } }) : route.fallback()
+    })
+    await page.goto(screen === 'technician' ? jobUrl + '?work=devices' : screen === 'report'
+      ? '/app/installation-reports/41/9?view=devices' : '/app/installation-acceptances/41?round=8')
+    if (screen === 'acceptance') {
+      const history = page.getByRole('region', { name: 'Lịch sử nghiệm thu' })
+      await expect(history.getByRole('columnheader')).toHaveCount(3)
+      await expect(history.locator('a[href$="?round=8"]')).toBeVisible()
+    }
+    const card = page.locator('.installation-overview')
+    const list = card.locator('.sensor-panel')
+    const scope = card.getByLabel('Phạm vi hiển thị')
+    await expect(list.locator('summary')).toHaveCount(4, { timeout: 12000 })
+    await expect(list.locator('article')).toHaveCount(18)
+    await expect(list).toContainText('D2 · GPIO4')
+    await expect(list.locator('.sample-label')).toHaveCount(screen === 'technician' ? 18 : 0)
+    await expect(card.locator('.boundary-map')).toBeVisible()
+    const height = async locator => (await locator.boundingBox()).height
+    expect(await height(list)).toBe(await height(card.locator('.boundary-map')))
+    await card.locator('.installation-measured-outline').nth(1).dispatchEvent('click')
+    await expect(scope).toHaveValue('10')
+    await scope.selectOption('11')
+    await expect(list.locator('article')).toHaveCount(15)
+    await scope.selectOption('10')
+    await expect(list.locator('article')).toHaveCount(3)
+    await card.screenshot({ animations: 'disabled', path: info.outputPath(screen + '.png') })
+    await list.locator('.sensor-focus').first().click()
+    await expect(card.locator('.leaflet-popup-content')).toContainText('PILOT-DHT11-200')
+    await list.locator('.sensor-history').first().click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText('1 điểm đo')
+    await expect(dialog.locator('.recharts-line-dot')).toHaveCount(1)
+    if (screen === 'technician') await dialog.screenshot({ path: info.outputPath('history.png') })
+    await dialog.locator('input[type=date]').fill('2026-12-03')
+    await dialog.getByRole('button', { name: 'Áp dụng', exact: true }).click()
+    await expect(dialog).toContainText('Chưa có lịch sử đo')
+    await expect(dialog.locator('.reading-empty')).toHaveCSS('font-size', '18px')
+    await expect(dialog.locator('.reading-empty')).toHaveCSS('text-align', 'center')
+    await dialog.getByRole('button', { name: 'Tắt bộ lọc' }).click()
+    await expect(dialog.locator('input[type=date]')).toHaveValue('2026-12-04')
+    await expect(dialog.locator('.recharts-line-dot')).toHaveCount(1)
+    await dialog.locator('input[type=time]').first().fill('18:00')
+    await dialog.locator('input[type=time]').last().fill('08:00')
+    await expect(dialog.getByRole('button', { name: 'Áp dụng', exact: true })).toBeDisabled()
+    await dialog.locator('select').selectOption({ index: 1 })
+    for (const name of ['Theo tháng', 'Khoảng thời gian']) {
+      await dialog.getByText(name, { exact: true }).click()
+      await dialog.getByRole('button', { name: 'Áp dụng', exact: true }).click()
+      await expect(dialog).toContainText('64 %')
+    }
+    await page.keyboard.press('Escape')
+    const marker = card.getByRole('button', { name: /Thực tế .*PILOT-DHT11-239/ })
+    await marker.press('Enter')
+    await expect(scope).toHaveValue('11')
+    await scope.selectOption('')
+    await list.locator('summary').last().click()
+    await marker.press('Enter')
+    await expect(scope).toHaveValue('')
+    await expect(list.locator('article[data-active="true"]')).toBeInViewport()
+    expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+    for (const width of [768, 390]) {
+      await page.setViewportSize({ width, height: 850 })
+      await expect.poll(() => card.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      await list.locator('.sensor-history').first().click()
+      await expect(dialog).toContainText('1 điểm đo')
+      expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      await page.keyboard.press('Escape')
+      expect((await list.boundingBox()).y).toBeGreaterThan((await card.locator('.boundary-map').boundingBox()).y)
+    }
+    if (screen === 'technician') {
+      view.inventorySample = true
+      view.sampleBasis = true
+      view.wiring = []
+      view.devices = [{ ...rows[2], measurements: ['air_temperature', 'air_humidity', 'lux'], readings: [
+        ...readings, { measurementCode: 'lux', name: 'Ánh sáng', value: 120, unit: 'lx', measuredAt: timestamp },
+      ] }]
+      await page.reload()
+      await expect(list).toContainText('120 lx')
+      await expect(list).toContainText('Dữ liệu giả lập')
+      await expect(list).not.toContainText('GPIO')
+      await expect(card.getByRole('button', { name: /^Thực tế ·/ })).toHaveCount(0)
+      await list.locator('.sensor-history').click()
+      await expect(dialog).toContainText('1 điểm đo')
+      await page.keyboard.press('Escape')
+      view.samplePreviewId = null
+      await page.reload()
+      await expect(list).toContainText('Chưa có số đo')
+      await list.locator('.sensor-history').click()
+      await expect(dialog).toContainText('Chưa có lịch sử đo')
+    }
+    expect(pageErrors).toEqual([])
+    expect(errors).toEqual([])
+  })
+}
+
+test('Owner request shows the technician and groups long equipment lists', async ({ page }, info) => {
+  const { pageErrors } = await setup(page, info, 1440, { id: 2, fullName: 'Chủ trại', roles: ['FarmOwner'] })
+  const job = { id: 41, technicianId: 7, technicianName: 'Nguyễn Long', scheduledAt: timestamp,
+    status: 'AWAITING_CUSTOMER_ACCEPTANCE', hasCustomerAcceptance: true,
+    history: ['ASSIGNED', 'STOCK_ISSUED'].map((action, id) => ({ id, action, technicianId: 7, note: 'Kho nội bộ', createdAt: timestamp })) }
+  const request = { id: 2, status: 'APPROVED', farmName: 'An Hoa', customerName: 'Chủ trại', assignment: { id: 41 },
+    payment: { amountPaidVnd: 65400, paidAt: timestamp }, zones: zones.map(z => ({ ...z, rentalMonths: 2 })),
+    lines: [...Array.from({ length: 15 }, (_, id) => ({ id, quantity: 2, productName: 'Cảm biến độ ẩm ' + id,
+      surveyZoneId: 10, installationLocation: 'Zone A' })),
+      { id: 16, quantity: 1, productName: 'Gateway-' + 'X'.repeat(85), surveyZoneId: 11 },
+      { id: 17, quantity: 1, productName: 'UAV' }] }
+  await page.route('**/api/installation-requests/2', route => route.fulfill({ json: { success: true, data: request } }))
+  await page.route('**/api/installation-jobs/41', route => route.fulfill({ json: { success: true, data: job } }))
+  await page.goto('/app/installation-requests/2?section=history')
+  await expect(page.getByRole('cell', { name: 'Nguyễn Long' })).toBeVisible()
+  await expect(page.getByText('Chi tiết yêu cầu #2')).toHaveCount(0)
+  await expect(page.locator('.installation-request-back')).toHaveAttribute('href', '/app/installation-requests')
+  await expect(page.locator('.installation-request-back svg')).toHaveCount(0)
+  await expect(page.locator('.installation-request-back')).toHaveCSS('text-decoration-line', 'underline')
+  await expect(page.getByText('Kho nội bộ')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Xem kết quả lắp đặt' })).toHaveAttribute('href', jobUrl + '/acceptance')
+  await page.getByRole('tab', { name: 'Hồ sơ và thiết bị' }).click()
+  const card = page.locator('.request-equipment')
+  await expect(card.getByText('30 thiết bị')).toBeVisible()
+  await expect(card.getByText('UAV')).toBeVisible()
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 850 })
+    const summary = page.locator('.installation-request-summary')
+    await expect(summary.locator('.app-ui-card-header a')).toHaveText('Xem kết quả lắp đặt')
+    await expect(summary.locator('[data-tone="warning"]')).toHaveText('Chờ khách hàng nghiệm thu')
+    await summary.screenshot({ animations: 'disabled', path: info.outputPath('summary-' + width + '.png') })
+    await expect.poll(() => card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await card.screenshot({ path: info.outputPath('equipment-' + width + '.png') })
+    const shared = card.locator('.installation-request-zone').last()
+    await shared.scrollIntoViewIfNeeded()
+    await expect(shared.getByText('UAV')).toBeInViewport()
+    await shared.screenshot({ path: info.outputPath('shared-' + width + '.png') })
+  }
+  await card.getByText('Xem thêm 6 dòng').click()
+  await card.getByText('Xem thêm 3 dòng').click()
+  await expect(card.locator('li')).toHaveCount(17)
+  await card.getByText('Thu gọn').click()
+  await expect(card.locator('li')).toHaveCount(8)
+  job.acceptanceDeadlineAt = timestamp
+  job.farmName = request.farmName
+  await page.goto(jobUrl)
+  const handover = page.locator('.owner-handover')
+  await expect(handover.getByRole('link', { name: 'Xem kết quả lắp đặt' })).toHaveAttribute('href', jobUrl + '/acceptance')
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 850 })
+    await expect.poll(() => handover.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await page.locator('.owner-installation').screenshot({ animations: 'disabled', path: info.outputPath('handover-' + width + '.png') })
+  }
+  expect(pageErrors).toEqual([])
+})
+
+test('Owner acceptance shows readings and recenters the farm', async ({ page }, info) => {
+  const { view, pageErrors } = await setup(page, info, 1440, { id: 2, fullName: 'Chủ trại', roles: ['FarmOwner'] })
+  await page.route('**/api/farms?*', route => route.fulfill({ json: { success: true, data: [], pagination: { totalPages: 1 } } }))
+  await page.route(url => ['services.arcgisonline.com', 'tile.openstreetmap.org'].includes(url.hostname),
+    route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>' }))
+  const round = { id: 8, reportRevision: 1, reportId: 9, outcome: 'Open', serialIds: [] }
+  const data = { ...view, round, history: [round], farmName: 'Farm A', sampleBasis: true, canDecide: true,
+    address: 'https://maps.app.goo.gl/example', customerName: 'Chủ trại', requestId: 2, completedAt: timestamp, reviewedAt: timestamp,
+    canAcceptSample: true, testPassed: 1, testTotal: 1, requirements: rows.map(d => ({ ...d, quantity: 1 })),
+    installationImages: [], complaintImages: [], devices: rows.map(d => ({ ...d, latest: [], passed: true,
+      measurements: d.serialId === 3 ? ['air_humidity', 'air_temperature'] : [],
+      checkedReadings: d.serialId === 3 ? [
+        { measurementCode: 'air_humidity', unit: '%', value: 64, measuredAt: timestamp },
+        { measurementCode: 'air_temperature', unit: '°C', value: 26.5, measuredAt: timestamp },
+      ] : [] })) }
+  await page.route('**/api/installation-acceptances/41*', route => route.fulfill({ json: { success: true, data } }))
+  await page.goto(jobUrl + '/acceptance')
+  await expect(page.getByRole('link', { name: 'Mở Google Maps' })).toHaveAttribute('href', data.address)
+  await expect(page.getByText('Lịch sử nghiệm thu')).toHaveCount(0)
+  const nav = page.getByRole('navigation', { name: 'Điều hướng chính' })
+  await expect(nav.locator('summary')).toHaveCount(3)
+  await expect(nav.getByRole('link', { name: 'Tiến độ và nghiệm thu' })).toHaveAttribute('aria-current', 'page')
+  await expect(nav.locator('a[href="/app/sensors"], a[href="/app/devices"], a[href="/app/missions"]')).toHaveCount(0)
+  await expect(nav.getByRole('link', { name: 'Dữ liệu cảm biến' })).toBeVisible()
+  await nav.screenshot({ path: info.outputPath('owner-menu.png') })
+  const search = page.getByPlaceholder('Tìm trong menu')
+  await search.focus()
+  await expect(search).toHaveCSS('outline-style', 'none')
+  await page.locator('.app-nav-search').screenshot({ path: info.outputPath('search-focus.png') })
+  await expect(page.getByText('26,5 °C')).toBeVisible()
+  await expect(page.getByText('64 %')).toBeVisible()
+  await expect(page.getByText('Thiết bị không đo trực tiếp.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sao chép Số sê-ri S-101' })).toBeVisible()
+  await page.locator('.leaflet-control-zoom-out').click()
+  await page.getByRole('button', { name: 'Về nông trại' }).click()
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 850 })
+    const list = page.locator('.acceptance-devices').first()
+    await expect.poll(() => list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await list.screenshot({ path: info.outputPath('owner-' + width + '.png') })
+    const header = page.getByRole('region', { name: 'Kết quả lắp đặt' }).locator('.app-ui-card-header')
+    await expect(header.getByText('Chờ nghiệm thu')).toBeVisible()
+    await header.screenshot({ path: info.outputPath('result-heading-' + width + '.png') })
+    await page.locator('.acceptance-meta').screenshot({ path: info.outputPath('meta-' + width + '.png') })
+    await page.getByRole('button', { name: 'Xác nhận nghiệm thu' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Xác nhận nghiệm thu lắp đặt' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog).not.toContainText('Thanh toán bằng tiền thật.')
+    const confirm = dialog.getByRole('button', { name: 'Xác nhận nghiệm thu' })
+    await expect(confirm).toBeDisabled()
+    await dialog.screenshot({ animations: 'disabled', path: info.outputPath('confirm-' + width + '.png') })
+    await dialog.getByRole('checkbox').check()
+    await expect(confirm).toBeEnabled()
+    await dialog.getByRole('button', { name: 'Hủy' }).click()
+    await page.getByRole('button', { name: /Tài khoản Chủ trại/ }).click()
+    await expect(page.getByRole('link', { name: 'Đổi mật khẩu' })).toBeInViewport()
+    await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeInViewport()
+    await page.keyboard.press('Escape')
+  }
+  await page.locator('.app-account-button').click()
+  await page.getByRole('link', { name: 'Đổi mật khẩu' }).click()
+  await expect(page.getByPlaceholder('Nhập mật khẩu hiện tại')).toBeVisible()
+  await page.goBack()
+  await page.route('**/api/auth/logout', route => route.fulfill({ json: { success: true } }))
+  await page.locator('.app-account-button').click()
+  await page.getByRole('button', { name: 'Đăng xuất' }).click()
+  await expect(page).toHaveURL(/\/dang-nhap/)
+  expect(pageErrors).toEqual([])
+})
+
+test('Admin compares report wiring and archived readings without expanding rows', async ({ page }, info) => {
+  const { view, pageErrors } = await setup(page, info, 1440, { id: 1, fullName: 'Admin', roles: ['FarmAdministrator'] })
+  await page.route('**/api/farms?*', route => route.fulfill({ json: { success: true, data: [], pagination: { totalPages: 1 } } }))
+  const report = { id: 9, revision: 1, status: 'PENDING', complete: true, createdAt: timestamp, tripId: 1, technicianId: 8 }
+  const gateway = { ...rows[3], sensorBoardCode: 'NODEMCU_V2_ESP12E', serial: 'PILOT-SENSOR-GW-01-123-0001' }
+  const sensor = { ...rows[2], setupId: 8, zoneId: 11, serial: 'PILOT-DHT11-01-123-0002', name: 'Cảm biến DHT11 – nhiệt độ và độ ẩm' }
+  const snapshot = { zones: [zones[1]], configurations: [{ id: 1, version: 4,
+    configuration: { zoneId: 11, sensorGatewaySerial: gateway.serial, sensors: [sensor] } }],
+    channels: [{ id: 1, serialId: 3, deviceName: sensor.name, unit: '%' }, { id: 2, serialId: 3, unit: '°C' }] }
+  const tests = [2, 1].map(id => ({ id, number: id, state: 'Simulated', snapshot, preparedAt: timestamp,
+    results: [{ target: { ...sensor, measurements: [{ channelId: 1, measurementCode: 'air_humidity' }, { channelId: 2, measurementCode: 'air_temperature' }] },
+      status: 'Passed', observations: [{ channelId: 1, value: 62 + id, measuredAt: timestamp }, { channelId: 2, value: 26.5, measuredAt: timestamp }] }] }))
+  view.reports = [report]
+  view.canReview = true
+  view.status = 'REPORT_SUBMITTED'
+  const reviews = []
+  await page.route('**/field-work/reports/review', route => {
+    reviews.push(route.request().postDataJSON())
+    return route.fulfill({ status: 204 })
+  })
+  await page.route('**/api/admin/installation-reports/41/9', route => route.fulfill({ json: { success: true, data: { ...report, technicianName: 'Nguyễn Văn An' } } }))
+  await page.route('**/field-work/reports/9', route => route.fulfill({ json: { success: true, data: {
+    ...view, report, trip, farmName: 'Farm A', images: [], arrivalImages: [], tests, basisTestId: 2,
+    devices: [sensor, gateway], wiring: [{ sensorSerialId: 3, gatewaySerialId: 4, pin: 'GPIO4' }],
+  } } }))
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/app/installation-reports/41/9?view=reports')
+    await expect(page.getByText('D2 · GPIO4')).toBeVisible()
+    const card = page.locator('.admin-installation-report')
+    await expect(card.getByText('Nguyễn Văn An')).toBeVisible()
+    await expect(card).not.toContainText('KTV #8')
+    await expect(card.getByText('Lịch sử phiên bản')).toBeVisible()
+    await expect(page.getByText(/Không thể hoàn tất yêu cầu/)).toHaveCount(0)
+    await page.screenshot({ path: info.outputPath('report-card-' + width + '.png') })
+    await expect(page.getByRole('button', { name: 'Duyệt kỹ thuật' })).toBeEnabled()
+    await page.locator('.field-report').screenshot({ path: info.outputPath('wiring-' + width + '.png') })
+    await page.getByRole('button', { name: 'Yêu cầu chỉnh sửa' }).click()
+    await expect(page.getByRole('button', { name: 'Xác nhận', exact: true })).toBeDisabled()
+    await page.getByLabel('Lý do yêu cầu chỉnh sửa').fill('Kiểm tra ảnh')
+    await page.getByRole('button', { name: 'Hủy', exact: true }).click()
+    await page.getByRole('button', { name: 'Kết quả kiểm thử' }).click()
+    await expect(page.getByText('64 %')).toBeVisible()
+    await page.locator('.report-tests').screenshot({ path: info.outputPath('tests-' + width + '.png') })
+    await page.getByRole('button', { name: 'Lần 1', exact: true }).click()
+    await expect(page.getByText('63 %')).toBeVisible()
+    await expect(page.getByText('64 %')).toHaveCount(0)
+    await page.getByRole('navigation', { name: 'Nội dung báo cáo' }).getByText('Báo cáo', { exact: true }).click()
+    await page.getByRole('button', { name: 'Duyệt kỹ thuật' }).click()
+    await expect(page.getByText('Đã duyệt báo cáo.', { exact: true })).toBeVisible()
+    expect(reviews.at(-1)).toMatchObject({ reportId: 9, accept: true, reason: '' })
+  }
+  expect(reviews).toHaveLength(3)
+  expect(pageErrors).toEqual([])
+})
+
+test('Admin notifications open the matching report and gateway alert', async ({ page }, info) => {
+  const { view, pageErrors } = await setup(page, info, 1440, { id: 1, fullName: 'Admin', roles: ['FarmAdministrator'] })
+  const report = { id: 9, revision: 1, status: 'PENDING', complete: true, createdAt: timestamp, tripId: 1 }
+  view.reports = [{ ...report, id: 10, createdAt: '2026-12-06T08:00:00Z' }, report]
+  const items = [
+    { id: 1, subject: 'Có báo cáo lắp đặt cần xử lý', message: 'Nhiệm vụ #41 sử dụng dữ liệu mẫu.', createdAt: timestamp, status: 'READ' },
+    { id: 2, subject: 'GATEWAY_OFFLINE', message: 'Mất kết nối tại trại', alertId: 3, createdAt: timestamp, status: 'READ' },
+  ]
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname
+    const data = path === '/api/notifications' ? { items, unreadCount: 0 }
+      : path === '/api/admin/installation-reports/41/9' ? report
+      : path === '/api/installation-jobs/41/field-work/reports/9' ? { ...view, report, trip, images: [], arrivalImages: [] }
+      : path === '/api/alerts/3' ? { id: 3, alertType: 'GATEWAY_OFFLINE', gatewayId: 7, severity: 'WARNING', status: 'OPEN', openedAt: timestamp, history: [] }
+      : null
+    return data ? route.fulfill({ json: { success: true, data } }) : route.fallback()
+  })
+  await page.goto('/app/installation-reports')
+  await page.getByRole('button', { name: /^Thông báo/ }).first().click()
+  await page.getByRole('link', { name: /Có báo cáo lắp đặt cần xử lý/ }).click()
+  await expect(page).toHaveURL(/installation-reports\/41\/9$/)
+  await page.screenshot({ path: info.outputPath('notice-report.png') })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/app/notifications')
+  await page.getByRole('link', { name: /Mất kết nối tại trại/ }).click()
+  await expect(page.getByRole('dialog')).toContainText('Bộ thu dữ liệu #7')
+  await page.screenshot({ path: info.outputPath('notice-alert.png') })
+  expect(pageErrors).toEqual([])
+})
+
+test('Installation test history separates sample readings from flight results', async ({ page }, info) => {
+  const { view, pageErrors } = await setup(page, info, 1440)
+  view.samplePreviewId = 2
+  const snapshot = { farmName: 'Farm A', zones: [], channels: [], configurations: [] }
+  const sample = { state: 'Simulated', preparedAt: timestamp, snapshot: { ...snapshot, sampleDevices: [] },
+    results: [1, 2, 3].map(() => ({ status: 'Passed' })) }
+  await page.route('**/field-work/tests', route => route.fulfill({ json: { success: true, data: [
+    { ...sample, id: 2, number: 2 }, { ...sample, id: 1, number: 1 },
+    { id: 3, number: 0, state: 'SyncFailed', preparedAt: timestamp, snapshot, retriesUsed: 3 },
+  ] } }))
+  await page.goto(jobUrl + '?work=tests')
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.getByRole('button', { name: 'Xem lịch sử kiểm thử' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText('Mới nhất')).toHaveCount(1)
+    await expect(dialog.getByText('3/3 lượt đồng bộ lại')).toBeVisible()
+    await expect(dialog.getByText('3/3 cảm biến có dữ liệu mẫu')).toHaveCount(2)
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await dialog.screenshot({ path: info.outputPath('history-' + width + '.png') })
+    await dialog.getByRole('button', { name: /Lần 1/ }).click()
+    await expect(page.getByText(/Đang xem lịch sử/).first()).toBeVisible()
+    await page.getByRole('button', { name: 'Về lần mới nhất' }).click()
+  }
+  expect(pageErrors).toEqual([])
+})
+
+test('Technician starts the return trip while a submitted report awaits review', async ({ page }, info) => {
+  const { view, pageErrors } = await setup(page, info, 1440)
+  view.status = 'REPORT_SUBMITTED'
+  view.trips = [{ ...trip, installationCompletedAt: timestamp }]
+  view.reports = [{ id: 9, revision: 4, tripId: trip.id, createdAt: timestamp, complete: true, status: 'PENDING' }]
+  await page.route('**/api/installation-jobs/41', route => route.fulfill({ json: { success: true, data: {
+    id: 41, status: view.status, technicianId: user.id, history: [], lines: [], trip: view.trips[0],
+    farmName: 'Farm A', acceptanceDeadlineAt: timestamp, scheduledAt: timestamp, scheduledEndAt: timestamp,
+  } } }))
+  await page.goto(jobUrl)
+  await expect(page.getByRole('button', { name: 'Bắt đầu quay về' }).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Xem báo cáo' }).first()).toBeVisible()
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.getByRole('button', { name: 'Xem báo cáo' }).first().click({ trial: true })
+    await page.locator('.report-versions').screenshot({ animations: 'disabled', path: info.outputPath('versions-' + width + '.png') })
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.screenshot({ path: info.outputPath('submitted.png') })
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.getByRole('button', { name: 'Bắt đầu quay về' }).first().click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText('rời Farm A')
+    await expect(dialog).toContainText('Xác nhận đã về trụ sở')
+    await expect(dialog.getByRole('button', { name: 'Xác nhận quay về' })).toBeInViewport()
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await dialog.screenshot({ path: info.outputPath('return-' + width + '.png') })
+    await dialog.getByRole('button', { name: 'Hủy' }).click()
+    await expect(dialog).toBeHidden()
+  }
+  view.trips[0].returnStartedAt = timestamp
+  await page.reload()
+  await page.getByRole('button', { name: 'Xác nhận đã về trụ sở' }).first().click()
+  await expect(page.getByRole('dialog')).toContainText('Chuyến này không có thiết bị cần đối soát.')
+  view.stockRetainedAtFarm = 7
+  view.stockReturns = [
+    { serialId: 10, name: 'Cảm biến DHT11 – nhiệt độ và độ ẩm', serial: 'PILOT-DHT11-01-123-0003', condition: 'good' },
+    { serialId: 11, name: 'Sensor Gateway – NodeMCU ESP8266 ESP-12E', serial: 'PILOT-SENSOR-GW-01-123-0002', condition: 'good', requiresMissingReason: true },
+  ]
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 760 })
+    await page.reload()
+    await page.getByRole('button', { name: 'Xác nhận đã về trụ sở' }).first().click()
+    const dialog = page.getByRole('dialog')
+    const submit = dialog.getByRole('button', { name: 'Xác nhận về và hoàn trả' })
+    await expect(submit).toBeDisabled()
+    await expect(submit).toBeInViewport()
+    await dialog.getByRole('button', { name: 'Đánh dấu 2 thiết bị còn tốt' }).click()
+    await expect(submit).toBeEnabled()
+    await dialog.getByRole('radio', { name: 'Bị hỏng' }).first().check()
+    await expect(submit).toBeDisabled()
+    await dialog.getByLabel('Nguyên nhân hỏng').fill('Hỏng đầu nối')
+    await dialog.getByRole('radio', { name: 'Chưa thu hồi' }).last().check()
+    await expect(submit).toBeDisabled()
+    await dialog.getByLabel('Lý do chưa thu hồi hoặc thất lạc').fill('Đang tìm thiết bị')
+    await expect(submit).toBeEnabled()
+    await dialog.getByRole('radio', { name: 'Còn tốt' }).last().check()
+    await expect(submit).toBeInViewport()
+    expect(await dialog.locator('.stock-return__body').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await dialog.screenshot({ path: info.outputPath('stock-' + width + '.png') })
+  }
+  expect(pageErrors).toEqual([])
+})
+
+for (const width of [390, 768, 1440]) {
+  test('Installation report uses the shared evidence picker at ' + width, async ({ page }, info) => {
+    const { view, pageErrors } = await setup(page, info, width)
+    view.canComplete = true
+    await page.goto(jobUrl + '?work=reports')
+    await page.getByRole('button', { name: 'Lập báo cáo hoàn thành' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Báo cáo lắp đặt' })
+    const submit = dialog.getByRole('button', { name: 'Gửi báo cáo' })
+    await expect(submit).toBeDisabled()
+    await expect(dialog).toContainText('Cần ít nhất 1 ảnh minh chứng để gửi báo cáo.')
+    await expect(dialog).not.toContainText('xác nhận đến nơi')
+    const input = dialog.getByLabel('Chọn ảnh minh chứng')
+    await input.setInputFiles({ name: 'invalid.txt', mimeType: 'text/plain', buffer: Buffer.from('text') })
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    await expect(submit).toBeDisabled()
+    const photo = { name: 'installation.png', mimeType: 'image/png', buffer: await dialog.locator('header').first().screenshot() }
+    await input.setInputFiles(photo)
+    await expect(submit).toBeEnabled()
+    await dialog.getByLabel('Thay ảnh').setInputFiles({ ...photo, name: 'replacement.png' })
+    await expect(dialog.getByText('replacement.png')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Xóa', exact: true }).click()
+    await expect(submit).toBeDisabled()
+    await expect(dialog.locator('.evidence-upload__count')).toContainText('0 / 5')
+    expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await dialog.screenshot({ path: info.outputPath('report-picker-' + width + '.png') })
+    expect(pageErrors).toEqual([])
   })
 }

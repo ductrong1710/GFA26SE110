@@ -14,8 +14,56 @@ const periods = zones.map((zone, index) => ({
 }))
 
 for (const width of [1440, 768, 390]) {
+  test('Paid sample contract layout at ' + width, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 940 })
+    const user = { id: 1, fullName: 'Admin kiểm thử', roles: ['FarmAdministrator'] }
+    const document = { version: 1, acceptedAt: startsAt, publishedAt: startsAt, termsVersionId: 1 }
+    let activated = false
+    await page.addInitScript(actor => localStorage.setItem('smartfarm.api.session',
+      JSON.stringify({ user: actor, accessToken: 'fixture', refreshToken: 'fixture' })), user)
+    await page.route(/^https?:\/\/[^/]+\/api\//, async intercepted => {
+      const path = new URL(intercepted.request().url()).pathname
+      const data = path === '/api/auth/me' ? user : path === root ? {
+        id: 42, jobId: 7, requestId: 3, acceptanceId: 12, admin: true, document,
+        status: 'ACTIVATION_REQUIRED', sampleBasis: true, paymentStage: 'SUCCEEDED',
+        balanceVnd: 152600, balanceVerifiedAt: startsAt, rentalVnd: 218000, depositVnd: 65400, cropFlexVnd: 0,
+        snapshot: { farmName: 'Farm A', address: 'https://maps.app.goo.gl/example', customerName: 'Chủ Farm A',
+          zones, surveyZones: [], farmEquipment: { rentalMonths: 2, rentalTotalVnd: 110000, devices: [device] } },
+        zonePeriods: activated ? periods : [],
+        ...(activated && { status: 'ACTIVE', sampleBasis: false, activatedAt: startsAt, farmEndsAt: periods.at(-1).endsAt }),
+      } : path === root + '/renewals' ? { admin: true, zones: [], requests: [] }
+        : path === root + '/tenant' ? { revision: 1, status: 'APPROVED', details: {
+        name: 'Chủ Farm A', phone: '0900000000', email: 'contact'.repeat(6) + '@example.com', identityNumber: '••••2123', address: 'Cần Thơ',
+      } } : path === root + '/document-history' ? [document] : path === root + '/payments'
+        ? [{ orderCode: 12345678, amountVnd: 152600, status: 'SUCCEEDED', paidAt: startsAt }] : []
+      const pagination = new URL(intercepted.request().url()).searchParams.has('page') ? { totalPages: 1 } : undefined
+      await intercepted.fulfill({ json: { success: true, data, pagination } })
+    })
+    await page.goto(route)
+    await expect(page.getByText(/Bạn không cần thanh toán lại/)).toBeVisible()
+    await expect(page.getByText('#12345678')).toHaveCount(1)
+    await expect(page.getByText(/Cần kết quả kiểm thử thực tế/)).toBeVisible()
+    await expect(page.getByText('Thử kích hoạt lại')).toHaveCount(0)
+    await expect(page.locator('.contract-terms li')).toHaveCount(zones.length)
+    await expect(page.locator('.contract-terms li').first()).toContainText('3 tháng')
+    await expect(page.locator('.contract-terms').getByText('Chờ kích hoạt')).toHaveCount(6)
+    await expect(page.getByText(/@example.com/)).toBeVisible()
+    await expect(page.getByText('Mở liên kết thanh toán')).toHaveCount(0)
+    await page.locator('.contract-payment').scrollIntoViewIfNeeded()
+    await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('contract-' + width + '.png') })
+    await page.locator('.contract-zone summary').first().click()
+    await expect(page.locator('.contract-zone[open]')).toHaveCount(1)
+    expect(await page.locator('.app-main').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    activated = true
+    await page.reload()
+    await expect(page.getByText('Ngày kích hoạt hợp đồng')).toBeVisible()
+    await expect(page.locator('.contract-terms li').first()).toContainText('01/10/2026')
+    await expect(page.locator('.contract-terms li').last()).toContainText('01/04/2027')
+    await expect(page.locator('.contract-terms').getByText('Chờ kích hoạt')).toHaveCount(0)
+  })
+
   test('renders balance, overdue actions, retrieval and active terms at ' + width, async ({ browser }, testInfo) => {
-    let stage = 'PENDING'
+    let stage = 'NOT_CREATED'
     let activated = false
     let paid = false
     let cancelled = false
@@ -42,7 +90,7 @@ for (const width of [1440, 768, 390]) {
         const data = path === '/api/auth/me' ? user : path === root ? {
           id: 42, jobId: 7, acceptanceId: 12, admin, document: { version: 1, acceptedAt: startsAt },
           status: cancelled ? 'CANCELLED_AWAITING_RETRIEVAL' : activated ? 'ACTIVE' : paid ? 'ACTIVATION_REQUIRED' : 'WAITING_BALANCE',
-          paymentStage: stage, canCheckout: admin && ['EXPIRED', 'LINK_CREATION_FAILED'].includes(stage),
+          paymentStage: stage, canCheckout: admin && ['NOT_CREATED', 'EXPIRED', 'LINK_CREATION_FAILED'].includes(stage),
           canCancel: admin && !cancelled && stage === 'EXPIRED', balanceVnd: zero ? 0 : 5_000_000, balanceVerifiedAt: paid ? startsAt : null,
           rentalVnd: 8_000_000, depositVnd: 3_000_000, cropFlexVnd: 750_000,
           snapshot: { farmName: 'Farm A', address: 'Cần Thơ', customerName: 'Chủ Farm A', zones, surveyZones: [],
@@ -53,7 +101,7 @@ for (const width of [1440, 768, 390]) {
             contactOutcome: 'UNREACHABLE', forfeitureApplies: false, financialReviewRequired: true, serials: [
               { equipmentScope: 'FARM', stockSerialId: 22, serial }, { zoneId: 1, equipmentScope: 'ZONE', stockSerialId: 23, serial: 'SENSOR-101' },
             ] } : null,
-        } : path === root + '/payments' && !zero && stage !== 'LINK_CREATION_FAILED' ? [
+        } : path === root + '/payments' && !zero && !['NOT_CREATED', 'LINK_CREATION_FAILED'].includes(stage) ? [
           { orderCode: 69, amountVnd: 5_000_000, status: paid ? 'SUCCEEDED' : stage, checkoutUrl: 'https://checkout.invalid/69', actualLinkExpiresAt: expiresAt },
         ] : path === root + '/renewals' ? { admin, zones: [], requests: [] }
           : path === '/api/installation-acceptances/7' ? { zones: [{ id: 1, name: 'Zone A' }], devices: [] } : []
@@ -69,6 +117,14 @@ for (const width of [1440, 768, 390]) {
       await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(name + '-' + width + '.png') })
     }
     try {
+      const issuer = await open(true)
+      const issue = issuer.getByRole('button', { name: 'Thanh toán tiền thuê qua PayOS' })
+      await expect(issue).toBeVisible()
+      await capture(issuer, 'manual-checkout')
+      expect(stage).toBe('NOT_CREATED')
+      await issue.click()
+      await expect(issuer.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toBeVisible()
+      await issuer.close()
       const owner = await open(false)
       await expect(owner.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toBeVisible()
       await owner.reload()

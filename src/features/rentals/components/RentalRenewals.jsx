@@ -95,11 +95,11 @@ export default function RentalRenewals({ endpoint, file, reloadContract }) {
       if (operation === 'create') {
         const created = await api.request(base, { method: 'POST', body })
         setDialog(null)
-        if (admin) await api.request(base + '/' + created + '/checkout', { method: 'POST' })
+        if (admin && !query.data.manualCheckoutOnly) await api.request(base + '/' + created + '/checkout', { method: 'POST' })
       } else {
         await api.request(base + '/' + id + '/' + operation, { method: 'POST', body })
         setDialog(null)
-        if (operation === 'confirm') await api.request(base + '/' + id + '/checkout', { method: 'POST' })
+        if (operation === 'confirm' && !query.data.manualCheckoutOnly) await api.request(base + '/' + id + '/checkout', { method: 'POST' })
       }
     } catch (err) { setError(err.message) }
     finally { setBusy(false); query.reload(); reloadContract() }

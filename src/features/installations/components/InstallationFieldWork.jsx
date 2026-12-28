@@ -144,7 +144,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   const checks = view.verification?.checks ?? []
   const completedIds = new Set(view.verification?.results.map(result => result.id))
   const missing = checks.filter(row => row.required && !completedIds.has(row.id))
-  const missingVerification = missing.length > 0 && !view.sampleBasis
+  const missingVerification = missing.length > 0 && !(view.sampleBasis && view.inventorySample)
   const manual = missing.filter(row => row.kind !== 'boundary')
   const missingBoundary = missing.find(row => row.kind === 'boundary')
   const prioritized = [
@@ -175,6 +175,8 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   const latest = view.reports[0]
   const tripReport = view.reports.find(row => row.tripId === trip.id)
   const spares = view.devices.filter(device => device.lineId == null)
+  const spareSerials = spares.map(device => device.serial).filter(Boolean)
+  const canReceive = view.canReview && view.trips.some(trip => trip.returnedAt)
   const separateVerification = !view.canReview && Boolean(view.verification?.checks.length)
   const devicePages = [
     ...(separateVerification ? [['verification', 'Xác minh khảo sát']] : []),
@@ -199,7 +201,6 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   const selectedZone = view.zones.some(zone => String(zone.id) === zoneFilter) ? zoneFilter : ''
   const zoneQuery = selectedZone ? 'zone=' + selectedZone : ''
   if (zonePlacement) return <div className="installation-field-workspace">
-    <div><Link className={button} to={devicesLink + (zoneQuery ? '&' + zoneQuery : '')}>Về tổng quan vị trí lắp đặt</Link></div>
     {zoneSetup ? <ZonePlacement {...{ view, path, pending, setPending, workspaceLink, openPlacement }}
       scope={selectedZone} setScope={id => setParams({ zone: id }, { replace: true })}
       onFault={device => open('fault', device)} reload={query.reload} />
@@ -358,7 +359,10 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       {zoneSetup && <Link className={primary} to={jobLink + '/devices/placement' + (zoneQuery ? '?' + zoneQuery : '')}>
         Xác nhận vị trí lắp đặt thiết bị
       </Link>}</>}>
-      <InstallationPlacementMap view={view} selectedZone={selectedZone} installedOnly onZoneSelect={setSelectedZone} />
+      {view.sampleBasis && !view.samplePreviewId && view.canCreateSample &&
+        <p className="test-config-changed" role="status">Cấu hình đã thay đổi. Vui lòng tạo lại dữ liệu mẫu.{' '}
+          <button type="button" className={primary} onClick={() => goToWork('tests')}>Mở kiểm thử</button></p>}
+      <FieldOverview view={view} path={path} selectedZone={selectedZone} onZoneSelect={setSelectedZone} />
       {edit && view.canCreateSample && <div className="app-ui-actions">
         <strong>Development</strong>
         {view.sampleBasis && view.canComplete
@@ -407,7 +411,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
         canPrepare={edit && view.status === 'IN_PROGRESS' && !view.farmLinked}
         onDevices={() => goToWork('devices')} />}
       <InstallationTests activeTab={show('tests')} jobId={job.id} revision={view.revision} requiresMount={view.canLinkFarm && !view.farmLinked}
-        canCreateSample={view.canCreateSample} onSampleSaved={query.reload}
+        canCreateSample={view.canCreateSample} onSampleSaved={query.reload} field={view}
         canWork={edit} farmName={view.surveyGeometry?.farmName ?? job.farmName} farmBoundary={view.farmBoundary}
         activeSensors={new Set(view.devices.filter(device => device.positionConfirmed).map(device => device.serialId))}
         onReport={() => goToWork('reports')}
@@ -454,16 +458,20 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
           path={path} onFault={device => open('fault', device)} />}
       </details>}
       <WarehouseReturns key={view.revision} {...{ view, pending, change, error }} />
-      <h3>Thiết bị dự phòng còn lại</h3>
-      {spares.length ? <DataTable vietnamese rows={spares.map(x => ({ ...x, id: x.serialId }))} columns={[
-        { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' },
-        { key: 'serial', header: 'Số sê-ri', render: serial => <DeviceIdentifier label="Số sê-ri" value={serial}
-          ambiguous={displaySerial(serial, spares.map(spare => spare.serial)) === serial} /> },
-        { key: 'receipt', header: 'Hoàn kho', render: (_, row) => view.canReview && view.trips.some(x => x.returnedAt) &&
-          <button className={button} type="button" onClick={() => open('receive', row)}>Xác nhận đã nhận lại</button> },
+      <h3 className="installation-stock-heading">Thiết bị dự phòng còn lại</h3>
+      {spares.length ? <DataTable vietnamese className="installation-spares" rows={spares.map(x => ({ ...x, id: x.serialId }))} columns={[
+        { key: 'name', header: 'Thiết bị', render: (name, row) => <>
+          <span>{name}</span>{' '}
+          {row.sku && <small className="spare-sku">SKU · {row.sku}</small>}
+        </> },
+        { key: 'serial', header: 'Số sê-ri', render: serial => <DeviceIdentifier key={serial} inline label="Số sê-ri" value={serial}
+          ambiguous={serial && displaySerial(serial, spareSerials) === serial} /> },
+        ...(view.canReview ? [{ key: 'receipt', header: 'Hoàn kho', render: (_, row) => canReceive
+          ? <button className={button} type="button" onClick={() => open('receive', row)}>Xác nhận đã nhận lại</button>
+          : <span className="spare-return-waiting">Chờ KTV về trụ sở</span> }] : []),
       ]} /> : <p>Không còn thiết bị dự phòng đã xuất.</p>}
       <FaultList faults={view.faults.map(fault => view.warehousePending?.some(row => row.serialId === fault.serialId)
-          ? { ...fault, needsReceipt: false } : fault)} onReceive={view.canReview && view.trips.some(x => x.returnedAt) ? row => open('receive', row) : null} />
+          ? { ...fault, needsReceipt: false } : fault)} onReceive={canReceive ? row => open('receive', row) : null} />
       {view.cropWarehouseReturns?.length > 0 && <>
         <h3>Thiết bị chuyển cây chờ nhập lại kho</h3>
         <ul>{view.cropWarehouseReturns.map(row => <li key={row.serialId}>{row.name} · Số sê-ri {row.serial}{' '}
@@ -489,27 +497,14 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
         onClick={() => open('report')}>{view.status === 'REWORK' ? 'Chỉnh sửa và gửi lại báo cáo' :
           view.canComplete ? 'Lập báo cáo hoàn thành' : 'Lập báo cáo chưa hoàn thành'}</button>}>
       {view.status === 'REWORK' && latest?.reviewNote && <p role="status"><strong>Quản trị viên yêu cầu chỉnh sửa</strong> · {latest.reviewNote}</p>}
-      {view.sampleBasis && <p role="status"><strong>Dữ liệu mẫu.</strong> Báo cáo dùng kết quả mô phỏng. Nghiệm thu trên Development có thể tạo liên kết thanh toán thật.</p>}
-      {view.reportReadiness && <>
-        <p><strong>{view.canComplete ? 'Đủ điều kiện báo cáo hoàn thành' : view.reportReadiness.reason}</strong></p>
-        <dl className="farm-detail-grid">
-          <div><dt>Đã xác nhận lắp đặt</dt><dd>{view.reportReadiness.installed}/{view.requirements.reduce((total, row) => total + row.quantity, 0)} thiết bị</dd></div>
-          <div><dt>Kiểm thử toàn nông trại</dt><dd>{view.reportReadiness.total != null
-            ? view.reportReadiness.passed + '/' + view.reportReadiness.total + ' cảm biến đạt' : 'Chưa có kết quả'}</dd></div>
-        </dl>
-        {view.reportReadiness.unresolved > 0 && <p><strong>{view.reportReadiness.unresolved} cảm biến chưa đạt trong lần kiểm thử mới nhất</strong></p>}
-        <details><summary>Lịch sử xử lý sự cố</summary>
-          <p>Sửa chữa {view.reportReadiness.repairs} · Thay thế {view.reportReadiness.replacements}
-            {' · Từng ghi nhận chưa khắc phục '}{view.reportReadiness.historicalUnresolved ?? 0}</p>
-        </details>
-        {view.canWork && view.reportReadiness.workArea && <button className={button} type="button"
-          onClick={() => goToWork(view.reportReadiness.workArea)}>{view.reportReadiness.workArea === 'tests' ? 'Mở kiểm thử' : 'Mở thiết bị'}</button>}
-      </>}
+      {view.sampleBasis && <p role="status"><strong>Dữ liệu mẫu.</strong> Báo cáo dùng kết quả mô phỏng {view.inventorySample ? 'từ thiết bị đã cấp phát' : 'theo cấu hình đã lắp'}. Thanh toán qua PayOS vẫn dùng tiền thật.</p>}
+      {view.sampleBasis && view.canWork && <DeviceGroups {...view} hideFarm showDeviceMaps={false} />}
+      {view.reportReadiness && <ReportReadiness view={view} goToWork={goToWork} />}
       {view.canWork && reportable && view.canComplete && missingVerification && <p role="status">Hoàn tất các mục xác minh bắt buộc trước khi gửi báo cáo hoàn chỉnh.</p>}
       {view.reports.length ? <ReportVersionList rows={view.reports} trips={view.trips} action={row =>
-        view.canReview ? <Link className={button} to={'/app/installation-reports/' + job.id + '/' + row.id}>Xem báo cáo</Link>
-          : <button className={button} type="button" onClick={() => setReportId(row.id)}>Xem báo cáo</button>} />
-        : <p>Chưa có báo cáo đã gửi.</p>}
+        view.canReview ? <Link className={primary} to={'/app/installation-reports/' + job.id + '/' + row.id}>Xem báo cáo <Icon name="arrowRight" size={18} /></Link>
+          : <button className={primary} type="button" onClick={() => setReportId(row.id)}>Xem báo cáo <Icon name="arrowRight" size={18} /></button>} />
+        : <p className="installation-report-empty">Chưa có báo cáo đã gửi.</p>}
     </SectionCard>}
 
     {reportId != null && !dialog && <ManagementDialog title="Báo cáo lắp đặt" onClose={() => setReportId(null)} closeLabel="Đóng">
@@ -525,6 +520,50 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   </>
 }
 
+function FieldOverview({ view, path, ...scope }) {
+  const needsPins = view.requiresActualBoundary && view.draft?.wiring == null && !view.wiring?.length &&
+    view.devices.some(device => device.sensorGatewayId != null && device.setupId != null)
+  const connections = useApiQuery(path + '/connections:' + view.revision,
+    signal => api.request(path + '/connections', { signal, toast: false }), needsPins)
+  return <InstallationPlacementMap view={view} connections={connections.data} installedOnly {...scope} />
+}
+
+function ReportReadiness({ view, goToWork }) {
+  const { reportReadiness: ready, sampleBasis, canComplete } = view
+  const required = view.requirements.reduce((sum, line) => sum + line.quantity, 0)
+  const message = canComplete ? 'Đủ điều kiện báo cáo hoàn thành' : reportReason(view)
+  return <div className="installation-readiness">
+    <div className={canComplete ? 'report-notice complete' : 'report-notice'}>
+      {message && <strong>{message}</strong>}
+      {view.canWork && ready.workArea && <button className={button} type="button"
+        onClick={() => goToWork(ready.workArea)}>{ready.workArea === 'tests' ? 'Mở kiểm thử' : 'Mở thiết bị'}</button>}
+    </div>
+    <dl className="report-counts">
+      <div><dt>Đã xác nhận lắp đặt</dt><dd><strong>{ready.installed}/{required}</strong> thiết bị</dd></div>
+      <div><dt>{sampleBasis ? 'Dữ liệu giả lập' : 'Kiểm thử toàn nông trại'}</dt>
+        <dd>{ready.total != null ? <><strong>{ready.passed}/{ready.total}</strong> {sampleBasis ? 'cảm biến nhận dữ liệu mẫu' : 'cảm biến đạt'}</> : 'Chưa có kết quả'}</dd>
+      </div>
+    </dl>
+    {ready.unresolved > 0 && <p className="report-unresolved">{ready.unresolved} cảm biến chưa đạt trong lần kiểm thử mới nhất</p>}
+    <h3>Lịch sử xử lý sự cố</h3>
+    <dl className="report-incident-counts">
+      <div><dt>Sửa chữa</dt><dd>{ready.repairs ?? 0}</dd></div>
+      <div><dt>Thay thế</dt><dd>{ready.replacements ?? 0}</dd></div>
+      <div><dt>Từng ghi nhận chưa khắc phục</dt><dd>{ready.historicalUnresolved ?? 0}</dd></div>
+    </dl>
+  </div>
+}
+
+function reportReason(view) {
+  const ready = view.reportReadiness
+  if (view.canReview && view.boundaryProgress?.complete && !view.actualGeometry && ready?.workArea === 'devices') {
+    return ready.installed < view.requirements.reduce((sum, line) => sum + line.quantity, 0)
+      ? 'KTV cần xác nhận các thiết bị còn lại.'
+      : 'Chờ KTV gửi báo cáo để đối chiếu ranh giới thực tế.'
+  }
+  return ready?.reason
+}
+
 function InstallationChecklist({ view, trip, progress, latest, manualCount, goToWork, returnAction, selected, onSelect }) {
   const ready = view.reportReadiness
   const handover = progress?.stage === 'HANDOVER' || Boolean(trip.installationCompletedAt && view.status !== 'REWORK')
@@ -532,10 +571,10 @@ function InstallationChecklist({ view, trip, progress, latest, manualCount, goTo
   const result = value => value == null ? 'Chưa có dữ liệu' : value ? 'Đã xác nhận' : 'Chưa xác nhận'
   const checks = view.verification?.checks.filter(item => item.required && item.kind !== 'boundary') ?? []
   const required = view.requirements.reduce((sum, line) => sum + line.quantity, 0)
-  const boundary = view.actualGeometry?.farm?.boundary &&
+  const boundary = view.boundaryProgress?.complete ?? (view.actualGeometry?.farm?.boundary &&
     (view.actualGeometry.farm.confirmedOnSite || view.actualGeometry.farm.method === 'OFFICIAL') &&
     view.zones.every(zone => view.actualGeometry.zones?.some(entry => entry.zoneId === zone.id &&
-      entry.shape?.confirmedOnSite && entry.shape.boundary))
+      entry.shape?.confirmedOnSite && entry.shape.boundary)))
   const readings = view.devices.filter(device => device.readings?.some(reading =>
     reading.measuredAt && reading.value != null)).length
   const rows = handover ? [
@@ -565,8 +604,8 @@ function InstallationChecklist({ view, trip, progress, latest, manualCount, goTo
   return <>
     <JobChecklist title={handover ? 'Đối chiếu bàn giao' : 'Việc cần kiểm tra tại vườn'} rows={rows} actions={returnAction}
       selected={selected} onSelect={handover ? undefined : onSelect} />
-    {!handover && <p>Kết nối và cấu hình · Xem đăng ký, chân nối và phản hồi từng thiết bị. Số liệu cảm biến · {readings} thiết bị có dữ liệu đo.</p>}
-    {!handover && ready?.reason && <p>{ready.reason}</p>}
+    {!handover && <p>Kết nối và cấu hình · Xem đăng ký, chân nối và phản hồi từng thiết bị. Số liệu cảm biến · {readings} thiết bị có dữ liệu đo{view.sampleBasis && ' giả lập'}.</p>}
+    {!handover && ready?.reason && <p>{reportReason(view)}</p>}
     {!handover && view.canWork && trip.installationStartedAt &&
       <button className={button} type="button" onClick={() => goToWork(ready?.workArea || 'reports')}>
         {ready?.workArea === 'tests' ? 'Đến phần kiểm thử' : ready?.workArea ? 'Kiểm tra thiết bị' : 'Xem điều kiện báo cáo'}

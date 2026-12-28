@@ -92,7 +92,18 @@ function consultationLink(subject, message) {
     return message?.match(/^Bạn được phân công tư vấn lại hồ sơ tư vấn #([1-9][0-9]*)\b/)?.[1]
 }
 
-export default function NotificationsPanel({ notifications, canViewInstallations = false, canViewAcceptance = false, page }) {
+function technicianJobPath(subject, message) {
+  const assignment = subject === 'Phân công lắp đặt'
+  const allocation = ['Đã cấp mã thiết bị, chờ nhận tại kho', 'Đã từ chối yêu cầu cấp phát', 'Đã hủy cấp phát trước khi nhận'].includes(subject)
+  if (!assignment && !allocation) return null
+  const id = assignment ? message?.match(/^Bạn được giao nhiệm vụ lắp đặt #([1-9]\d*)(?=\.|$)/)?.[1]
+    : message?.match(/^Nhiệm vụ #([1-9]\d*) · /)?.[1]
+  if (!id || Number(id) > 2147483647) return null
+  return '/app/installation-jobs/' + id + (assignment ? '?work=intake' : '?work=stock')
+}
+
+export default function NotificationsPanel({ notifications, canViewInstallations = false, canWorkOnJobs = false,
+  canReviewReports = false, canViewAlerts = false, canViewAcceptance = false, page }) {
   const { hasUnread, markRead, pending, mutationError, loading, error, cursor, loadMore, retry } = notifications
   const [menu, setMenu] = useState(false)
   const list = useRef(null)
@@ -192,7 +203,12 @@ export default function NotificationsPanel({ notifications, canViewInstallations
         ? n.message?.match(/^Yêu cầu xuất kho #([1-9][0-9]*)\b/)?.[1] : null
       const stockJobId = ['Đã duyệt xuất kho', 'Cần chỉnh sửa báo cáo xuất kho'].includes(subject)
         ? n.message?.match(/^Nhiệm vụ lắp đặt #([1-9][0-9]*)\b/)?.[1] : null
-      const acceptanceJobId = canViewAcceptance && ['Mời nghiệm thu lắp đặt', 'Khách hàng phản ánh nghiệm thu',
+      const reportJob = canReviewReports && subject === 'Có báo cáo lắp đặt cần xử lý'
+        ? n.message?.match(/^Nhiệm vụ #([1-9]\d*)\b/)?.[1] : null
+      const reportPath = reportJob && Number(reportJob) <= 2147483647 &&
+        '/app/installation-reports?' + new URLSearchParams({ search: reportJob, sentAt: n.createdAt ?? '' })
+      const alertPath = canViewAlerts && Number.isInteger(n.alertId) && n.alertId > 0 && '/app/alerts?alertId=' + n.alertId
+      const acceptanceJobId = canViewAcceptance && ['Mời nghiệm thu lắp đặt', 'Báo cáo lắp đặt mô phỏng', 'Khách hàng phản ánh nghiệm thu',
         'Khách hàng đã nghiệm thu lắp đặt', 'Cần xử lý phản ánh nghiệm thu'].includes(subject)
         ? n.message?.match(/^Nhiệm vụ lắp đặt #([1-9][0-9]*)\b/)?.[1] : null
       const installationRequestId = ['Đã duyệt yêu cầu lắp đặt', 'Cần bổ sung yêu cầu lắp đặt', 'Đã cập nhật lịch lắp đặt',
@@ -209,9 +225,10 @@ export default function NotificationsPanel({ notifications, canViewInstallations
       const surveyRevision = surveyReportSubjects.has(n.subject)
         ? n.message?.match(/^Yêu cầu #[1-9][0-9]*, phiên bản ([1-9][0-9]*)\b/)?.[1] : null
       const apiPath = /^\/app\/(?:payments\/rental-deposits\/\d+\/\d+|rental-contracts\/electronic\/\d+(?:\?renewZone=\d+)?)$/.test(n.navigationPath ?? '') ? n.navigationPath : null
-      const target = apiPath || paymentLink || ((balancePath || contractId) && '/app/rental-contracts/electronic/' + (balancePath || contractId))
+      const target = apiPath || reportPath || alertPath || paymentLink || ((balancePath || contractId) && '/app/rental-contracts/electronic/' + (balancePath || contractId))
         || (conversionId && '/app/crop-conversions/' + conversionId)
         || (stockRequestId && '/app/inventory/stock-requests/' + stockRequestId)
+        || (canWorkOnJobs && technicianJobPath(subject, n.message))
         || (acceptanceJobId && '/app/installation-jobs/' + acceptanceJobId + '/acceptance')
         || (stockJobId && '/app/installation-jobs/' + stockJobId)
         || (installationRequestId && canViewInstallations && '/app/installation-requests/' + installationRequestId)

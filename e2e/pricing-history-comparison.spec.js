@@ -38,7 +38,7 @@ test('compares pricing versions across pagination and keeps the history dialog c
   const close = () => dialog.getByRole('button', { name: 'Đóng hộp thoại' }).click()
   async function open(version) {
     await page.getByRole('tabpanel').getByRole('row').filter({ has: page.getByText(version, { exact: true }) })
-      .getByRole('button', { name: 'Xem chi tiết' }).click()
+      .getByRole('button', { name: 'Chi tiết', exact: true }).click()
   }
   await open('TRAVEL-2')
   await expect(dialog.getByText('+2 km', { exact: true })).toBeVisible()

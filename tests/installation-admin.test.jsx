@@ -97,7 +97,8 @@ it('loads the selected field snapshot and retains the report list filters', asyn
   const request = vi.spyOn(api, 'request').mockImplementation(async path => {
     if (path === '/api/admin/installation-reports') return page([{ id: 9, jobId: 3, tripId: 2, revision: 4, approved: null }])
     if (path === '/api/admin/installation-reports/3/9') return { tripId: 2 }
-    if (path.endsWith('/field-work/reports/9')) return { report: { id: 9, revision: 4, status: 'PENDING', notes: 'Snapshot đã gửi' } }
+    if (path.endsWith('/field-work/reports/review')) return null
+    if (path.endsWith('/field-work/reports/9')) return { report: { id: 9, revision: 4, status: 'PENDING', complete: true, notes: 'Snapshot đã gửi' } }
     if (path.endsWith('/field-work')) return { status: 'REPORT_SUBMITTED', revision: 7, canReview: true, reports: [{ id: 9, revision: 4 }] }
     throw new Error('Unexpected ' + path)
   })
@@ -107,6 +108,16 @@ it('loads the selected field snapshot and retains the report list filters', asyn
   expect(await screen.findByText('Snapshot đã gửi')).toBeTruthy()
   expect(request.mock.calls.some(([path]) => path === '/api/installation-jobs/3/reports/9')).toBe(false)
   expect(screen.getByRole('link', { name: 'Báo cáo lắp đặt' }).getAttribute('href')).toBe('/app/installation-reports?search=V&status=PENDING&page=2')
+  fireEvent.click(screen.getByRole('button', { name: 'Yêu cầu chỉnh sửa' }))
+  expect(screen.getByRole('button', { name: 'Xác nhận' }).disabled).toBe(true)
+  fireEvent.change(screen.getByLabelText('Lý do yêu cầu chỉnh sửa'), { target: { value: 'Kiểm tra lại' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Hủy' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Duyệt kỹ thuật' }))
+  expect(screen.queryByLabelText('Ghi chú xử lý')).toBeNull()
+  expect(await screen.findByText('Đã duyệt báo cáo.')).toBeTruthy()
+  expect(request).toHaveBeenCalledWith('/api/installation-jobs/3/field-work/reports/review', expect.objectContaining({
+    method: 'POST', body: { reportId: 9, expectedRevision: 7, accept: true, reason: '' },
+  }))
 })
 
 it('routes historical report versions to the legacy detail API', async () => {
@@ -123,8 +134,8 @@ it('routes historical report versions to the legacy detail API', async () => {
 })
 
 it('opens exactly the acceptance round from the Admin list without offering confirmation', async () => {
-  vi.spyOn(api, 'request').mockResolvedValue(page([{ id: 8, jobId: 3, outcome: 'Disputed', reportRevision: 7 }]))
-  const get = vi.spyOn(api, 'get').mockResolvedValue({ canDecide: false, canResolve: true, requirements: [], devices: [], zones: [],
+  const request = vi.spyOn(api, 'request').mockResolvedValue(page([{ id: 8, jobId: 3, outcome: 'Disputed', reportRevision: 7 }]))
+  const get = vi.spyOn(api, 'get').mockResolvedValue({ canDecide: false, canResolve: true, jobRevision: 12, requirements: [], devices: [], zones: [],
     round: { id: 8, outcome: 'Disputed', reportRevision: 7, serialIds: [] }, history: [{ id: 8, outcome: 'Disputed' }],
     installationImages: [], complaintImages: [] })
   show('/app/installation-acceptances?status=Disputed&page=2')
@@ -134,6 +145,16 @@ it('opens exactly the acceptance round from the Admin list without offering conf
   expect(screen.queryByRole('button', { name: 'Xác nhận nghiệm thu' })).toBeNull()
   expect(get).toHaveBeenCalledWith('/api/installation-acceptances/3', { roundId: '8' }, expect.anything())
   expect(screen.getByRole('link', { name: 'Nghiệm thu' }).getAttribute('href')).toBe('/app/installation-acceptances?status=Disputed&page=2')
+  fireEvent.click(screen.getByRole('button', { name: 'Xử lý phản ánh' }))
+  const submit = screen.getByRole('button', { name: 'Gửi yêu cầu xử lý' })
+  expect(submit.disabled).toBe(true)
+  fireEvent.change(screen.getByLabelText('Hướng xử lý'), { target: { value: 'Remote' } })
+  fireEvent.change(screen.getByLabelText('Nội dung cần kiểm tra'), { target: { value: 'Kiểm tra tín hiệu' } })
+  fireEvent.click(submit)
+  expect(await screen.findByText('Đã gửi yêu cầu xử lý cho kỹ thuật viên.')).toBeTruthy()
+  expect(request).toHaveBeenCalledWith('/api/installation-acceptances/3/resolution', expect.objectContaining({
+    method: 'POST', body: { roundId: 8, expectedRevision: 12, mode: 'Remote', note: 'Kiểm tra tín hiệu' },
+  }))
 })
 
 it('keeps parallel handover and return decisions linked to their own records', async () => {

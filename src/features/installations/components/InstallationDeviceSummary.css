@@ -1,0 +1,177 @@
+.installation-device-states {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 420px;
+}
+.installation-device-states .app-ui-status-badge { font-size: 13px; padding: 5px 10px; }
+.installation-device-states small { flex-basis: 100%; font-size: 13px; color: #51665d; }
+.installation-readiness {
+  container-type: inline-size;
+  display: grid;
+  gap: 14px;
+  margin: 22px 0 16px;
+}
+.installation-readiness .report-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  background: #fff5df;
+  color: #75450b;
+  border-radius: 10px;
+}
+.installation-readiness .report-notice.complete { color: #116147; background: #e4f5eb; }
+.installation-readiness .report-notice:empty { display: none; }
+.report-notice button { flex-shrink: 0; }
+.installation-readiness dl { display: grid; gap: 12px; margin: 0; }
+.report-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.report-counts > div { padding: 14px 18px; background: #f1f7f4; border-radius: 10px; }
+.report-counts > div + div { background: #eff5fc; }
+.report-counts dt { color: #445961; font-size: 14px; }
+.report-counts dd { margin: 4px 0 0; font-size: 15px; }
+.report-counts strong { font-size: 23px; color: #145a43; }
+.report-counts > div + div strong { color: #234e86; }
+.installation-readiness .report-unresolved { color: #9f3325; font-weight: 600; }
+.installation-readiness h3 { margin: 6px 0 0; font-weight: 650; font-size: 17px; }
+.report-incident-counts { grid-template-columns: 1fr 1fr 1.5fr; }
+.report-incident-counts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  gap: 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  font-size: 15px;
+}
+.report-incident-counts dd {
+  margin: 0;
+  background: #eef3f1;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 17px;
+  font-weight: 700;
+}
+.installation-report-empty { color: #51665d; font-size: 14px; }
+@container (max-width: 680px) {
+  .installation-readiness .report-notice { flex-direction: column; align-items: start; gap: 10px; }
+  .installation-readiness dl { grid-template-columns: 1fr; gap: 8px; }
+}
+.installation-spares .spare-sku {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--ui-muted);
+  overflow-wrap: anywhere;
+}
+.installation-spares .spare-return-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 16px;
+  padding: 5px 11px;
+  background: #fff4dc;
+  color: #874809;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.installation-spares .spare-return-waiting::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d97706;
+}
+.device-identifier-inline {
+  display: inline-grid;
+  grid-template-columns: minmax(0, auto) 32px;
+  gap: 0 10px;
+  align-items: center;
+  vertical-align: middle;
+}
+.device-identifier-inline code { overflow-wrap: anywhere; user-select: all; font-size: 14px; }
+.device-identifier-inline button {
+  display: grid;
+  place-items: center;
+  height: 32px;
+  border-radius: 8px;
+  background: #edf6f1;
+  color: #126449;
+  cursor: pointer;
+}
+.device-identifier-inline button:hover { background: #d7eddf; }
+.device-identifier-inline [role="status"] { grid-column: 1 / -1; font-size: 13px; color: #874809; }
+.installation-device-summary {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 18px;
+  overflow-wrap: anywhere;
+}
+.installation-zone-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.installation-zone-status span {
+  padding: 5px 12px;
+  background: #f0f4f3;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.installation-zone-status .sample { color: #315884; background: #edf4ff; }
+.installation-zone-status .confirmed { color: #116147; background: #e4f5eb; }
+.installation-zone-status [role="status"],
+.installation-stock-totals .pending { color: #874809; background: #fff4dc; }
+.installation-device-summary ul {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+}
+.installation-device-summary li {
+  display: grid;
+  grid-template-columns: max-content 1fr minmax(0, 30%);
+  align-items: center;
+  gap: 4px 12px;
+}
+.installation-device-summary strong { color: #116147; }
+.installation-device-summary code { text-align: right; color: var(--ui-muted); font-size: 14px; }
+.app-ui .installation-stock-heading { font-weight: 600; margin: 0 0 12px; }
+.installation-stock-summary { container-type: inline-size; }
+.app-ui .installation-stock-totals {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 24px;
+}
+.installation-stock-totals > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: #f4f8f6;
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-size: 14px;
+}
+.installation-stock-totals dd { margin: 4px 0 0; font-size: 22px; font-weight: 700; }
+.management-dialog.farm-device-dialog { width: min(680px, calc(100vw - 32px)); overflow-wrap: anywhere; }
+.farm-device-dialog > header { z-index: 1100; }
+.farm-device-dialog .management-drawer-body { grid-template-columns: minmax(0, 1fr); }
+@container (max-width: 1040px) {
+  .app-ui .installation-stock-totals { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .installation-stock-totals > div:nth-child(6) { grid-column: span 2; }
+}
+@container (max-width: 600px) {
+  .app-ui .installation-stock-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .installation-stock-totals > div:nth-child(6) { grid-column: auto; }
+  .installation-stock-totals > div:last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .installation-device-summary li { grid-template-columns: max-content 1fr; }
+  .installation-device-summary code { grid-column: 2; text-align: left; }
+}

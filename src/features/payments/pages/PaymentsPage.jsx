@@ -55,7 +55,6 @@ export default function PaymentsPage() {
     <DataTable vietnamese caption="Giao dịch thanh toán PayOS" rowKey="orderCode" loading={query.loading}
       error={query.error?.message} errorAction={<button type="button" className="app-ui-button" onClick={query.reload}>Thử lại</button>}
       rows={query.data?.items ?? []} columns={[
-        { key: 'orderCode', header: 'Mã giao dịch' },
         { key: 'consultationId', header: 'Hồ sơ tư vấn', render: value => <Link to={`/app/consultations/${value}`}>#{value}</Link> },
         { key: 'customerName', header: 'Khách hàng' },
         { key: 'paymentType', header: 'Loại thanh toán', render: value => paymentTypes[value] },
@@ -63,14 +62,14 @@ export default function PaymentsPage() {
         { key: 'status', header: 'Trạng thái', render: value => <PaymentStatus status={value} label={paymentStatusLabels[value]} /> },
         { key: 'createdAt', header: 'Ngày tạo', render: date },
         { key: 'paidAt', header: 'Ngày thanh toán', render: date },
-        { key: 'action', header: 'Thao tác', render: (_, row) => <Link className="app-ui-button"
+        { key: 'action', header: 'Thao tác', render: (_, row) => <Link className="app-ui-button" style={{ whiteSpace: 'nowrap' }}
           state={{ paymentList: pathname + locationSearch }} to={row.paymentType === 'RENTAL_DEPOSIT'
             ? `/app/payments/rental-deposits/${row.consultationId}/${row.rentalProposalId}?orderCode=${row.orderCode}`
             : row.paymentType === 'RENTAL_BALANCE'
               ? `/app/payments/rental-balances/${row.electronicRentalId}/${row.orderCode}`
               : row.zoneExpansionId ? `/app/zone-expansions/${row.zoneExpansionId}`
                 : row.cropConversionId ? `/app/crop-conversions/${row.cropConversionId}`
-                : `/app/payments/site-visits/${row.consultationId}/${row.orderCode}`}>Xem chi tiết</Link> },
+                : `/app/payments/site-visits/${row.consultationId}/${row.orderCode}`}>Chi tiết</Link> },
       ]} footer={pagination && <TablePagination page={page} {...pagination} onPageChange={value => change('page', value)}
         disabled={query.loading} label="Phân trang giao dịch" itemLabel="giao dịch" />} />
   </div>

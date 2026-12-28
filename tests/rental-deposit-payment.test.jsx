@@ -42,6 +42,16 @@ function fixture(paymentStatus, status = 'WAITING_DEPOSIT', post = async () => u
   return request
 }
 
+it('waits for a deliberate click before issuing the deposit order', async () => {
+  const post = vi.fn(async () => ({ checkoutUrl: 'https://example.test/pay' }))
+  fixture('NOT_CREATED', 'WAITING_DEPOSIT', post, { manualCheckoutOnly: true, transactions: [] })
+  const button = await screen.findByRole('button', { name: 'Thanh toán đặt cọc qua PayOS' })
+  expect(post).not.toHaveBeenCalled()
+  fireEvent.click(button)
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+  expect(post).toHaveBeenCalledWith('/api/consultations/42/proposals/7/deposit-payment', expect.objectContaining({ retry: false }))
+})
+
 it.each([
   ['SUCCEEDED', 'DEPOSIT_CONFIRMED', 'success'],
   ['PENDING', 'WAITING_DEPOSIT', 'warning'],

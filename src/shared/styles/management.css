@@ -412,3 +412,25 @@
   cursor: pointer;
   padding-block: 0.5rem;
 }
+
+.management-dialog.tariff-editor { width: min(740px, calc(100vw - 24px)); }
+.tariff-editor .management-form { grid-template-columns: minmax(0, 1fr); }
+.tariff-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  font-size: 14px;
+}
+.tariff-fields > * { padding: 10px 12px; }
+.tariff-fields strong { background: #eef6f1; }
+.tariff-fields > div { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--ui-border); }
+.tariff-fields > div:nth-child(odd) span { flex: 0 0 45%; }
+.tariff-fields > div:nth-child(even) span { flex-shrink: 0; }
+@media (max-width: 720px) {
+  .tariff-editor .management-form { padding: 12px; }
+  .tariff-fields > * { padding: 8px; }
+  .tariff-fields > div { flex-direction: column; align-items: stretch; justify-content: center; }
+  .tariff-fields > div:nth-child(odd) span { flex: none; }
+  .tariff-fields > div:nth-child(even):not(:last-child) { justify-content: flex-end; }
+}

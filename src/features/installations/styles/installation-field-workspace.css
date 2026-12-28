@@ -17,7 +17,7 @@
   container-type: inline-size;
 }
 .installation-time-row .site-work-progress__timer > strong { font-size: clamp(15px, 9.6cqi, 24px); }
-.management-form.installation-arrival label.evidence-upload { display: flex; align-items: center; }
+.management-form:is(.installation-arrival, .installation-report) label.evidence-upload { display: flex; align-items: center; }
 .management-form.installation-arrival .site-work-progress__dialog-actions { margin-top: 0; }
 .installation-field-workspace {
   display: grid;

@@ -1,0 +1,123 @@
+.acceptance-confirm > p { margin: 0; color: #476557; line-height: 1.6; }
+.acceptance-confirm .acceptance-consent {
+  align-items: flex-start;
+  padding: 14px;
+  border: 1px solid #d6e6dc;
+  border-radius: 10px;
+  background: #f4f9f6;
+  cursor: pointer;
+}
+.acceptance-confirm .acceptance-consent input { margin: 2px 0 0; cursor: pointer; }
+.acceptance-confirm .acceptance-consent:has(:checked) { border-color: #438764; }
+.acceptance-confirm > .app-ui-actions { justify-content: flex-end; }
+.acceptance-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: clamp(14px, 2vw, 24px);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.acceptance-content > * + * {
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid var(--ui-border);
+}
+.acceptance-content > .app-ui-section-card,
+.acceptance-content > #acceptance-map > .app-ui-section-card {
+  --ui-card-padding: 0px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.acceptance-content > .app-ui-section-card:not(:first-child) {
+  border-top: 1px solid var(--ui-border);
+}
+.acceptance-content > .app-ui-section-card > .app-ui-card-header,
+.acceptance-content > #acceptance-map > .app-ui-section-card > .app-ui-card-header {
+  align-items: center;
+  margin-bottom: 14px;
+  gap: 8px;
+}
+.acceptance-content > :first-child > .app-ui-card-header { flex-wrap: nowrap; }
+.acceptance-content #acceptance-map { isolation: isolate; }
+.acceptance-revision { color: #126449; text-decoration: underline; text-underline-offset: 3px; }
+.acceptance-content :is(.acceptance-totals, .acceptance-meta, .acceptance-shared, .acceptance-values) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.acceptance-content .acceptance-meta {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(320px, 30%)), 1fr));
+  gap: 0 28px;
+}
+.acceptance-meta > div {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  padding: 12px 0;
+  border-bottom: 1px solid #e2ebe6;
+}
+.acceptance-meta dt { font-size: 13px; }
+.acceptance-meta dd { font-size: 15px; font-weight: 600; line-height: 1.5; }
+.acceptance-totals > div, .acceptance-shared li, .acceptance-values > div {
+  padding: 12px 16px;
+  background: #f3f7f5;
+  border-radius: 10px;
+}
+.acceptance-totals dd, .acceptance-values dd {
+  color: #116348;
+  font-weight: 700;
+  font-size: 18px;
+  margin-top: 4px;
+}
+.acceptance-content dt, .acceptance-muted, .acceptance-values small { color: #52695f; }
+.acceptance-warning {
+  background: #fff5de;
+  color: #80440b;
+  border-left: 3px solid #d89428;
+  padding: 12px 16px;
+  margin: 16px 0;
+}
+.acceptance-devices { container-type: inline-size; margin-top: 14px; }
+.acceptance-devices > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.2fr);
+  align-items: center;
+  gap: 24px;
+  padding: 16px 0;
+  border-top: 1px solid #dfe9e4;
+}
+.acceptance-devices > li > div:first-child, .acceptance-shared li {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+}
+.acceptance-content .device-identifier-inline { max-width: 100%; color: #52695f; }
+.acceptance-devices a, .acceptance-shared a { color: #126449; text-decoration: underline; }
+.acceptance-pass, .acceptance-fail {
+  font-weight: 600;
+  background: #e5f5eb;
+  color: #106446;
+  padding: 4px 12px;
+  border-radius: 20px;
+}
+.acceptance-fail { background: #fff0ea; color: #a53514; }
+.acceptance-readings { display: grid; gap: 12px; min-width: 0; }
+.acceptance-content .acceptance-values {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  margin: 6px 0 0;
+  gap: 8px;
+}
+.acceptance-values > div { padding: 10px 12px; }
+.acceptance-values [data-code="air_temperature"] { background: #fff4e8; }
+.acceptance-values [data-code="air_temperature"] dd { color: #a34b0a; }
+.acceptance-values [data-code="air_humidity"] { background: #eef6ff; }
+.acceptance-values [data-code="air_humidity"] dd { color: #125b9e; }
+@container (max-width: 740px) {
+  .acceptance-devices > li { grid-template-columns: 1fr auto; gap: 12px; align-items: start; }
+  .acceptance-devices > li > :last-child { grid-column: 1 / -1; }
+}

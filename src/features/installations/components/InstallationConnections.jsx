@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
-import { findInstallationDriver, measurementLabels, useInstallationHardware } from '../api/installationHardware'
+import { findInstallationDriver, measurementLabels, pinLabel, useInstallationHardware } from '../api/installationHardware'
 import ApiState from '../../../shared/components/ApiState'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import DynamicSensorConfiguration from '../../sensors/components/DynamicSensorConfiguration'
@@ -48,7 +48,7 @@ export default function InstallationConnections({ activeTab = true, jobId, revis
   const replacementDialog = replacementZone ? cluster(replacementAsset, replacementZone) : null
   const readyReplacement = replacementDialog?.available.some(asset => asset.serialId === replacementSerialId)
   const dialog = manualDialog ?? (readyReplacement ? replacementDialog : null)
-  const hardware = useInstallationHardware(dialog?.type === 'cluster')
+  const hardware = useInstallationHardware(dialog?.type === 'cluster' || !!view?.assets.some(asset => asset.sensorBoardCode))
   function closeDialog(refresh = false) {
     setDialog(null)
     if (openReplacement) onCloseReplacement()
@@ -113,10 +113,10 @@ export default function InstallationConnections({ activeTab = true, jobId, revis
               {bootstrap(gateway, zone)}
               {current && <p>Phản hồi phiên bản {current.version} · Pi {current.uavGatewayAcknowledgedAt ? 'đã nhận' : 'đang chờ'}
                 {' · '}Bộ thu cảm biến {current.sensorGatewayAcknowledgedAt ? 'đã nhận' : 'đang chờ'}</p>}
-              {current && <details><summary>Trạng thái cấu hình</summary><ConfigurationSummary version={current} /></details>}
+              {current && <details><summary>Trạng thái cấu hình</summary><ConfigurationSummary version={current} boards={hardware.data?.boards} /></details>}
               <details><summary>Thông tin và cấu hình nâng cao</summary>
               {physicalWiring(gateway)}
-              <GatewayWiringOverview key={currentRevision} jobId={jobId} gateway={gateway} sensors={sensors} clusterVersion={current} />
+              <GatewayWiringOverview key={currentRevision} jobId={jobId} gateway={gateway} sensors={sensors} clusterVersion={current} boards={hardware.data?.boards} />
               <button type="button" className={button} onClick={() => setDynamicGateway({ gateway, zoneName: zone.name })}>Cấu hình firmware cảm biến</button>
               {view.canEdit && clusterGateways.length > 0 &&
                 <button type="button" className={button} onClick={() => setDialog(configuration)}>
@@ -151,14 +151,14 @@ function PhysicalWiring({ gateway, sensors, wiring, save, pending, error }) {
   const saved = wiring.filter(row => row.gatewaySerialId === gateway.serialId)
   const [editing, setEditing] = useState(false)
   const [pins, setPins] = useState(() => Object.fromEntries(saved.map(row => [row.sensorSerialId, row.pin])))
-  const catalog = useInstallationHardware(editing)
+  const catalog = useInstallationHardware(editing || !!(saved.length && gateway.sensorBoardCode))
   const options = [...new Map((catalog.data?.boards ?? []).flatMap(board => board.pins)
     .map(pin => [pin.code, pin])).values()]
   const otherGateways = wiring.filter(row => row.gatewaySerialId !== gateway.serialId)
   const available = sensors.filter(sensor => !otherGateways.some(row => row.sensorSerialId === sensor.serialId))
   return <div>
     {saved.length > 0 && <ul>{saved.map(row => <li key={row.sensorSerialId}>
-      {sensors.find(sensor => sensor.serialId === row.sensorSerialId)?.serial ?? 'Thiết bị #' + row.sensorSerialId} → {row.pin}
+      {sensors.find(sensor => sensor.serialId === row.sensorSerialId)?.serial ?? 'Thiết bị #' + row.sensorSerialId} → {pinLabel(catalog.data?.boards, gateway.sensorBoardCode, row.pin)}
     </li>)}</ul>}
     {save && !editing && <button className={primary} type="button" onClick={() => setEditing(true)}>Cấu hình chân nối thực tế</button>}
     {editing && <form className="management-form" onSubmit={event => {
@@ -184,17 +184,18 @@ function PhysicalWiring({ gateway, sensors, wiring, save, pending, error }) {
   </div>
 }
 
-function GatewayWiringOverview({ jobId, gateway, sensors, clusterVersion }) {
+function GatewayWiringOverview({ jobId, gateway, sensors, clusterVersion, boards }) {
+  const labelPin = pin => pinLabel(boards, gateway.sensorBoardCode ?? clusterVersion?.configuration.sensorBoardCode, pin)
   const path = `/api/installation-jobs/${jobId}/field-work/sensor-configurations/${gateway.serialId}`
   const query = useApiQuery(path, signal => api.request(path, { signal }))
   const dynamicVersion = query.data?.history[0]
   const rows = new Map((clusterVersion?.configuration.sensors ?? []).map(sensor => [
-    sensor.serialId, { ...sensor, pinLabels: sensor.signalPin ? [sensor.signalPin] : [] },
+    sensor.serialId, { ...sensor, pinLabels: sensor.signalPin ? [labelPin(sensor.signalPin)] : [] },
   ]))
   const dynamicIsLatest = dynamicVersion && (!clusterVersion || Date.parse(dynamicVersion.savedAt) >= Date.parse(clusterVersion.savedAt))
   if (dynamicIsLatest) {
     for (const sensor of dynamicVersion.configuration.sensors) {
-      rows.set(sensor.serialId, { ...sensor, pinLabels: Object.entries(sensor.pins).map(([signal, pin]) => signal + ' → ' + pin) })
+      rows.set(sensor.serialId, { ...sensor, pinLabels: Object.entries(sensor.pins).map(([signal, pin]) => signal + ' → ' + labelPin(pin)) })
     }
   }
   return <section aria-label="Sơ đồ chân nối cảm biến">
@@ -209,7 +210,7 @@ function GatewayWiringOverview({ jobId, gateway, sensors, clusterVersion }) {
   </section>
 }
 
-function ConfigurationSummary({ version }) {
+function ConfigurationSummary({ version, boards }) {
   const config = version.configuration
   return <>
     <ul className="installation-connection-status">
@@ -224,7 +225,7 @@ function ConfigurationSummary({ version }) {
     {config.sensors.length === 0 && <p>Chưa có cảm biến gắn với bộ thu dữ liệu cảm biến này.</p>}
     <ul>{config.sensors.map(sensor => <li key={sensor.serialId}>
       {sensor.sku} · Số sê-ri {sensor.serial} · {sensor.latitude}, {sensor.longitude}
-      {sensor.driverCode && ' · ' + sensor.driverCode} {sensor.signalPin && ' · ' + sensor.signalPin}
+      {sensor.driverCode && ' · ' + sensor.driverCode} {sensor.signalPin && ' · ' + pinLabel(boards, config.sensorBoardCode, sensor.signalPin)}
       <ul>{sensor.channels.map(channel => <li key={channel.channelCode}>{channel.measurementCode} · Kênh {channel.channelCode}</li>)}</ul>
     </li>)}</ul>
   </>

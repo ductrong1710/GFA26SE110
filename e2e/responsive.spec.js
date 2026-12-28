@@ -76,7 +76,7 @@ test('public pages and role navigation remain usable on narrow screens', async (
   }
 })
 
-test('Admin rental deposit detail fits desktop and small screens', async ({ page, baseURL }) => {
+test('Admin rental deposit detail fits desktop and small screens', async ({ page, baseURL }, testInfo) => {
   await page.clock.install()
   const expiresAt = new Date(Date.now() + 3600000).toISOString()
   let detailReads = 0
@@ -92,6 +92,9 @@ test('Admin rental deposit detail fits desktop and small screens', async ({ page
     if (url.origin !== origin) return route.abort()
     if (!url.pathname.startsWith('/api/')) return route.continue()
     const base = '/api/consultations/42'
+    if (url.pathname === '/api/farms') return route.fulfill({ json: {
+      success: true, data: [], pagination: { page: 1, totalItems: 0, totalPages: 0, pageSize: 100 },
+    } })
     if (url.pathname.endsWith('/deposit-payment/email')) {
       expect(route.request().method()).toBe('POST')
       expect(Object.keys(route.request().postDataJSON()).sort()).toEqual(['confirmUncertain', 'expectedLastAttemptId', 'orderCode', 'requestId'])
@@ -115,7 +118,10 @@ test('Admin rental deposit detail fits desktop and small screens', async ({ page
         currentHoldId: 2,
         depositOverview: { paymentStatus: 'PENDING', holdStatus: 'Temporary', rateBps: 3000, rentalVnd: 165000,
           cropFlexFeeVnd: 16500, depositVnd: 49500, initialPaymentVnd: 66000, remainingVnd: 115500 },
-        holds: [{ id: 2, status: 'Temporary', lines: [] }, { id: 1, status: 'Released', lines: [] }],
+        holds: [{ id: 2, status: 'Temporary', lines: [
+          { inventoryDeviceTypeId: 3, sku: 'PILOT-SENSOR-GW-01', quantity: 2 },
+          { inventoryDeviceTypeId: 4, sku: 'PILOT-DHT11-01', quantity: 3 },
+        ] }, { id: 1, status: 'Released', lines: [] }],
         transactions: [
           { holdId: 2, orderCode: 22, status: 'PENDING', expiresAt },
           { holdId: 1, orderCode: 11, status: 'EXPIRED' },
@@ -160,12 +166,17 @@ test('Admin rental deposit detail fits desktop and small screens', async ({ page
   await emailDialog.getByRole('button', { name: 'Xác nhận gửi' }).click()
   await expect(page.getByRole('button', { name: 'Gửi lại email' })).toBeEnabled()
   await page.locator('summary').filter({ hasText: 'Lịch sử thanh toán và giữ kho' }).click()
+  await expect(page.locator('#app-main > [role="alert"]')).toHaveCount(0)
+  await expect(page.getByRole('table', { name: 'Thiết bị giữ kho' })).toContainText('PILOT-DHT11-01')
+  await page.locator('.deposit-history').screenshot({ path: testInfo.outputPath('deposit-history.png') })
   await expect(page.getByText('#11', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Lịch sử gửi email' })).toBeVisible()
   await expect(page.getByText('Máy chủ thư đã chấp nhận', { exact: true }).last()).toBeVisible()
   await expect(page.getByRole('link', { name: 'Mở liên kết thanh toán' })).toHaveCount(1)
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
+    await page.locator('#app-main').evaluate(el => { el.scrollTop = 0 })
+    await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('deposit-' + width + '.png') })
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1)
   }
   await page.reload()
@@ -265,13 +276,16 @@ test('Admin payment management opens the selected rental and site visit attempts
   await expect(table.getByText('Phí tư vấn tại vườn')).toBeVisible()
   await expect(table.getByText('Đặt cọc thuê thiết bị')).toHaveCount(2)
   await page.getByRole('button', { name: 'Trang tiếp theo' }).click()
-  await expect(table.getByText('44', { exact: true })).toBeVisible()
+  await expect(table.locator('a[href$="/site-visits/42/44"]')).toBeVisible()
   await page.getByRole('button', { name: 'Trang trước' }).click()
-  await expect(table.getByText('44', { exact: true })).toHaveCount(0)
+  await expect(table.locator('a[href$="/site-visits/42/44"]')).toHaveCount(0)
   await page.getByRole('searchbox', { name: 'Tìm kiếm', exact: true }).fill('Nguyễn')
   await page.getByRole('combobox', { name: 'Trạng thái', exact: true }).selectOption('EXPIRED')
   await expect(table.getByRole('row')).toHaveCount(2)
-  await table.getByRole('link', { name: 'Xem chi tiết' }).click()
+  await expect(table.getByRole('columnheader', { name: 'Mã giao dịch' })).toHaveCount(0)
+  const detail = table.getByRole('link', { name: 'Chi tiết', exact: true })
+  await expect(detail).toHaveCSS('white-space', 'nowrap')
+  await detail.click()
   const retryDetails = page.locator('.rental-deposit-payment').getByRole('button', { name: 'Thử lại', exact: true })
   await expect(retryDetails).toBeVisible()
   await expect(page.getByRole('link', { name: 'Mở liên kết thanh toán' })).toHaveCount(0)

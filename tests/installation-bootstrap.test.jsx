@@ -55,6 +55,8 @@ test('opens the assigned ESP bootstrap from the map overview only after Pi publi
   const { rerender } = render(overview(1))
   const action = { name: 'Copy cấu hình ESP8266' }
   expect((await screen.findByRole('button', action)).disabled).toBe(true)
+  expect(screen.getByRole('heading', { name: 'Zone A' })).toBeTruthy()
+  expect(screen.getByText(/chỉ xem dữ liệu giả lập/)).toBeTruthy()
   expect(status.mock.calls[0][0]).toBe('/api/installation-jobs/7/device-setup/11')
   rerender(overview(2))
   const copy = await screen.findByRole('button', action)

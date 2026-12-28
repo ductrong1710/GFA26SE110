@@ -17,6 +17,22 @@ const survey = { farmId: 4, farmName: 'Vườn mẫu', boundary, areaM2: 25000, 
 const shape = { boundary, method: 'SURVEY_CONFIRMED', confirmedOnSite: true, areaM2: 15000 }
 const initial = { surveyGeometry: survey, devices: [] }
 
+it('shows one coordinate table at a time and switches precision without changing the original points', () => {
+  const geometry = { farm: shape, zones: [{ zoneId: zone.id, shape: { ...shape, areaM2: 12000 } }] }
+  render(<InstallationBoundarySummary survey={survey} geometry={geometry} showMap={false} />)
+  const table = screen.getByRole('table', { name: 'Đối chiếu tọa độ' })
+  expect(table.closest('details')).toBeNull()
+  expect(within(table).getAllByText('10.0000000').length).toBeGreaterThan(0)
+  expect(screen.getByText('1,5 ha')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Xem đủ chữ số' }))
+  expect(within(table).getAllByText('106.01').length).toBeGreaterThan(0)
+  fireEvent.click(screen.getByRole('button', { name: zone.name }))
+  expect(screen.getByText('1,2 ha')).toBeTruthy()
+  expect(screen.queryByText('1,5 ha')).toBeNull()
+  expect(screen.getAllByRole('table')).toHaveLength(1)
+  expect(screen.getAllByText('Giữ nguyên')).toHaveLength(3)
+})
+
 it('requires explicit on-site confirmation and can save a farm-only draft', () => {
   const onSave = vi.fn()
   render(<InstallationBoundaryEditor view={initial} onSave={onSave} />)

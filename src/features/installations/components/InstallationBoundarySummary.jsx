@@ -3,8 +3,39 @@ import FarmZoneMap from '../../farms/components/FarmZoneMap'
 import { calculatePolygonArea } from '../../../shared/utils/geo'
 import { methods, area } from '../utils/boundaryDiscrepancies.js'
 import { PointComparison } from './BoundaryPointComparison.jsx'
+import './BoundaryMeasurements.css'
 
-export function InstallationBoundarySummary({ survey, geometry, devices = [], showMap = true }) {
+function difference(recorded, measured) {
+  if (recorded == null || measured == null) return '—'
+  const delta = measured - recorded
+  return delta.toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + ' m²' +
+    (recorded > 0 ? ' (' + (delta / recorded).toLocaleString('vi-VN', { style: 'percent', maximumFractionDigits: 2 }) + ')' : '')
+}
+
+function BoundaryMeasurements({ rows, farmReadOnly, technicianLabel }) {
+  const [selected, setSelected] = useState('farm')
+  const { key, recorded, reference, shape } = rows.find(row => row.key === selected) ?? rows[0]
+  const official = key === 'farm' && farmReadOnly
+  return <div className="boundary-measurements">
+    <div className="bm-switch" role="group" aria-label="Khu vực đối chiếu">
+      {rows.map(row => <button key={row.key} type="button" aria-pressed={key === row.key}
+        onClick={() => setSelected(row.key)}>{row.key === 'farm' ? 'Nông trại' : row.name}</button>)}
+    </div>
+    <dl className="bm-values">
+      <div><dt>{official ? 'Diện tích chính thức' : 'Diện tích khảo sát'}</dt><dd>{area(recorded)}</dd></div>
+      {!official && <>
+        <div><dt>Diện tích thực tế</dt><dd>{area(shape?.areaM2)}</dd></div>
+        <div><dt>Chênh lệch</dt><dd>{difference(recorded, shape?.areaM2)}</dd></div>
+      </>}
+    </dl>
+    {shape?.method && <p className="bm-meta">{methods[shape.method]}{shape.confirmedAt && ' · ' + new Date(shape.confirmedAt).toLocaleString('vi-VN')}
+      {shape.confirmedBy != null && ' · ' + technicianLabel(shape.confirmedBy)}</p>}
+    {shape?.boundary ? <PointComparison key={key} reference={reference} shape={shape} expanded />
+      : <p>{official ? methods.OFFICIAL : 'Chưa có tọa độ thực tế để đối chiếu.'}</p>}
+  </div>
+}
+
+export function InstallationBoundarySummary({ survey, geometry, devices = [], showMap = true, technicianLabel = id => 'KTV #' + id }) {
   const [showReference, setShowReference] = useState(true)
   const [showActual, setShowActual] = useState(true)
   const actual = geometry?.zones ?? []
@@ -30,14 +61,14 @@ export function InstallationBoundarySummary({ survey, geometry, devices = [], sh
       onChange={event => setShowActual(event.target.checked)} /> Ranh giới thực tế KTV (nét liền)</label>
     {(map.farm.boundary || map.zones.some(zone => zone.boundary) || map.nodes.length ||
       map.reference && (map.reference.boundary || map.reference.zones.some(zone => zone.boundary))) && <FarmZoneMap {...map} acceptance />}</>}
+    {!showMap ? <BoundaryMeasurements rows={rows} farmReadOnly={survey.farmReadOnly} technicianLabel={technicianLabel} /> :
     <ul>{rows.map(({ name, recorded, shape, reference, key }) => <li key={key}>
       <strong>{name}</strong> · Khảo sát {area(recorded)} · Thực tế {area(shape?.areaM2)}
-      {recorded != null && shape?.areaM2 != null && <> · Chênh lệch {(shape.areaM2 - recorded).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} m²
-        {recorded > 0 && ' (' + ((shape.areaM2 - recorded) / recorded).toLocaleString('vi-VN', { style: 'percent', maximumFractionDigits: 2 }) + ')'}</>}
+      {recorded != null && shape?.areaM2 != null && <> · Chênh lệch {difference(recorded, shape.areaM2)}</>}
       {shape?.method && <p>{methods[shape.method]}{shape.confirmedAt && ' · ' + new Date(shape.confirmedAt).toLocaleString('vi-VN')}
-        {shape.confirmedBy != null && ' · KTV #' + shape.confirmedBy}</p>}
+        {shape.confirmedBy != null && ' · ' + technicianLabel(shape.confirmedBy)}</p>}
       {shape?.boundary && <PointComparison reference={reference} shape={shape} />}
-    </li>)}</ul>
+    </li>)}</ul>}
     {geometry?.discrepancy && <p>Sai lệch thực tế: {geometry.discrepancy}</p>}
     {geometry?.changesAgreedScope && <p role="status">Sai lệch phạm vi thuê cần quản trị viên xử lý trước khi duyệt.</p>}
   </>

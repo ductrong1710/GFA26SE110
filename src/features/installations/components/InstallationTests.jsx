@@ -5,13 +5,14 @@ import { displayVietnameseTime } from '../../../shared/utils/display'
 import ApiState from '../../../shared/components/ApiState'
 import { SectionCard } from '../../../shared/ui'
 import { setupWriteTimeout } from '../constants/fieldWork.js'
-import { measurementLabels } from '../api/installationHardware'
+import { measurementLabels, pinLabel, useInstallationHardware } from '../api/installationHardware'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import Icon from '../../../shared/components/Icon'
 import { shortIdentifier } from '../../../shared/utils/deviceIdentifier.js'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
 import { InventorySampleResults } from './InventorySampleResults'
 import { SensorResultMap } from './SensorResultMap.jsx'
+import './SampleReadings.css'
 
 export { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
 export { shortIdentifier, displaySerial } from '../../../shared/utils/deviceIdentifier.js'
@@ -42,11 +43,67 @@ const stateLabel = attempt => attempt.state === 'Synchronized'
   ? passedCount(attempt) === sensorCount(attempt) && sensorCount(attempt) > 0 ? 'Kiểm thử đạt' : 'Kiểm thử chưa đạt'
   : attempt.state === 'Syncing' ? attempt.deadlineAt ? 'Đang đồng bộ' : 'Đang chờ kết nối' : states[attempt.state]
 
-export default function InstallationTests({ activeTab = true, jobId, revision, canWork, canCreateSample, onSampleSaved, requiresMount, farmName, farmBoundary, activeSensors, onRemediate, onReport }) {
+function SampleReadings({ attempt, rows, devices = [] }) {
+  const catalog = useInstallationHardware(attempt.snapshot.configurations.some(item => !!item.configuration.sensorBoardCode ||
+    devices.some(d => d.serialId === item.configuration.sensorGatewaySerialId && d.sensorBoardCode)))
+  return attempt.snapshot.zones.map(zone => {
+    const groups = attempt.snapshot.configurations.filter(item => item.configuration.zoneId === zone.id)
+    if (!groups.length) return null
+    return <section className="sample-zone" key={zone.id}>
+      <header><h3>{zone.name}</h3><span>Dữ liệu giả lập</span></header>
+      {groups.map(item => {
+        const gateway = item.configuration
+        const board = gateway.sensorBoardCode ?? devices.find(d => d.serialId === gateway.sensorGatewaySerialId)?.sensorBoardCode
+        const gatewayRows = rows.filter(row => row.item === item)
+        const gatewayName = gatewayRows[0]?.metadata[0]?.gatewayName || gateway.nodeCode || gateway.sensorGatewaySku
+        return <div className="sample-gateway" key={item.id}>
+          <div className="sample-gateway-title">
+            <strong><Icon name="sensor" size={18} />{gatewayName || 'Gateway'}</strong>
+            <code>{gateway.sensorGatewaySerial}</code>
+          </div>
+          <ul className="sample-sensors">{gatewayRows.map(({ sensor, entry, name, metadata }) =>
+            <li key={sensor.setupId}>
+              <div className="sample-sensor-info">
+                <h4>{name || sensor.driverCode}</h4>
+                <div className="sample-sensor-meta">
+                  <code>Số sê-ri · {sensor.serial}</code>
+                  <span>Chân kết nối · {pinLabel(catalog.data?.boards, board, sensor.signalPin || sensor.channels.find(channel => channel.pin)?.pin) || 'Chưa cấu hình'}</span>
+                </div>
+                <div className="sample-sensor-meta">
+                  <span className={entry?.status === 'Passed' ? 'sample-received' : 'sample-pending'}>
+                    {entry?.status === 'Passed' ? 'Đã nhận dữ liệu mẫu' : labels[entry?.status] ?? 'Chưa nhận dữ liệu'}
+                  </span>
+                  <span>Ghi nhận · {displayVietnameseTime(entry?.observations[0]?.measuredAt ?? attempt.preparedAt)}</span>
+                </div>
+              </div>
+              <dl className="sample-measures">
+              {sensor.channels.map(channel => {
+                const code = channel.measurementCode
+                const live = devices.find(d => d.setupId === sensor.setupId && d.serialId === sensor.serialId)
+                  ?.latestReadings?.find(r => r.channelCode === channel.channelCode && r.measurementCode === code && r.value != null)
+                const id = entry?.target.measurements.find(m => m.measurementCode === code)?.channelId
+                const reading = entry?.observations.find(r => r.channelId === id && r.isValid !== false)
+                const unit = metadata.find(m => m.id === id)?.unit || (code === 'air_temperature' ? '°C' : '%')
+                return <div key={channel.channelCode} data-measure={code}>
+                  <dt>{measurementLabels[code] ?? code}</dt>
+                  <dd>{live ? live.value.toLocaleString('vi-VN') + ' ' + (live.unit ?? unit)
+                    : reading ? reading.value.toLocaleString('vi-VN') + ' ' + unit : 'Chưa có số đo'}</dd>
+                  {live && !live.simulated && <dd><small>Dữ liệu thật · {displayVietnameseTime(live.measuredAt)}</small></dd>}
+                </div>
+              })}
+              </dl>
+            </li>)}</ul>
+        </div>
+      })}
+    </section>
+  })
+}
+
+export default function InstallationTests({ activeTab = true, jobId, revision, canWork, canCreateSample, onSampleSaved, requiresMount, farmName, farmBoundary, activeSensors, onRemediate, onReport, field }) {
   const path = '/api/installation-jobs/' + jobId + '/field-work/tests'
   // An unmounted Pi cannot start a flight. Keep checking existing attempts and resume on mounting.
   const query = useApiQuery(path, signal => api.request(path, { signal, toast: false, ...(canCreateSample && { timeout: setupWriteTimeout }) }), true, 3000,
-    { paused: !activeTab, stopOnEmptyList: requiresMount })
+    { paused: !activeTab, stopOnEmptyList: requiresMount, keepDataOnReload: canCreateSample })
   const [confirmSample, setConfirmSample] = useState(false)
   const [selected, setSelected] = useState('')
   const [history, setHistory] = useState(false)
@@ -60,6 +117,8 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
   const attempt = attempts.find(item => String(item.id) === selected) ?? attempts[0]
   const latest = attempt?.id === attempts[0]?.id
   const result = attempt?.results
+  const simulated = attempt?.state === 'Simulated'
+  const stale = simulated && latest && (field ? field.samplePreviewId !== attempt.id : attempt.resultCurrent === false)
   const passed = result?.filter(item => item.status === 'Passed').length ?? 0
   const total = attempt ? sensorCount(attempt) : 0
   const deadline = attempt?.deadlineAt
@@ -91,7 +150,7 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
     !query.error && (!attempt || ['Prepared', 'Syncing'].includes(attempt.state))
 
   const sampleAvailable = !sandbox && canCreateSample && canWork && latest && Array.isArray(query.data) &&
-    !query.error && (!attempt || attempt.fromCurrentTrip === false || (attempt.state === 'Simulated' && attempt.resultCurrent === false))
+    !query.error && (!attempt || attempt.fromCurrentTrip === false || stale)
 
   async function createSamples() {
     if (!(mockAvailable || (sampleAvailable && confirmSample)) || submitting.current) return
@@ -104,10 +163,11 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
       } else {
         const action = path + '/sample:' + revision + ':' + (attempt?.id ?? '')
         if (operation.current?.action !== action) operation.current = { action, id: crypto.randomUUID() }
-        await api.request(path + '/sample', {
+        const saved = await api.request(path + '/sample', {
           method: 'POST', body: { expectedRevision: revision, executionId: operation.current.id },
           timeout: setupWriteTimeout, toast: false, retry: false,
         })
+        query.replaceData([saved, ...attempts.filter(row => row.id !== saved.id)])
         setSelected('')
         onSampleSaved?.()
       }
@@ -216,14 +276,29 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
     {sandbox && <p>
       Mô phỏng kiểm thử toàn nông trại với 4 cảm biến DHT11. Dữ liệu chỉ lưu trong cơ sở dữ liệu thử nghiệm.
     </p>}
-    {confirmSample && <ManagementDialog title="Tạo dữ liệu mẫu" closeLabel="Đóng" onClose={() => !pending && setConfirmSample(false)}>
-      <p>Ghi một lượt kiểm thử mô phỏng cho công việc #{jobId} vào cơ sở dữ liệu hiện tại theo thiết bị đã cấp phát. Trên Development, bạn có thể bỏ qua lắp đặt và kiểm thử phần cứng để lập báo cáo.</p>
-      <p>Bạn có thể lập và gửi báo cáo cho quản trị viên. Nếu bật nghiệm thu mẫu trên Development, chủ trại có thể thanh toán bằng tiền thật. Dữ liệu mẫu không chứng minh đã bay hoặc cấp quyền vận hành.</p>
-      <div className="app-ui-actions">
+    {confirmSample && <ManagementDialog className="sample-confirm" title="Tạo dữ liệu mẫu"
+      description={[`Công việc #${jobId}`, farmName || attempt?.snapshot.farmName].filter(Boolean).join(' · ')}
+      closeLabel="Đóng" closeDisabled={pending} onClose={() => !pending && setConfirmSample(false)}>
+      <div className="sample-confirm-body">
+        <p>Hệ thống sẽ tạo và lưu một lượt kiểm thử mô phỏng theo cấu hình cảm biến đã lưu của công việc này. Khi chưa lắp đặt, Development có thể mô phỏng từ thiết bị đã cấp phát mà không tạo vị trí, chân nối hay xác thực phần cứng.</p>
+        <div className="sample-confirm-note">
+          <Icon name="sensor" size={20} />
+          <div><strong>Dữ liệu cảm biến giả lập</strong>
+            <p>Bạn có thể dùng số đo để lập và gửi báo cáo cho quản trị viên. Dữ liệu này không chứng minh UAV đã bay hoặc được cấp quyền vận hành.</p>
+          </div>
+        </div>
+        <div className="sample-confirm-note sample-confirm-payment">
+          <Icon name="info" size={20} />
+          <div><strong>Lưu ý về thanh toán</strong>
+            <p>Tạo dữ liệu mẫu không phát sinh giao dịch. Nếu bật nghiệm thu mẫu trên Development, chủ trại vẫn có thể thanh toán bằng <b>tiền thật</b>.</p>
+          </div>
+        </div>
+      </div>
+      <footer>
         <button type="button" className="app-ui-button" disabled={pending} onClick={() => setConfirmSample(false)}>Hủy</button>
         <button type="button" className="app-ui-button app-ui-button--primary" disabled={pending || !sampleAvailable}
           onClick={createSamples}>{pending ? 'Đang lưu…' : 'Tạo và lưu vào công việc'}</button>
-      </div>
+      </footer>
     </ManagementDialog>}
     {error && <p role="alert">{error}</p>}
     {query.data != null && !attempt && <p>Chưa có lần kiểm thử.</p>}
@@ -232,32 +307,34 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
       <p className="installation-test-attempt">Lần {attempt.number} · {attempt.snapshot.farmName}
         {' · '}{displayVietnameseTime(attempt.flightStartedAt ?? attempt.preparedAt)}{!latest && ' · Đang xem lịch sử'}</p>
       {attempt.snapshot.isPartial && <p>Lần thử một phần chỉ xác nhận các thiết bị đã cấu hình. Cần kiểm thử toàn nông trại trước khi báo cáo hoàn thành.</p>}
-      <div className="installation-test-overview">
+      <div className={simulated ? 'installation-test-overview sample-overview' : 'installation-test-overview'}>
       <div className="installation-test-status-column">
-      <h3 className="installation-test-status" role="status">{(allPassed || waiting) && <Icon name={allPassed ? 'check' : 'sensor'} size={20} />}
+      <h3 className="installation-test-status" role="status">{(allPassed || waiting || simulated) && <Icon name={allPassed && !simulated ? 'check' : 'sensor'} size={20} />}
         {waiting && attempt.retriesUsed === 0 ? 'Đang chờ kết nối' : status}</h3>
       {waiting && attempt.retriesUsed === 0 && <p>Kiểm tra Wi-Fi hoặc hotspot của Raspberry Pi.</p>}
       {deadline && <div className="installation-test-timing"><strong role="timer">{duration(remaining)}</strong>
         <span>Thời gian còn lại{maximum != null && ' · Tối đa ' + duration(maximum)}</span></div>}
       {['RetryAvailable', 'SyncFailed'].includes(attempt.state) && <p>Kiểm tra kết nối Internet.</p>}
-      {allPassed && latest && attempt.resultCurrent !== false &&
+      {allPassed && latest && !stale && attempt.resultCurrent !== false &&
         <button type="button" className="app-ui-button app-ui-button--primary" onClick={onReport}>Chuyển sang báo cáo</button>}
-      {['Synchronized', 'Simulated'].includes(attempt.state) && latest && attempt.resultCurrent === false &&
-        <p>Đã có thay đổi sau lần thử. Kiểm thử lại toàn nông trại để xác nhận cấu hình hiện tại.</p>}
+      {stale && <p className="test-config-changed">Cấu hình đã thay đổi. Vui lòng tạo lại dữ liệu mẫu.</p>}
+      {attempt.state === 'Synchronized' && latest && attempt.resultCurrent === false &&
+        <p className="test-config-changed">Đã có thay đổi sau lần thử. Kiểm thử lại toàn nông trại để xác nhận cấu hình hiện tại.</p>}
       </div>
       <div className="installation-test-metrics">
       {attempt.state === 'Syncing' && <><p>Đã nhận dữ liệu từ <strong>{received}/{total}</strong> cảm biến.</p>
         <progress aria-label="Tiến độ nhận dữ liệu" value={received} max={total || 1} /></>}
       {!result && (deadline || attempt.retriesUsed > 0 || ['RetryAvailable', 'SyncFailed'].includes(attempt.state)) &&
         <p>Đã dùng {attempt.retriesUsed}/3 lượt đồng bộ lại · Còn {3 - attempt.retriesUsed} lượt</p>}
-      {result && <><p className="installation-test-count"><strong>{passed}/{total}</strong> đạt{!allPassed && <span className="installation-test-needs-check"> · {total - passed} chưa đạt</span>}</p>
-        <progress aria-label="Tỷ lệ cảm biến đạt" value={passed} max={total || 1} /></>}
+      {result && !stale && <><p className="installation-test-count"><strong>{passed}/{total}</strong> {simulated ? 'cảm biến nhận dữ liệu mẫu' : 'đạt'}{!allPassed && <span className="installation-test-needs-check"> · {total - passed} chưa đạt</span>}</p>
+        <progress aria-label={simulated ? 'Tỷ lệ cảm biến nhận dữ liệu mẫu' : 'Tỷ lệ cảm biến đạt'} value={passed} max={total || 1} /></>}
       {!failed.length && controls}
       </div>
       </div>
       {failed.length > 0 && <section><h3>Thiết bị cần kiểm tra</h3>
         <ul className="installation-test-sensors">{failed.map(row => deviceRow(row, true))}</ul></section>}
-      {attempt.snapshot.sampleDevices ? <InventorySampleResults test={attempt} /> : attempt.snapshot.zones.map(zone => <details className="installation-test-zone" key={attempt.id + ':' + zone.id}>
+      {simulated ? !stale && (attempt.snapshot.sampleDevices ? <InventorySampleResults test={attempt} /> : <SampleReadings attempt={attempt} rows={rows} devices={latest ? field?.devices : undefined} />) :
+      attempt.snapshot.zones.map(zone => <details className="installation-test-zone" key={attempt.id + ':' + zone.id}>
         <summary>{zone.name}{result && ' · ' + rows.filter(row => row.zone?.id === zone.id && row.entry?.status === 'Passed').length
           + '/' + rows.filter(row => row.zone?.id === zone.id).length + ' đạt'}</summary>
         <ul className="installation-test-sensors">{rows.filter(row => row.zone?.id === zone.id &&
@@ -265,14 +342,32 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
       </details>)}
       {failed.length > 0 && controls}
     </>}
-    {history && <ManagementDialog title="Lịch sử kiểm thử" closeLabel="Đóng" onClose={() => setHistory(false)}>
-      <ul className="installation-test-history-list">{attempts.map((item, index) => <li key={item.id}>
-        <button type="button" className="app-ui-button" onClick={() => { setSelected(index ? String(item.id) : ''); setHistory(false) }}>
-          Lần {item.number}{index === 0 && ' · Mới nhất'} · {stateLabel(item)}
-          {' · '}{item.results ? passedCount(item) + '/' + sensorCount(item) + ' đạt' : item.retriesUsed + '/3 lượt đồng bộ lại'}
-        </button>
-        <p>{displayVietnameseTime(item.flightStartedAt ?? item.preparedAt)}</p>
-      </li>)}</ul>
+    {history && <ManagementDialog title="Lịch sử kiểm thử" className="test-history" closeLabel="Đóng" onClose={() => setHistory(false)}>
+      <ul className="installation-test-history-list">{attempts.map((item, index) => {
+        const sample = item.state === 'Simulated'
+        const passed = passedCount(item)
+        const total = sensorCount(item)
+        const tone = sample ? 'sample' : item.state === 'Synchronized' && passed === total && total > 0 ? 'success' : 'pending'
+        return <li key={item.id}>
+          <button type="button" aria-current={item.id === attempt?.id ? 'true' : undefined}
+            onClick={() => { setSelected(index ? String(item.id) : ''); setHistory(false) }}>
+            <span className="test-history__heading">
+              <strong>Lần {item.number}</strong>
+              {index === 0 && <span>Mới nhất</span>}
+              <time>{displayVietnameseTime(item.flightStartedAt ?? item.preparedAt)}</time>
+            </span>
+            <span className="test-history__result">
+              <span data-tone={tone}>{sample ? 'Dữ liệu mẫu' : stateLabel(item)}</span>
+              {item.results ? <span><strong>{passed}/{total}</strong> {sample ? 'cảm biến có dữ liệu mẫu' : 'cảm biến đạt'}</span>
+                : <span>{item.retriesUsed}/3 lượt đồng bộ lại</span>}
+            </span>
+            <Icon name="chevron" size={18} />
+          </button>
+        </li>
+      })}</ul>
+      {attempts.some(item => item.state === 'Simulated') && <p className="test-history__note">
+        Dữ liệu mẫu không phải là kết quả kiểm thử thật.
+      </p>}
     </ManagementDialog>}
     {location && <SensorResultMap location={location} onClose={() => setLocation(null)} />}
   </SectionCard>

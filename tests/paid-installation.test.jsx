@@ -6,6 +6,8 @@ import PaidInstallationDossier from '../src/features/installations/components/Pa
 import InstallationJobsPage, { InstallationJobDetailPage } from '../src/features/installations/pages/InstallationJobsPage'
 import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
 import InstallationFieldWork from '../src/features/installations/components/InstallationFieldWork'
+import { DeviceGroups } from '../src/features/installations/components/InstallationDeviceGroups'
+import { DeviceIdentifier } from '../src/shared/components/DeviceIdentifier'
 import { api } from '../src/shared/api'
 import { PERMISSIONS as P } from '../src/app/config/permissions'
 
@@ -101,7 +103,7 @@ it('accepts a pending assignment using its revision and does not offer to start 
     <Route path="/" element={<InstallationJobsPage />} />
     <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
   </Routes></MemoryRouter>)
-  fireEvent.click(await screen.findByRole('link', { name: 'Xem chi tiết' }))
+  fireEvent.click(await screen.findByRole('link', { name: 'Chi tiết' }))
   const response = within(await screen.findByRole('region', { name: 'Phản hồi công việc' }))
   const progress = screen.getByRole('region', { name: 'Tiến trình lắp đặt' })
   const contact = screen.getByRole('region', { name: 'Thông tin khách hàng' })
@@ -122,6 +124,81 @@ it('accepts a pending assignment using its revision and does not offer to start 
   expect(request).toHaveBeenCalledWith('/api/installation-jobs/3/assignment-response', {
     method: 'POST', retry: false, body: { expectedRevision: 2, accept: true, reason: null },
   })
+})
+
+it.each([['stock', 1], ['intake', 0]])('opens the %s notification step on an advanced job', async (work, index) => {
+  const job = { id: 3, technicianId: 9, revision: 4, status: 'READY_TO_TRAVEL', lines: [], history: [],
+    acceptanceDeadlineAt: '2090-01-12T02:25:00Z' }
+  const stock = { jobId: 3, jobRevision: 4, jobStatus: job.status, requirements: [], types: [], history: [],
+    report: { version: 2, status: 'Approved', entries: [] } }
+  vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/stock-preparation') ? stock : job)
+  render(<MemoryRouter initialEntries={['/app/installation-jobs/3?work=' + work]}><Routes>
+    <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
+  </Routes></MemoryRouter>)
+  const steps = within(await screen.findByRole('region', { name: 'Tiến trình lắp đặt' })).getAllByRole('button')
+  expect(steps[index].getAttribute('aria-current')).toBe('step')
+  if (work === 'stock') expect(await screen.findByText('Đã xuất kho')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Về bước hiện tại' }))
+  expect(steps[2].getAttribute('aria-current')).toBe('step')
+})
+
+it('shortens long spare serials but copies the full code and reveals it on clipboard failure', async () => {
+  const serial = 'PILOT-SENSOR-GW-01-123-0002'
+  const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Denied'))
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  render(<DeviceIdentifier inline label="Số sê-ri" value={serial} />)
+  expect(screen.getByText('PILOT-SE…123-0002').title).toBe(serial)
+  const copy = screen.getByRole('button', { name: 'Sao chép Số sê-ri ' + serial })
+  fireEvent.click(copy)
+  await screen.findByText('Đã sao chép.')
+  expect(writeText).toHaveBeenCalledWith(serial)
+  fireEvent.click(copy)
+  await screen.findByText(/sao chép mã thủ công/)
+  expect(screen.getByText(serial)).toBeTruthy()
+})
+
+it('opens only the selected Farm device in a dialog and restores focus when closed', () => {
+  const devices = ['UAV', 'Gateway'].map((name, index) => ({
+    name, equipmentScope: 'FARM', zoneId: null, lineId: index + 1, serialId: index + 1,
+    sku: 'SKU-' + index, serial: 'SN-' + index, hardwareCode: 'IoT-' + index, quantity: 1,
+  }))
+  render(<DeviceGroups zones={[]} devices={devices} requirements={devices} />)
+  const buttons = screen.getAllByRole('button', { name: 'Xem thông tin thiết bị' })
+  for (const [index, button] of buttons.entries()) {
+    button.focus()
+    fireEvent.click(button)
+    const dialog = within(screen.getByRole('dialog', { name: 'Thông tin thiết bị' }))
+    expect(dialog.getByText(devices[index].serial)).toBeTruthy()
+    expect(dialog.getByText(devices[index].hardwareCode)).toBeTruthy()
+    expect(dialog.queryByText(devices[1 - index].serial)).toBeNull()
+    fireEvent.click(dialog.getByRole('button', { name: 'Đóng hộp thoại' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(button)
+  }
+})
+
+it('separates sensor readings from gateway checks and uses only confirmed actual zone shapes', () => {
+  const rows = ['SENSOR_GATEWAY', 'SENSOR'].map((deploymentRole, i) => ({
+    deploymentRole, lineId: i + 1, serialId: i + 10, zoneId: 3, name: deploymentRole, sku: 'TEST-' + i,
+    serial: 'SN' + i, positionConfirmed: true, passed: i === 1, readings: [], quantity: 1,
+  }))
+  const panel = confirmedOnSite => <DeviceGroups zones={[{ id: 3, name: 'Zone A' }]} devices={rows} requirements={rows}
+    requiresActualBoundary sampleBasis actualGeometry={{ zones: [{ zoneId: 3, shape: { confirmedOnSite, boundary: {} } }] }} />
+  const root = render(panel(true))
+  expect(screen.getByText(/Cảm biến nhận dữ liệu 1\/1/)).toBeTruthy()
+  expect(screen.getAllByText('Đã xác nhận').every(label => label.dataset.tone === 'success')).toBe(true)
+  expect(screen.getByText(/Gateway đang chờ kết nối/).dataset.tone).toBe('warning')
+  expect(screen.getByText('Đã nhận dữ liệu giả lập').dataset.tone).toBe('info')
+  expect(screen.getByText('Ranh giới đã xác nhận')).toBeTruthy()
+  root.rerender(panel(false))
+  expect(screen.getByText(/Cần lưu và xác nhận ranh giới/)).toBeTruthy()
+  root.rerender(<DeviceGroups zones={[{ id: 3, name: 'Zone A' }]} requirements={rows}
+    devices={[{ ...rows[0], positionConfirmed: false }, { ...rows[1], passed: false, readings: [{ value: 0, measuredAt: '2026-01-01' }] }]} />)
+  expect(screen.getByText('Chưa xác nhận').dataset.tone).toBe('warning')
+  expect(screen.getByText(/Chưa đạt kiểm thử/).dataset.tone).toBe('danger')
+  root.rerender(<DeviceGroups zones={[{ id: 3, name: 'Zone A' }]} devices={rows} requirements={rows}
+    requiresActualBoundary boundaryProgress={{ complete: true, confirmedZoneIds: [3] }} />)
+  expect(screen.getByText('Ranh giới đã xác nhận')).toBeTruthy()
 })
 
 it('shows approved stock and readiness without a technician receipt action', async () => {
@@ -250,6 +327,26 @@ it('loads the farm marker and recalculates the route on office changes without s
   expect(request).toHaveBeenCalledWith('/api/installation-requests/12/trip-preview', expect.objectContaining({
     body: { officeCode: 'A2', appointmentAt: '2090-01-12T04:00:00.000Z', preparationMinutes: 30, installationMinutes: 90 },
   }))
+})
+
+it.each([true, false])('shows admin boundary progress and keeps the receipt column visible before and after return (%s)', async returned => {
+  const serial = 'PILOT-SENSOR-GW-01-123-0002'
+  vi.spyOn(api, 'request').mockResolvedValue({
+    revision: 7, canReview: true, status: 'IN_PROGRESS', trips: [{ id: 1, number: 1, plan: {},
+      installationStartedAt: '2090-01-11T03:00:00Z', returnedAt: returned ? '2090-01-11T04:00:00Z' : null }],
+    serverTime: '2090-01-11T04:10:00Z', faults: [], reports: [], zones: [], requirements: [],
+    devices: [{ name: 'Gateway', sku: 'GW', serialId: 1, serial, lineId: null }],
+    requiresActualBoundary: true, boundaryProgress: { complete: true, confirmedZoneIds: [] },
+    reportReadiness: { workArea: 'devices', installed: 0, reason: 'Xác nhận đủ thiết bị và ranh giới thực tế trong tab Thiết bị.' },
+  })
+  render(<MemoryRouter><InstallationFieldWork job={{ id: 48, revision: 7 }} defaultWork="devices" showChecklist /></MemoryRouter>)
+  await screen.findByText('Đã có ranh giới xác nhận')
+  expect(screen.getByText(/Chờ KTV gửi báo cáo để đối chiếu/)).toBeTruthy()
+  expect(screen.getByText('PILOT-SE…123-0002').title).toBe(serial)
+  expect(screen.getByRole('cell', { name: 'Gateway SKU · GW' })).toBeTruthy()
+  expect(screen.getByRole('columnheader', { name: 'Hoàn kho' })).toBeTruthy()
+  expect(Boolean(screen.queryByText('Chờ KTV về trụ sở'))).toBe(!returned)
+  expect(Boolean(screen.queryByRole('button', { name: 'Xác nhận đã nhận lại' }))).toBe(returned)
 })
 
 it('keeps the return trip actionable while the customer is reviewing, without suggesting activation', async () => {

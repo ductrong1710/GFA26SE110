@@ -1,0 +1,117 @@
+.admin-installation-report > .app-ui-card-body { overflow-wrap: anywhere; }
+.admin-installation-report .app-ui-page-header { align-items: center; }
+.admin-report-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 32px;
+  margin: 14px 0;
+}
+.admin-report-heading > div:first-child { margin-right: auto; }
+.admin-report-heading h2 { font-weight: 700; font-size: 20px; }
+.admin-report-heading p { color: #53695e; font-size: 14px; }
+.admin-installation-report .installation-work-nav {
+  border-bottom: 1px solid var(--ui-border);
+  padding-bottom: 16px;
+  margin: 18px 0;
+}
+.admin-report-history { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--ui-border); }
+.admin-report-history h2 { font-size: 16px; font-weight: 700; margin-bottom: 12px; }
+.report-versions { display: grid; gap: 10px; padding: 0; margin: 16px 0 0; list-style: none; container-type: inline-size; }
+.report-versions > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  padding: 14px 16px;
+  background: #f6f9f7;
+  border: 1px solid #dce9e1;
+  border-radius: 12px;
+}
+.report-versions > li > p { width: 100%; overflow-wrap: anywhere; }
+.report-version-info, .report-version-state { display: flex; align-items: center; gap: 10px; }
+.report-version-info { margin-right: auto; }
+.report-version-info svg { color: #146748; }
+.report-version-info p, .report-version-state { color: #476156; font-size: 13px; }
+.report-version-state { flex-wrap: wrap; }
+.report-version-state strong { padding: 4px 10px; border-radius: 12px; color: #116246; background: #e1f2e9; }
+.report-version-state [data-status="PENDING"] { color: #874800; background: #fff0d5; }
+.report-version-state [data-status="RETURNED"] { color: #a33121; background: #ffe7e4; }
+.report-version-action .app-ui-button { display: inline-flex; justify-content: center; align-items: center; gap: 8px; white-space: nowrap; }
+.report-version-action [aria-current] { color: #126449; font-weight: 600; }
+@container (max-width: 670px) {
+  .report-version-action, .report-version-action .app-ui-button { width: 100%; }
+  .report-version-state { width: 100%; gap: 6px; }
+}
+@media (max-width: 680px) {
+  .admin-installation-report > .app-ui-card-body { padding: 14px; }
+  .admin-report-heading > div:first-child { width: 100%; }
+  .admin-installation-report .installation-work-nav { display: grid; grid-template-columns: 1fr 1fr; }
+}
+.field-report-warning {
+  padding: 11px 15px;
+  margin-bottom: 16px;
+  background: #fff6e4;
+  border-left: 3px solid #d69020;
+  color: #77440a;
+  border-radius: 8px;
+  line-height: 1.6;
+}
+.field-report, .report-tests {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  overflow-wrap: anywhere;
+  margin-bottom: 18px;
+}
+.field-report h3 { font-size: 16px; font-weight: 700; margin-bottom: 10px; }
+.field-report__facts, .field-report__photos { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.field-report__facts { grid-template-columns: repeat(4, minmax(0, 1fr)); background: #f3f8f5; padding: 16px; border-radius: 10px; }
+.field-report__facts dt, .field-report__wiring small { color: #52695e; font-size: 13px; }
+.field-report__facts dd { font-weight: 650; margin: 4px 0 0; }
+.field-report__photos section, .field-report__wiring { border: 1px solid var(--ui-border); border-radius: 10px; overflow: hidden; }
+.field-report__photos section { padding: 14px; }
+.field-report__photos .management-row-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.field-report__photos figure { max-width: 100%; margin: 0; }
+.field-report__wiring > div {
+  display: grid;
+  grid-template-columns: 1fr 3fr 1.3fr 2.5fr;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--ui-border);
+}
+.field-report__wiring > div:first-child { border: 0; background: #f3f7f5; font-weight: 600; color: #476255; }
+.field-report__wiring small { display: none; }
+.field-report__wiring b { background: #e4f3eb; color: #11583d; padding: 5px 9px; display: inline-block; border-radius: 6px; }
+.field-report__wiring .device-identifier-inline, .report-tests .device-identifier-inline {
+  display: grid;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  color: #53685e;
+}
+.report-tests__tabs, .report-tests__summary { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.report-tests__tabs button[aria-pressed="true"] { color: white; background: #146748; border-color: #146748; }
+.report-tests__summary strong { font-size: 17px; }
+.report-tests__summary span { background: #eaf3ff; color: #215684; padding: 4px 10px; border-radius: 16px; }
+.report-tests__summary time { color: #52695e; margin-left: auto; }
+.report-tests .sample-zone { margin: 0; }
+.report-tests .sample-gateway-title { font-size: 13px; }
+.report-tests .sample-gateway-title strong { flex-wrap: wrap; }
+.report-tests .sample-sensor-info { gap: 3px; }
+.report-tests .sample-measures small { font-size: 12px; }
+@container (max-width: 800px) {
+  .field-report__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .field-report__wiring > div:first-child { display: none; }
+  .field-report__wiring > div { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+  .field-report__wiring > div > div { grid-column: 1 / -1; }
+  .field-report__wiring > div > span { grid-area: 1 / 2; }
+  .field-report__wiring small { display: block; }
+  .report-tests__summary time { margin-left: 0; }
+}
+@container (max-width: 520px) {
+  .field-report__photos, .field-report__facts { grid-template-columns: minmax(0, 1fr); }
+  .report-tests .sample-zone .sample-measures { grid-template-columns: repeat(auto-fit, minmax(min(100%, 105px), 1fr)); }
+}

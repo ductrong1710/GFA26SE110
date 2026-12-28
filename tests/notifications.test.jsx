@@ -126,6 +126,40 @@ test.each([
   expect(screen.getByRole('link', { name: new RegExp(subject) }).getAttribute('href')).toBe('/app/inventory/stock-requests/' + reportId)
 })
 
+test.each([
+  ['Phân công lắp đặt', 'Bạn được giao nhiệm vụ lắp đặt #27. Mở công việc để xem lịch và phản hồi.', 'intake', 'UNREAD'],
+  ['Đã cấp mã thiết bị, chờ nhận tại kho', 'Nhiệm vụ #27 · Mở nhiệm vụ để xem danh sách và giờ nhận.', 'stock', 'READ'],
+])('opens the correct technician step for %s in both notification views', (subject, message, work, status) => {
+  const markRead = vi.fn()
+  const notifications = { latest: [{ ...rows[0], subject, message, status }], pending: null, markRead }
+  const panel = (canWorkOnJobs, page) => <MemoryRouter><NotificationsPanel {...{ canWorkOnJobs, notifications, page }} /></MemoryRouter>
+  const root = render(panel(false))
+  expect(screen.queryByRole('link', { name: new RegExp(subject) })).toBeNull()
+  for (const page of [undefined, { search: '', group: 'all' }]) {
+    root.rerender(panel(true, page))
+    const link = screen.getByRole('link', { name: new RegExp(subject) })
+    expect(link.getAttribute('href')).toBe('/app/installation-jobs/27?work=' + work)
+    fireEvent.click(link)
+  }
+  expect(markRead).toHaveBeenCalledTimes(status === 'READ' ? 0 : 2)
+})
+
+test.each(['Nhiệm vụ #2 sử dụng dữ liệu mẫu.', 'Nhiệm vụ #2 đã gửi báo cáo chuyến 1.'])('routes report notifications for reviewers only: %s', message => {
+  const notice = { ...rows[0], subject: 'Có báo cáo lắp đặt cần xử lý', message }
+  const markRead = vi.fn()
+  const panel = (canReviewReports, page) => <MemoryRouter><NotificationsPanel canReviewReports={canReviewReports}
+    notifications={{ latest: [notice], pending: null, markRead }} page={page} /></MemoryRouter>
+  const root = render(panel(false))
+  expect(screen.queryByRole('link', { name: /Có báo cáo/ })).toBeNull()
+  for (const page of [undefined, { search: '', group: 'all' }]) {
+    root.rerender(panel(true, page))
+    const link = screen.getByRole('link', { name: /Có báo cáo/ })
+    expect(link.getAttribute('href')).toBe('/app/installation-reports?search=2&sentAt=' + encodeURIComponent(notice.createdAt))
+    fireEvent.click(link)
+  }
+  expect(markRead).toHaveBeenCalledTimes(2)
+})
+
 test('links the successful payment to the consultation and exact order', () => {
   const notice = { ...rows[0], subject: 'Khách hàng đã đặt cọc thuê thiết bị',
     message: 'Yêu cầu tư vấn #42: Khách hàng Nguyễn Văn A đã thanh toán đặt cọc thuê thiết bị 66.000 VNĐ lúc 30/11/2026 15:00 (UTC+7). Phương án #7, giao dịch #22.' }

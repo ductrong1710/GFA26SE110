@@ -9,6 +9,7 @@ import { useAuth } from '../../../app/providers/AuthContext'
 import { PERMISSIONS as P } from '../../../app/config/permissions'
 import { ROLES } from '../../../app/config/roles'
 import ApiState from '../../../shared/components/ApiState'
+import Icon from '../../../shared/components/Icon'
 import InstallationReports from '../components/InstallationReports'
 import InstallationReportForm from '../components/InstallationReportForm'
 import InstallationDeviceAllocation from '../components/InstallationDeviceAllocation'
@@ -100,8 +101,8 @@ export default function InstallationJobsPage() {
         { key: 'customerName', header: 'Khách hàng' }, { key: 'farmName', header: 'Trang trại', render: (value, row) => row.zoneExpansionId ? <>{value}<br /><small>Thuê cho khu vực mới</small></> : value },
         { key: 'scheduledAt', header: 'Lịch lắp đặt', render: displayVietnameseTime },
         { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={labels[value]} /> },
-        { key: 'action', header: 'Thao tác', render: (_, row) => <Link className="app-ui-button"
-          to={jobRoute + '/' + row.id + (params.size ? '?' + params : '')}>Xem chi tiết</Link> },
+        { key: 'action', header: 'Thao tác', render: (_, row) => <Link className="app-ui-button" style={{ whiteSpace: 'nowrap' }}
+          to={jobRoute + '/' + row.id + (params.size ? '?' + params : '')}>Chi tiết</Link> },
       ]} footer={pagination?.totalItems > 0 && <TablePagination page={page} totalPages={pagination.totalPages} pageSize={pagination.pageSize}
         totalItems={pagination.totalItems} onPageChange={next => setParams({ ...filters, page: next })} />} />
   </>
@@ -143,7 +144,8 @@ export function InstallationWorkspacePage({ devicePlacement = false }) {
 
 function InstallationJobDetail({ jobId }) {
   const [params, setParams] = useSearchParams()
-  const { can, user } = useAuth()
+  const { can, user, activeRole } = useAuth()
+  const owner = activeRole === ROLES.FARM_OWNER
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -163,9 +165,13 @@ function InstallationJobDetail({ jobId }) {
   const reviewingReturns = canViewField && can(P.INSTALLATIONS_REVIEW) && requestedWork === 'devices' &&
     selected.progress?.outstandingReturns > 0
   const hasWorkLink = canViewField && (currentStep >= 2 || reviewingReturns) && workSections.includes(requestedWork)
-  const viewingStep = viewedStep?.phase === currentStep ? viewedStep.index : currentStep
+  const notificationStep = technicianCanWork && paidJob && requestedWork === 'intake' ? 0
+    : technicianCanWork && paidJob && requestedWork === 'stock' && currentStep >= 1 ? 1 : null
+  const viewingStep = notificationStep ?? (viewedStep?.phase === currentStep ? viewedStep.index : currentStep)
   const showOverview = !paidJob || viewingStep === 0
   const fieldSection = canViewField && (viewingStep >= 2 || reviewingReturns)
+  const showResult = paidJob && viewingStep === 4 && selected.hasCustomerAcceptance && can(P.INSTALLATION_ACCEPTANCE_VIEW)
+  const ownerResult = owner && showResult
   const showStock = !reviewingReturns && paidJob && technicianCanWork && currentStep >= 1 && viewingStep === 1
   const waiting = selected?.status === 'PENDING_ACCEPTANCE'
   const hasDeadline = Number.isFinite(Date.parse(selected?.acceptanceDeadlineAt))
@@ -213,7 +219,7 @@ function InstallationJobDetail({ jobId }) {
   const overviewError = !validJobId ? { message: 'Mã công việc lắp đặt không hợp lệ.' }
     : query.error ?? (!query.loading && !selected ? { message: 'Không tìm thấy công việc lắp đặt.' } : null)
   return <><Breadcrumb parents={[{ to: jobRoute + (listParams.size ? '?' + listParams : ''), label: 'Công việc lắp đặt' }]} current="Chi tiết" />
-    <SectionCard className="installation-job-card" aria-label="Chi tiết công việc lắp đặt">
+    <SectionCard className={owner ? 'installation-job-card owner-installation' : 'installation-job-card'} aria-label="Chi tiết công việc lắp đặt">
       {selected && <header className={fieldSection ? 'installation-overview-header installation-job-heading' : 'installation-overview-header'}>
         <div><p>Công việc lắp đặt #{selected.id}</p><h1>{farm}</h1></div>
         <div><p>Khách hàng</p><strong>{selected.survey?.customerName || 'Chưa cung cấp'}</strong></div>
@@ -270,13 +276,23 @@ function InstallationJobDetail({ jobId }) {
               setNotice('Đã xuất kho. Xem thiết bị đã nhận ở bước Chuẩn bị và nhận thiết bị, sau đó kiểm tra lịch khởi hành.')
             }
           }} />}
-      {paidJob && !showOverview && !showStock && !fieldSection &&
+      {paidJob && !showOverview && !showStock && !fieldSection && !ownerResult &&
         <Card size="small" title={installationSteps[viewingStep]}><p>{labels[selected.status] ?? 'Chưa có nội dung cho bước này.'}</p></Card>}
       {fieldSection && <InstallationFieldWork job={selected} showTravel={viewingStep === 2} showChecklist={viewingStep >= 3} progressOnly={viewingStep === 2 && !hasWorkLink} defaultWork={viewingStep === 2 ? 'progress'
         : viewingStep === 4 ? 'reports' : 'devices'} onChanged={() => {
           api.request('/api/installation-jobs/' + jobId, { toast: false }).then(setSelected, () => {})
         }} />}
-      {paidJob && viewingStep === 4 && selected.hasCustomerAcceptance && can(P.INSTALLATION_ACCEPTANCE_VIEW) &&
+      {ownerResult && <section className="owner-handover" aria-label="Kết quả lắp đặt">
+        <span className="owner-handover-icon" aria-hidden="true"><Icon name="clipboardList" size={22} /></span>
+        <div>
+          <h2>{selected.status === 'AWAITING_CUSTOMER_ACCEPTANCE' ? 'Kiểm tra kết quả trước khi nghiệm thu' : 'Kết quả lắp đặt'}</h2>
+          <p>{selected.status === 'AWAITING_CUSTOMER_ACCEPTANCE'
+            ? 'Đối chiếu vị trí thiết bị, số đo và ảnh lắp đặt tại vườn trước khi xác nhận hoặc gửi phản hồi.'
+            : 'Xem vị trí thiết bị, kết quả kiểm thử và ảnh lắp đặt tại vườn.'}</p>
+        </div>
+        <Link className="app-ui-button app-ui-button--primary" to={jobRoute + '/' + selected.id + '/acceptance'}>Xem kết quả lắp đặt</Link>
+      </section>}
+      {showResult && !owner &&
         <Link className="app-ui-button" to={jobRoute + '/' + selected.id + '/acceptance'}>Xem kết quả lắp đặt</Link>}
     </SectionCard>
   </>

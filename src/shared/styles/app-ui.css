@@ -17,6 +17,11 @@
 .app-ui .app-ui-description { margin: var(--ui-space-2) 0 0; color: var(--ui-muted); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .app-ui .app-ui-button { min-height: var(--ui-control-height); padding: 8px 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); background: var(--ui-card); color: var(--ui-primary); font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
 .app-ui .app-ui-button:hover { background: var(--ui-subtle); }
+.app-ui .app-ui-row-icons { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
+.app-ui .app-ui-button.app-ui-row-icon { width: 36px; min-height: 36px; padding: 0; flex: none; }
+.app-ui .app-ui-row-icon:hover { background: #eaf7ef; border-color: #92cbb0; }
+.app-ui .app-ui-row-icon.is-warning { color: #aa341e; }
+.app-ui .app-ui-row-icon.is-warning:hover { background: #fff2ed; border-color: #f1b5a5; }
 .app-ui .app-ui-button:disabled { opacity: .55; cursor: not-allowed; }
 .app-ui .app-ui-button--primary { border-color: var(--ui-primary); color: white; background: var(--ui-primary); }
 .app-ui .app-ui-button--primary:hover { background: #124c36; }

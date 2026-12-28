@@ -5,7 +5,7 @@ import { displayVietnameseTime as time } from '../../../shared/utils/display'
 import { technicalFee } from '../utils/technicalFee'
 import { showToast } from '../../../shared/utils/toast'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
-import PricingVersionHistory, { pricingChangeSummary } from './PricingVersionHistory'
+import PricingVersionHistory, { pricingChangeSummary, pricingDetailColumn } from './PricingVersionHistory'
 import { DataTable, SectionCard } from '../../../shared/ui'
 
 const endpoint = '/api/admin/technical-fee-policies'
@@ -175,8 +175,7 @@ export default function TechnicalFees({ enabled }) {
           { key: 'changeReason', header: 'Lý do thay đổi' },
           { key: 'changes', header: 'Nội dung thay đổi', render: (_, row) => pricingChangeSummary(versions, row, historyFields) },
           { key: 'status', header: 'Trạng thái', render: (_, row) => row.id === active.id ? 'Đang áp dụng' : 'Đã thay thế' },
-          { key: 'actions', header: 'Thao tác', render: (_, row) => <button type="button" className="app-ui-button"
-            onClick={() => setDetail(row)}>Xem chi tiết</button> },
+          pricingDetailColumn(setDetail),
         ]} />
     </SectionCard>
     {editing && <TechnicalFeeEditor policy={editing} latest={active} reload={query.reload} close={() => setEditing(null)}

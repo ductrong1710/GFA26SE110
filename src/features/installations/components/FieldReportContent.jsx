@@ -1,44 +1,68 @@
+import SnapshotOverview from './SnapshotOverview'
+import Icon from '../../../shared/components/Icon'
+import { reportView } from '../utils/installationReadings'
 import { displayVietnameseTime as time } from '../../../shared/utils/display'
 import EvidenceImages from '../../../shared/components/EvidenceImages'
 import { VerificationTable } from '../../consultations/components/SurveyVerification'
 import { InstallationBoundarySummary } from './InstallationBoundaries'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
-import { measurementLabels } from '../api/installationHardware'
+import { ReportTestEvidence } from './ReportTestEvidence'
+import './FieldReportContent.css'
+import { pinLabel, useInstallationHardware } from '../api/installationHardware'
 import { reportStatus } from '../constants/fieldWork.js'
-import { InventorySampleResults } from './InventorySampleResults'
+export { ReportTestEvidence }
 import { TripProgress } from './TripProgress.jsx'
 import { DeviceGroups, SpareSummary } from './InstallationDeviceGroups.jsx'
 import { ShortageList, FaultList } from './FieldFaults.jsx'
 
 export function ReportVersionList({ rows, trips, action }) {
-  return <ul className="app-ui-actions" style={{ listStyle: 'none', padding: 0 }}>
+  return <ul className="report-versions">
     {rows.map(row => <li key={row.id}>
-      <strong>Phiên bản {row.revision}</strong>
-      <p>{trips && 'Chuyến ' + (trips.find(item => item.id === row.tripId)?.number ?? '—') + ' · '}{time(row.createdAt)}</p>
-      <p>{row.complete ? 'Hoàn thành' : 'Chưa hoàn thành'} · {reportStatus[row.status]}</p>
+      <div className="report-version-info">
+        <Icon name="report" size={22} />
+        <div><strong>Phiên bản {row.revision}</strong>
+          <p>{trips && 'Chuyến ' + (trips.find(item => item.id === row.tripId)?.number ?? '—') + ' · '}{time(row.createdAt)}</p>
+        </div>
+      </div>
+      <div className="report-version-state">
+        <span>{row.complete ? 'Hoàn thành' : 'Chưa hoàn thành'}</span>
+        <strong data-status={row.status}>{reportStatus[row.status]}</strong>
+      </div>
+      <div className="report-version-action">{action(row)}</div>
       {row.reviewNote && <p>{row.reviewNote}</p>}
-      {action(row)}
     </li>)}
   </ul>
 }
 
-export function FieldReportContent({ data, serverTime, area = 'all' }) {
+export function FieldReportContent({ data, serverTime, area = 'all', technicianName }) {
+  const technicianLabel = id => technicianName && id === data.report.technicianId ? technicianName : 'KTV #' + id
+  const catalog = useInstallationHardware(area !== 'devices' && !!(data.wiring?.length && data.devices?.some(d => d.sensorBoardCode)))
   const showArea = value => area === 'all' || area === value
   return <>
     {data.tests?.some(t => t.id === data.basisTestId && t.state === 'Simulated') &&
-      <p role="status"><strong>Báo cáo sử dụng dữ liệu mẫu.</strong> Nghiệm thu trên Development có thể tạo liên kết thanh toán thật. Nếu cần kiểm thử thật, hãy trả báo cáo cho KTV.</p>}
-    {showArea('reports') && <>
-    {data.farmName && <p>{data.farmName}</p>}
-    <p>{data.report.complete ? 'Lắp đặt hoàn thành' : 'Lắp đặt chưa hoàn thành'} · {reportStatus[data.report.status]}</p>
-    {data.report.technicianId && <p>KTV #{data.report.technicianId} · {time(data.report.createdAt)}</p>}
-    <p>{data.report.notes}</p>
-    {data.wiring?.length > 0 && <><h3>Chân nối thực tế</h3><ul>{data.wiring.map(row => {
+      <p className="field-report-warning" role="status"><strong>Báo cáo sử dụng dữ liệu mẫu.</strong> Nghiệm thu trên Development có thể tạo liên kết thanh toán thật. Nếu cần kiểm thử thật, hãy trả báo cáo cho KTV.</p>}
+    {showArea('reports') && <div className="field-report">
+    <dl className="field-report__facts">
+      {data.farmName && <div><dt>Nông trại</dt><dd>{data.farmName}</dd></div>}
+      <div><dt>Kết quả lắp đặt</dt><dd>{data.report.complete ? 'Lắp đặt hoàn thành' : 'Lắp đặt chưa hoàn thành'}</dd></div>
+      <div><dt>Trạng thái duyệt</dt><dd>{reportStatus[data.report.status]}</dd></div>
+      <div><dt>Thời điểm gửi{area === 'all' && data.report.technicianId && ' · ' + technicianLabel(data.report.technicianId)}</dt><dd>{time(data.report.createdAt)}</dd></div>
+    </dl>
+    {data.report.notes && <p><strong>Ghi chú của KTV</strong><br />{data.report.notes}</p>}
+    {data.wiring?.length > 0 && <section><h3>Chân nối thực tế ({data.wiring.length})</h3>
+    <div className="field-report__wiring">
+    <div aria-hidden="true"><span>Khu vực</span><span>Cảm biến</span><span>Chân nối</span><span>Gateway</span></div>
+    {data.wiring.map(row => {
       const sensor = data.devices.find(device => device.serialId === row.sensorSerialId)
       const gateway = data.devices.find(device => device.serialId === row.gatewaySerialId)
       const zone = data.zones.find(item => item.id === gateway?.zoneId)
-      return <li key={row.sensorSerialId}>{zone?.name ?? 'Zone'} · {sensor?.name ?? 'Cảm biến'} ({sensor?.serial ?? row.sensorSerialId})
-        {' → '}{row.pin} · Gateway {gateway?.serial ?? row.gatewaySerialId}</li>
-    })}</ul></>}
+      return <div key={row.sensorSerialId}>
+        <strong>{zone?.name ?? 'Zone'}</strong>
+        <div>{sensor?.name ?? 'Cảm biến'}<DeviceIdentifier inline ambiguous label="số sê-ri cảm biến" value={sensor?.serial ?? String(row.sensorSerialId)} /></div>
+        <span><b>{pinLabel(catalog.data?.boards, gateway?.sensorBoardCode, row.pin)}</b></span>
+        <div><small>Gateway</small><DeviceIdentifier inline ambiguous label="số sê-ri Gateway" value={gateway?.serial ?? String(row.gatewaySerialId)} /></div>
+      </div>
+    })}</div></section>}
     {data.cropActions?.length > 0 && <ul>{data.cropActions.map(action => <li key={action.setupId}>
       Thiết bị #{action.setupId} · {action.note}
       {action.latitude != null && ' · ' + action.latitude + ', ' + action.longitude}
@@ -46,8 +70,12 @@ export function FieldReportContent({ data, serverTime, area = 'all' }) {
     {data.report.reason && <p>Nguyên nhân: {data.report.reason}</p>}
     {data.report.reviewNote && <p>Ghi chú xử lý: {data.report.reviewNote}</p>}
     {data.report.proposedReturnVisitAt && <p>Lịch quay lại dự kiến {time(data.report.proposedReturnVisitAt)}</p>}
-    <h3>Ảnh đến trang trại</h3><EvidenceImages vietnamese images={data.arrivalImages} />
-    <h3>Ảnh lắp đặt</h3><EvidenceImages vietnamese images={data.images} />
+    <div className="field-report__photos">
+      {[[ 'Ảnh đến trang trại', data.arrivalImages ], [ 'Ảnh lắp đặt', data.images ]].map(([label, images]) =>
+        <section key={label}><h3>{label} ({images?.length ?? 0})</h3>
+          {images?.length ? <EvidenceImages vietnamese images={images} /> : <p>Chưa có ảnh</p>}
+        </section>)}
+    </div>
     {data.tests?.some(test => test.remediations?.length) && <details>
       <summary>Lịch sử xử lý sự cố</summary>
       {data.tests.flatMap(test => (test.remediations ?? []).map(item => <div key={item.requestId}>
@@ -58,45 +86,18 @@ export function FieldReportContent({ data, serverTime, area = 'all' }) {
         {item.retestNumber && <p>Kiểm thử lại lần {item.retestNumber} · {item.retestStatus === 'Verified' ? 'Đạt' : 'Chưa đạt'}</p>}
         <EvidenceImages vietnamese images={item.images} />
       </div>))}
-    </details>}</>}
+    </details>}</div>}
     {showArea('progress') && <TripProgress trip={data.trip} serverTime={serverTime} archived />}
     {showArea('devices') && <>
-    {data.surveyGeometry && <InstallationBoundarySummary survey={data.surveyGeometry} geometry={data.actualGeometry} devices={data.devices} />}
+    {area === 'devices' && <SnapshotOverview view={reportView(data)} />}
+    {data.surveyGeometry && <InstallationBoundarySummary technicianLabel={technicianLabel} showMap={area !== 'devices'} survey={data.surveyGeometry} geometry={data.actualGeometry} devices={data.devices} />}
     {data.verification && <><h3>Xác minh thông tin khảo sát</h3><VerificationTable verification={data.verification} /></>}
-    <DeviceGroups {...data} />
+    <DeviceGroups {...data} technicianLabel={technicianLabel} />
     <h3>Dự phòng chưa sử dụng khi lập báo cáo</h3>
     <SpareSummary devices={data.devices} />
     <FaultList faults={data.faults} />
     {data.shortages && <ShortageList rows={data.shortages} zones={data.zones} />}
     </>}
-    {showArea('tests') && <ReportTestEvidence tests={data.tests} basisId={data.basisTestId} />}
+    {showArea('tests') && <ReportTestEvidence key={data.report.id} tests={data.tests} basisId={data.basisTestId} />}
   </>
-}
-
-export function ReportTestEvidence({ tests, basisId }) {
-  if (!tests?.length) return <p>Phiên bản báo cáo này chưa có dữ liệu từ lần kiểm thử toàn nông trại.</p>
-  return <>{tests.map(test => {
-    const result = test.results ?? []
-    return <details key={test.id} open={test.id === basisId ? true : undefined}>
-      <summary>Lần {test.number}{test.state === 'Simulated' && ' · Dữ liệu mẫu'}{test.id === basisId && ' · Căn cứ báo cáo'} · {
-        result.length ? result.filter(row => row.status === 'Passed').length + '/' + result.length + ' đạt' : 'Chưa có kết quả'}</summary>
-      {test.snapshot.sampleDevices ? <InventorySampleResults test={test} /> : test.snapshot.zones.map(zone => {
-        const sensors = result.filter(row => row.target.zoneId === zone.id)
-        return <details key={zone.id}><summary>{zone.name} · {sensors.filter(row => row.status === 'Passed').length}/{sensors.length} đạt</summary>
-          {test.snapshot.configurations.filter(version => version.configuration.zoneId === zone.id).map(version => <div key={version.id}>
-            <DeviceIdentifier label="Bộ thu dữ liệu cảm biến" value={version.configuration.sensorGatewaySerial} />
-            <p>Phiên bản cấu hình {version.version} · Bộ thu trên thiết bị bay {version.uavGatewayAcknowledgedAt ? 'đã xác nhận' : 'chưa xác nhận'} · Bộ thu dữ liệu cảm biến {version.sensorGatewayAcknowledgedAt ? 'đã xác nhận' : 'chưa xác nhận'}</p>
-            {version.configuration.sensors.map(sensor => {
-              const entry = sensors.find(row => row.target.setupId === sensor.setupId)
-              return <div key={sensor.setupId}>
-                <DeviceIdentifier label={test.snapshot.channels.find(channel => channel.serialId === sensor.serialId)?.deviceName ?? 'Cảm biến'} value={sensor.serial} />
-                {entry && <p>{entry.status === 'Passed' ? 'Đạt' : 'Chưa đạt'} · {
-                  entry.target.measurements.map(item => measurementLabels[item.measurementCode] ?? item.measurementCode).join(', ')}</p>}
-              </div>
-            })}
-          </div>)}
-        </details>
-      })}
-    </details>
-  })}</>
 }
