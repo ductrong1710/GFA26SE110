@@ -163,7 +163,9 @@ function InstallationJobDetail({ jobId }) {
   const reviewingReturns = canViewField && can(P.INSTALLATIONS_REVIEW) && requestedWork === 'devices' &&
     selected.progress?.outstandingReturns > 0
   const hasWorkLink = canViewField && (currentStep >= 2 || reviewingReturns) && workSections.includes(requestedWork)
-  const viewingStep = viewedStep?.phase === currentStep ? viewedStep.index : currentStep
+  const notificationStep = technicianCanWork && paidJob && requestedWork === 'intake' ? 0
+    : technicianCanWork && paidJob && requestedWork === 'stock' && currentStep >= 1 ? 1 : null
+  const viewingStep = notificationStep ?? (viewedStep?.phase === currentStep ? viewedStep.index : currentStep)
   const showOverview = !paidJob || viewingStep === 0
   const fieldSection = canViewField && (viewingStep >= 2 || reviewingReturns)
   const showStock = !reviewingReturns && paidJob && technicianCanWork && currentStep >= 1 && viewingStep === 1

@@ -92,6 +92,7 @@ export default function AppTopbar({ menuButtonRef, drawerOpen, onOpenMenu }) {
           aria-controls="app-notifications" onClick={() => setPopover(popover === 'notifications' ? null : 'notifications')}><AppIcon name="alert" />{notifications.hasUnread && <span className="app-notification-dot" aria-hidden="true" />}</button>
         {popover === 'notifications' && <section id="app-notifications" className="app-popover app-notification-panel" aria-label="Thông báo">
           <NotificationsPanel notifications={notifications} canViewInstallations={canAny([P.INSTALLATIONS_VIEW])}
+            canWorkOnJobs={canAny([P.INSTALLATIONS_WORK]) && canAny([P.INSTALLATION_JOBS_VIEW])}
             canViewAcceptance={canAny([P.INSTALLATION_ACCEPTANCE_VIEW])} />
         </section>}
       </div>

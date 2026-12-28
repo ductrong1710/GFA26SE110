@@ -484,6 +484,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
           view.canComplete ? 'Lập báo cáo hoàn thành' : 'Lập báo cáo chưa hoàn thành'}</button>}>
       {view.status === 'REWORK' && latest?.reviewNote && <p role="status"><strong>Quản trị viên yêu cầu chỉnh sửa</strong> · {latest.reviewNote}</p>}
       {view.sampleBasis && <p role="status"><strong>Dữ liệu mẫu.</strong> Báo cáo dùng số liệu cảm biến mô phỏng. Thanh toán qua PayOS vẫn dùng tiền thật.</p>}
+      {view.sampleBasis && view.canWork && <DeviceGroups {...view} hideFarm showDeviceMaps={false} />}
       {view.reportReadiness && <>
         <p><strong>{view.canComplete ? 'Đủ điều kiện báo cáo hoàn thành' : view.reportReadiness.reason}</strong></p>
         <dl className="farm-detail-grid">

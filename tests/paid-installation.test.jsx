@@ -6,6 +6,7 @@ import PaidInstallationDossier from '../src/features/installations/components/Pa
 import InstallationJobsPage, { InstallationJobDetailPage } from '../src/features/installations/pages/InstallationJobsPage'
 import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
 import InstallationFieldWork from '../src/features/installations/components/InstallationFieldWork'
+import { DeviceGroups } from '../src/features/installations/components/InstallationDeviceGroups'
 import { api } from '../src/shared/api'
 import { PERMISSIONS as P } from '../src/app/config/permissions'
 
@@ -122,6 +123,38 @@ it('accepts a pending assignment using its revision and does not offer to start 
   expect(request).toHaveBeenCalledWith('/api/installation-jobs/3/assignment-response', {
     method: 'POST', retry: false, body: { expectedRevision: 2, accept: true, reason: null },
   })
+})
+
+it.each([['stock', 1], ['intake', 0]])('opens the %s notification step on an advanced job', async (work, index) => {
+  const job = { id: 3, technicianId: 9, revision: 4, status: 'READY_TO_TRAVEL', lines: [], history: [],
+    acceptanceDeadlineAt: '2090-01-12T02:25:00Z' }
+  const stock = { jobId: 3, jobRevision: 4, jobStatus: job.status, requirements: [], types: [], history: [],
+    report: { version: 2, status: 'Approved', entries: [] } }
+  vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/stock-preparation') ? stock : job)
+  render(<MemoryRouter initialEntries={['/app/installation-jobs/3?work=' + work]}><Routes>
+    <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
+  </Routes></MemoryRouter>)
+  const steps = within(await screen.findByRole('region', { name: 'Tiến trình lắp đặt' })).getAllByRole('button')
+  expect(steps[index].getAttribute('aria-current')).toBe('step')
+  if (work === 'stock') expect(await screen.findByText('Đã xuất kho')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Về bước hiện tại' }))
+  expect(steps[2].getAttribute('aria-current')).toBe('step')
+})
+
+it('separates sensor readings from gateway checks and uses only confirmed actual zone shapes', () => {
+  const rows = ['SENSOR_GATEWAY', 'SENSOR'].map((deploymentRole, i) => ({
+    deploymentRole, lineId: i + 1, serialId: i + 10, zoneId: 3, name: deploymentRole, sku: 'TEST-' + i,
+    serial: 'SN' + i, positionConfirmed: true, passed: i === 1, readings: [], quantity: 1,
+  }))
+  const panel = confirmedOnSite => <DeviceGroups zones={[{ id: 3, name: 'Zone A' }]} devices={rows} requirements={rows}
+    requiresActualBoundary sampleBasis actualGeometry={{ zones: [{ zoneId: 3, shape: { confirmedOnSite, boundary: {} } }] }} />
+  const root = render(panel(true))
+  expect(screen.getByText(/Cảm biến nhận dữ liệu 1\/1/)).toBeTruthy()
+  expect(screen.getByText(/Gateway đang chờ kết nối/)).toBeTruthy()
+  expect(screen.getByText('Đã nhận dữ liệu giả lập')).toBeTruthy()
+  expect(screen.getByText('Ranh giới đã xác nhận')).toBeTruthy()
+  root.rerender(panel(false))
+  expect(screen.getByText(/Cần lưu và xác nhận ranh giới/)).toBeTruthy()
 })
 
 it('shows approved stock and readiness without a technician receipt action', async () => {

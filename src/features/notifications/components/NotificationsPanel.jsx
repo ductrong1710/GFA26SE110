@@ -92,7 +92,17 @@ function consultationLink(subject, message) {
     return message?.match(/^Bạn được phân công tư vấn lại hồ sơ tư vấn #([1-9][0-9]*)\b/)?.[1]
 }
 
-export default function NotificationsPanel({ notifications, canViewInstallations = false, canViewAcceptance = false, page }) {
+function technicianJobPath(subject, message) {
+  const assignment = subject === 'Phân công lắp đặt'
+  const allocation = ['Đã cấp mã thiết bị, chờ nhận tại kho', 'Đã từ chối yêu cầu cấp phát', 'Đã hủy cấp phát trước khi nhận'].includes(subject)
+  if (!assignment && !allocation) return null
+  const id = assignment ? message?.match(/^Bạn được giao nhiệm vụ lắp đặt #([1-9]\d*)(?=\.|$)/)?.[1]
+    : message?.match(/^Nhiệm vụ #([1-9]\d*) · /)?.[1]
+  if (!id || Number(id) > 2147483647) return null
+  return '/app/installation-jobs/' + id + (assignment ? '?work=intake' : '?work=stock')
+}
+
+export default function NotificationsPanel({ notifications, canViewInstallations = false, canWorkOnJobs = false, canViewAcceptance = false, page }) {
   const { hasUnread, markRead, pending, mutationError, loading, error, cursor, loadMore, retry } = notifications
   const [menu, setMenu] = useState(false)
   const list = useRef(null)
@@ -212,6 +222,7 @@ export default function NotificationsPanel({ notifications, canViewInstallations
       const target = apiPath || paymentLink || ((balancePath || contractId) && '/app/rental-contracts/electronic/' + (balancePath || contractId))
         || (conversionId && '/app/crop-conversions/' + conversionId)
         || (stockRequestId && '/app/inventory/stock-requests/' + stockRequestId)
+        || (canWorkOnJobs && technicianJobPath(subject, n.message))
         || (acceptanceJobId && '/app/installation-jobs/' + acceptanceJobId + '/acceptance')
         || (stockJobId && '/app/installation-jobs/' + stockJobId)
         || (installationRequestId && canViewInstallations && '/app/installation-requests/' + installationRequestId)

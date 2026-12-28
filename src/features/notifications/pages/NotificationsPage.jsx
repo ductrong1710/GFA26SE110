@@ -20,6 +20,7 @@ export default function NotificationsPage() {
     <Breadcrumb current="Thông báo" />
     <NotificationsPanel notifications={notifications} page={{ search, setSearch, group, setGroup }}
       canViewInstallations={canAny([P.INSTALLATIONS_VIEW])}
+      canWorkOnJobs={canAny([P.INSTALLATIONS_WORK]) && canAny([P.INSTALLATION_JOBS_VIEW])}
       canViewAcceptance={canAny([P.INSTALLATION_ACCEPTANCE_VIEW])} />
   </section>
 }
