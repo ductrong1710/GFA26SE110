@@ -510,6 +510,41 @@ for (const screen of ['technician', 'report', 'acceptance']) {
   })
 }
 
+test('Admin compares report wiring and archived readings without expanding rows', async ({ page }, info) => {
+  const { view, pageErrors } = await setup(page, info, 1440, { id: 1, fullName: 'Admin', roles: ['FarmAdministrator'] })
+  const report = { id: 9, revision: 1, status: 'PENDING', complete: true, createdAt: timestamp, tripId: 1, technicianId: 8 }
+  const gateway = { ...rows[3], sensorBoardCode: 'NODEMCU_V2_ESP12E', serial: 'PILOT-SENSOR-GW-01-123-0001' }
+  const sensor = { ...rows[2], setupId: 8, zoneId: 11, serial: 'PILOT-DHT11-01-123-0002', name: 'Cảm biến DHT11 – nhiệt độ và độ ẩm' }
+  const snapshot = { zones: [zones[1]], configurations: [{ id: 1, version: 4,
+    configuration: { zoneId: 11, sensorGatewaySerial: gateway.serial, sensors: [sensor] } }],
+    channels: [{ id: 1, serialId: 3, deviceName: sensor.name, unit: '%' }, { id: 2, serialId: 3, unit: '°C' }] }
+  const tests = [2, 1].map(id => ({ id, number: id, state: 'Simulated', snapshot, preparedAt: timestamp,
+    results: [{ target: { ...sensor, measurements: [{ channelId: 1, measurementCode: 'air_humidity' }, { channelId: 2, measurementCode: 'air_temperature' }] },
+      status: 'Passed', observations: [{ channelId: 1, value: 62 + id, measuredAt: timestamp }, { channelId: 2, value: 26.5, measuredAt: timestamp }] }] }))
+  view.reports = [report]
+  view.canReview = true
+  view.status = 'REPORT_SUBMITTED'
+  await page.route('**/api/admin/installation-reports/41/9', route => route.fulfill({ json: { success: true, data: report } }))
+  await page.route('**/field-work/reports/9', route => route.fulfill({ json: { success: true, data: {
+    ...view, report, trip, farmName: 'Farm A', images: [], arrivalImages: [], tests, basisTestId: 2,
+    devices: [sensor, gateway], wiring: [{ sensorSerialId: 3, gatewaySerialId: 4, pin: 'GPIO4' }],
+  } } }))
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/app/installation-reports/41/9?view=reports')
+    await expect(page.getByText('D2 · GPIO4')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Duyệt kỹ thuật' })).toBeEnabled()
+    await page.locator('.field-report').screenshot({ path: info.outputPath('wiring-' + width + '.png') })
+    await page.getByRole('button', { name: 'Kết quả kiểm thử' }).click()
+    await expect(page.getByText('64 %')).toBeVisible()
+    await page.locator('.report-tests').screenshot({ path: info.outputPath('tests-' + width + '.png') })
+    await page.getByRole('button', { name: 'Lần 1', exact: true }).click()
+    await expect(page.getByText('63 %')).toBeVisible()
+    await expect(page.getByText('64 %')).toHaveCount(0)
+  }
+  expect(pageErrors).toEqual([])
+})
+
 test('Admin notifications open the matching report and gateway alert', async ({ page }, info) => {
   const { view, pageErrors } = await setup(page, info, 1440, { id: 1, fullName: 'Admin', roles: ['FarmAdministrator'] })
   const report = { id: 9, revision: 1, status: 'PENDING', complete: true, createdAt: timestamp, tripId: 1 }
