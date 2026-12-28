@@ -1,3 +1,38 @@
+.management-dialog.sample-confirm {
+  width: min(580px, calc(100vw - 28px));
+  overflow-wrap: anywhere;
+}
+.sample-confirm > header { align-items: flex-start; }
+.sample-confirm > header h2 { font-weight: 700; }
+.sample-confirm > header p { margin: 4px 0 0; font-size: 14px; color: #50655c; }
+.sample-confirm > header button { flex-shrink: 0; font-size: 20px; }
+.sample-confirm-body {
+  padding: 20px 24px;
+  display: grid;
+  gap: 14px;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.sample-confirm-body p { margin: 0; }
+.sample-confirm-note {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 10px;
+  background: #eef5ff;
+  color: #224c78;
+  padding: 14px 16px;
+  border-radius: 10px;
+}
+.sample-confirm-note svg { margin-top: 2px; }
+.sample-confirm-note p { margin-top: 4px; font-size: 14px; }
+.sample-confirm-payment { background: #fff5df; color: #774609; }
+.sample-confirm > footer { background: white; }
+@media (max-width: 540px) {
+  .sample-confirm-body { padding: 16px 18px; gap: 12px; }
+  .sample-confirm-note { padding: 12px; gap: 8px; }
+  .sample-confirm > footer { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+  .sample-confirm > footer button { white-space: normal; height: auto; }
+}
 .sample-overview.installation-test-overview {
   background: #f5f8fc;
   border: 1px solid #dbe5f3;

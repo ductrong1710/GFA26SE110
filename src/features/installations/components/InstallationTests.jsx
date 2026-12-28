@@ -266,14 +266,29 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
     {sandbox && <p>
       Mô phỏng kiểm thử toàn nông trại với 4 cảm biến DHT11. Dữ liệu chỉ lưu trong cơ sở dữ liệu thử nghiệm.
     </p>}
-    {confirmSample && <ManagementDialog title="Tạo dữ liệu mẫu" closeLabel="Đóng" onClose={() => !pending && setConfirmSample(false)}>
-      <p>Ghi một lượt kiểm thử mô phỏng cho công việc #{jobId} vào cơ sở dữ liệu hiện tại theo cấu hình cảm biến đã lưu.</p>
-      <p>Bạn có thể lập và gửi báo cáo cho quản trị viên. Nếu bật nghiệm thu mẫu trên Development, chủ trại có thể thanh toán bằng tiền thật. Dữ liệu mẫu không chứng minh đã bay hoặc cấp quyền vận hành.</p>
-      <div className="app-ui-actions">
+    {confirmSample && <ManagementDialog className="sample-confirm" title="Tạo dữ liệu mẫu"
+      description={[`Công việc #${jobId}`, farmName || attempt?.snapshot.farmName].filter(Boolean).join(' · ')}
+      closeLabel="Đóng" closeDisabled={pending} onClose={() => !pending && setConfirmSample(false)}>
+      <div className="sample-confirm-body">
+        <p>Hệ thống sẽ tạo và lưu một lượt kiểm thử mô phỏng theo cấu hình cảm biến đã lưu của công việc này.</p>
+        <div className="sample-confirm-note">
+          <Icon name="sensor" size={20} />
+          <div><strong>Dữ liệu cảm biến giả lập</strong>
+            <p>Bạn có thể dùng số đo để lập và gửi báo cáo cho quản trị viên. Dữ liệu này không chứng minh UAV đã bay hoặc được cấp quyền vận hành.</p>
+          </div>
+        </div>
+        <div className="sample-confirm-note sample-confirm-payment">
+          <Icon name="info" size={20} />
+          <div><strong>Lưu ý về thanh toán</strong>
+            <p>Tạo dữ liệu mẫu không phát sinh giao dịch. Nếu bật nghiệm thu mẫu trên Development, chủ trại vẫn có thể thanh toán bằng <b>tiền thật</b>.</p>
+          </div>
+        </div>
+      </div>
+      <footer>
         <button type="button" className="app-ui-button" disabled={pending} onClick={() => setConfirmSample(false)}>Hủy</button>
         <button type="button" className="app-ui-button app-ui-button--primary" disabled={pending || !sampleAvailable}
           onClick={createSamples}>{pending ? 'Đang lưu…' : 'Tạo và lưu vào công việc'}</button>
-      </div>
+      </footer>
     </ManagementDialog>}
     {error && <p role="alert">{error}</p>}
     {query.data != null && !attempt && <p>Chưa có lần kiểm thử.</p>}
