@@ -491,26 +491,12 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       {view.status === 'REWORK' && latest?.reviewNote && <p role="status"><strong>Quản trị viên yêu cầu chỉnh sửa</strong> · {latest.reviewNote}</p>}
       {view.sampleBasis && <p role="status"><strong>Dữ liệu mẫu.</strong> Báo cáo dùng số liệu cảm biến mô phỏng. Thanh toán qua PayOS vẫn dùng tiền thật.</p>}
       {view.sampleBasis && view.canWork && <DeviceGroups {...view} hideFarm showDeviceMaps={false} />}
-      {view.reportReadiness && <>
-        <p><strong>{view.canComplete ? 'Đủ điều kiện báo cáo hoàn thành' : reportReason(view)}</strong></p>
-        <dl className="farm-detail-grid">
-          <div><dt>Đã xác nhận lắp đặt</dt><dd>{view.reportReadiness.installed}/{view.requirements.reduce((total, row) => total + row.quantity, 0)} thiết bị</dd></div>
-          <div><dt>Kiểm thử toàn nông trại</dt><dd>{view.reportReadiness.total != null
-            ? view.reportReadiness.passed + '/' + view.reportReadiness.total + ' cảm biến đạt' : 'Chưa có kết quả'}</dd></div>
-        </dl>
-        {view.reportReadiness.unresolved > 0 && <p><strong>{view.reportReadiness.unresolved} cảm biến chưa đạt trong lần kiểm thử mới nhất</strong></p>}
-        <details><summary>Lịch sử xử lý sự cố</summary>
-          <p>Sửa chữa {view.reportReadiness.repairs} · Thay thế {view.reportReadiness.replacements}
-            {' · Từng ghi nhận chưa khắc phục '}{view.reportReadiness.historicalUnresolved ?? 0}</p>
-        </details>
-        {view.canWork && view.reportReadiness.workArea && <button className={button} type="button"
-          onClick={() => goToWork(view.reportReadiness.workArea)}>{view.reportReadiness.workArea === 'tests' ? 'Mở kiểm thử' : 'Mở thiết bị'}</button>}
-      </>}
+      {view.reportReadiness && <ReportReadiness view={view} goToWork={goToWork} />}
       {view.canWork && reportable && view.canComplete && missingVerification && <p role="status">Hoàn tất các mục xác minh bắt buộc trước khi gửi báo cáo hoàn chỉnh.</p>}
       {view.reports.length ? <ReportVersionList rows={view.reports} trips={view.trips} action={row =>
         view.canReview ? <Link className={button} to={'/app/installation-reports/' + job.id + '/' + row.id}>Xem báo cáo</Link>
           : <button className={button} type="button" onClick={() => setReportId(row.id)}>Xem báo cáo</button>} />
-        : <p>Chưa có báo cáo đã gửi.</p>}
+        : <p className="installation-report-empty">Chưa có báo cáo đã gửi.</p>}
     </SectionCard>}
 
     {reportId != null && !dialog && <ManagementDialog title="Báo cáo lắp đặt" onClose={() => setReportId(null)} closeLabel="Đóng">
@@ -524,6 +510,32 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
     {dialog && !['boundary', 'verification', 'finish-return'].includes(dialog.type) && <FieldDialog key={dialog.type + ':' + (dialog.data?.serialId ?? '')} {...{ dialog, view, pending, error, change }}
       close={() => setDialog(null)} />}
   </>
+}
+
+function ReportReadiness({ view, goToWork }) {
+  const { reportReadiness: ready, sampleBasis, canComplete } = view
+  const required = view.requirements.reduce((sum, line) => sum + line.quantity, 0)
+  const message = canComplete ? 'Đủ điều kiện báo cáo hoàn thành' : reportReason(view)
+  return <div className="installation-readiness">
+    <div className={canComplete ? 'report-notice complete' : 'report-notice'}>
+      {message && <strong>{message}</strong>}
+      {view.canWork && ready.workArea && <button className={button} type="button"
+        onClick={() => goToWork(ready.workArea)}>{ready.workArea === 'tests' ? 'Mở kiểm thử' : 'Mở thiết bị'}</button>}
+    </div>
+    <dl className="report-counts">
+      <div><dt>Đã xác nhận lắp đặt</dt><dd><strong>{ready.installed}/{required}</strong> thiết bị</dd></div>
+      <div><dt>{sampleBasis ? 'Dữ liệu giả lập' : 'Kiểm thử toàn nông trại'}</dt>
+        <dd>{ready.total != null ? <><strong>{ready.passed}/{ready.total}</strong> {sampleBasis ? 'cảm biến nhận dữ liệu mẫu' : 'cảm biến đạt'}</> : 'Chưa có kết quả'}</dd>
+      </div>
+    </dl>
+    {ready.unresolved > 0 && <p className="report-unresolved">{ready.unresolved} cảm biến chưa đạt trong lần kiểm thử mới nhất</p>}
+    <h3>Lịch sử xử lý sự cố</h3>
+    <dl className="report-incident-counts">
+      <div><dt>Sửa chữa</dt><dd>{ready.repairs ?? 0}</dd></div>
+      <div><dt>Thay thế</dt><dd>{ready.replacements ?? 0}</dd></div>
+      <div><dt>Từng ghi nhận chưa khắc phục</dt><dd>{ready.historicalUnresolved ?? 0}</dd></div>
+    </dl>
+  </div>
 }
 
 function reportReason(view) {

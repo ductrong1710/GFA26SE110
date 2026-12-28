@@ -13,16 +13,20 @@ const isSensor = device => device.deploymentRole === 'SENSOR' || (!device.deploy
 const received = device => device.positionConfirmed && (device.passed ||
   device.readings?.some(reading => reading.value != null && reading.measuredAt))
 
-function deviceStatus(device, sample) {
+function DeviceStatus({ device, sample }) {
   if (!device.positionConfirmed) return null
   if (device.deploymentRole === 'SENSOR_GATEWAY') {
-    if (device.passed) return 'Gateway đã kiểm tra đạt'
-    return sample ? 'Gateway đang chờ kết nối · Dữ liệu giả lập chỉ áp dụng cho cảm biến.'
-      : 'Gateway đang chờ kết nối hoặc xác nhận cấu hình. Xem trạng thái trong mục Thiết bị.'
+    if (device.passed) return <StatusBadge status="SUCCESS" label="Gateway đã kiểm tra đạt" />
+    return <>
+      <StatusBadge status="PENDING" label={sample ? 'Gateway đang chờ kết nối' : 'Gateway đang chờ kết nối hoặc xác nhận cấu hình'} />
+      <small>{sample ? 'Dữ liệu giả lập chỉ áp dụng cho cảm biến.' : 'Xem trạng thái trong mục Thiết bị.'}</small>
+    </>
   }
   if (!isSensor(device)) return null
-  if (device.passed) return sample ? 'Đã nhận dữ liệu giả lập' : 'Đã kiểm tra đạt'
-  return received(device) ? 'Đã nhận dữ liệu · Chưa đạt kiểm thử' : 'Cảm biến đang chờ dữ liệu'
+  if (device.passed) return sample ? <StatusBadge status="INFO" label="Đã nhận dữ liệu giả lập" />
+    : <StatusBadge status="SUCCESS" label="Đã kiểm tra đạt" />
+  return received(device) ? <StatusBadge status="FAILED" label="Đã nhận dữ liệu · Chưa đạt kiểm thử" />
+    : <StatusBadge status="PENDING" label="Cảm biến đang chờ dữ liệu" />
 }
 
 export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSetup, onFault, remoteSetupSerialIds, requiresActualBoundary,
@@ -62,11 +66,13 @@ export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSet
       </div>
       <DataTable vietnamese rows={rows.map(row => ({ ...row, id: row.serialId }))} columns={[
         { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' }, { key: 'serial', header: 'Số sê-ri' },
-        ...(!isFarm ? [{ key: 'positionConfirmed', header: 'Vị trí lắp đặt', render: (value, row) => <>
-          <StatusBadge status={value ? 'APPROVED' : 'PENDING'} label={positionStatus(row)} />
-          {zone.boundary && hasPosition(row) && !isPointInsidePolygon(row, zone.boundary) && <p>Vị trí nằm ngoài ranh giới thực tế</p>}
-          {row.positionConfirmed && (isSensor(row) || row.deploymentRole === 'SENSOR_GATEWAY') && <p>{deviceStatus(row, sample)}</p>}
-        </> }] : []),
+        ...(!isFarm ? [{ key: 'positionConfirmed', header: 'Vị trí lắp đặt và kiểm thử', render: (value, row) =>
+          <div className="installation-device-states">
+            <StatusBadge status={value ? 'SUCCESS' : 'PENDING'} label={positionStatus(row)} />
+            {zone.boundary && hasPosition(row) && !isPointInsidePolygon(row, zone.boundary) &&
+              <StatusBadge status="ERROR" label="Vị trí nằm ngoài ranh giới thực tế" />}
+            <DeviceStatus device={row} sample={sample} />
+          </div> }] : []),
         ...(isFarm ? [{ key: 'details', header: 'Chi tiết', render: (_, row) =>
           <FarmDeviceDetails key={row.serialId} device={row} {...{ farmBoundary, showDeviceMaps }} /> }] : []),
         ...(onFault || (!isFarm && onSetup) || (isFarm && onSetup && rows.some(device => farmSetupSerials.includes(device.serial))) ? [{ key: 'actions', header: 'Thao tác', render: (_, row) => <div className="app-ui-actions">

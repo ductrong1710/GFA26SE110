@@ -186,11 +186,16 @@ it('separates sensor readings from gateway checks and uses only confirmed actual
     requiresActualBoundary sampleBasis actualGeometry={{ zones: [{ zoneId: 3, shape: { confirmedOnSite, boundary: {} } }] }} />
   const root = render(panel(true))
   expect(screen.getByText(/Cảm biến nhận dữ liệu 1\/1/)).toBeTruthy()
-  expect(screen.getByText(/Gateway đang chờ kết nối/)).toBeTruthy()
-  expect(screen.getByText('Đã nhận dữ liệu giả lập')).toBeTruthy()
+  expect(screen.getAllByText('Đã xác nhận').every(label => label.dataset.tone === 'success')).toBe(true)
+  expect(screen.getByText(/Gateway đang chờ kết nối/).dataset.tone).toBe('warning')
+  expect(screen.getByText('Đã nhận dữ liệu giả lập').dataset.tone).toBe('info')
   expect(screen.getByText('Ranh giới đã xác nhận')).toBeTruthy()
   root.rerender(panel(false))
   expect(screen.getByText(/Cần lưu và xác nhận ranh giới/)).toBeTruthy()
+  root.rerender(<DeviceGroups zones={[{ id: 3, name: 'Zone A' }]} requirements={rows}
+    devices={[{ ...rows[0], positionConfirmed: false }, { ...rows[1], passed: false, readings: [{ value: 0, measuredAt: '2026-01-01' }] }]} />)
+  expect(screen.getByText('Chưa xác nhận').dataset.tone).toBe('warning')
+  expect(screen.getByText(/Chưa đạt kiểm thử/).dataset.tone).toBe('danger')
   root.rerender(<DeviceGroups zones={[{ id: 3, name: 'Zone A' }]} devices={rows} requirements={rows}
     requiresActualBoundary boundaryProgress={{ complete: true, confirmedZoneIds: [3] }} />)
   expect(screen.getByText('Ranh giới đã xác nhận')).toBeTruthy()
