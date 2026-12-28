@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import { AddDeviceDialog } from '../src/features/inventory/components/AddDeviceDialog'
 import { ImportDialog } from '../src/features/inventory/components/InventoryImportDialog'
+import InventoryWorkbookImport from '../src/features/inventory/components/InventoryWorkbookImport'
 import DevicePublicationDialog from '../src/features/settings/components/DevicePublicationDialog'
 import InventoryLedger from '../src/features/inventory/components/InventoryLedger'
 import { api } from '../src/shared/api'
@@ -13,6 +14,31 @@ const receipt = { id: 7, quantity: 2, purchaseTotalVnd: '1999999999999999998',
 const fill = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
 const click = name => fireEvent.click(screen.getByRole('button', { name }))
 const submit = () => click('Xác nhận nhập kho')
+
+it('requires a fresh acknowledgment before confirming duplicate Excel rows', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }))
+  const preview = { categories: [], products: [], serials: [], validDevices: 2, totalDevices: 2, totalPurchaseVnd: '2000',
+    issues: [], warnings: ['Trùng phiếu NK1'], confirmationKey: 'reviewed' }
+  const request = vi.spyOn(api, 'request').mockResolvedValueOnce(preview).mockResolvedValueOnce(preview).mockResolvedValueOnce({ receipts: [] })
+  render(<InventoryWorkbookImport run={fn => fn()} onImported={vi.fn()} />)
+  const select = () => fireEvent.change(screen.getByLabelText('Tệp Excel'), { target: { files: [new File([], 'test.xlsx')] } })
+  select()
+  click('Kiểm tra dữ liệu')
+  await screen.findByText('Trùng phiếu NK1')
+  const confirm = () => screen.getByRole('button', { name: 'Xác nhận nhập kho' })
+  expect(confirm().disabled).toBe(true)
+  fireEvent.click(screen.getByRole('checkbox'))
+  expect(confirm().disabled).toBe(false)
+  select()
+  click('Kiểm tra dữ liệu')
+  await screen.findByText('Trùng phiếu NK1')
+  expect(confirm().disabled).toBe(true)
+  fireEvent.click(screen.getByRole('checkbox'))
+  submit()
+  await screen.findByText('Đã nhập kho thành công.')
+  expect(request.mock.calls.at(-1)[1].body.get('confirmationKey')).toBe('reviewed')
+})
 function open(locked = true) {
   const props = { onClose: vi.fn(), onSaved: vi.fn() }
   render(<MemoryRouter>{locked ? <AddDeviceDialog product={product} {...props} />
@@ -22,7 +48,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   HTMLDialogElement.prototype.close = vi.fn()
 })
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 it.each([true, false])('uses one quantity receipt without SKU metadata, locked=%s', async locked => {
   const request = vi.spyOn(api, 'request').mockResolvedValueOnce(7).mockResolvedValueOnce(receipt)

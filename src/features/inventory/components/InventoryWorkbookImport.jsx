@@ -5,6 +5,7 @@ import { measurementLabels } from '../../installations/api/installationHardware'
 import { DataTable } from '../../../shared/ui'
 
 const imports = '/api/admin/inventory/imports'
+const roles = { SENSOR: 'Cảm biến', SENSOR_GATEWAY: 'Gateway cảm biến', UAV_GATEWAY: 'Gateway UAV', UAV: 'Máy bay UAV', OTHER: 'Khác' }
 const money = amount => amount == null ? '—' : BigInt(amount).toLocaleString('vi-VN') + ' ₫'
 const sheets = [
   { name: 'Danh_Muc', key: 'categories', columns: [{ key: 'code', header: 'Mã danh mục' }, { key: 'name', header: 'Tên danh mục' }] },
@@ -12,7 +13,7 @@ const sheets = [
     { key: 'title', header: 'Tên sản phẩm' },
     { key: 'image', header: 'Ảnh trong tệp', render: image => image
       ? <img alt="Ảnh sản phẩm" width="56" height="56" style={{ objectFit: 'contain' }} src={`data:${image.contentType};base64,${image.dataBase64}`} /> : '—' },
-    { key: 'deploymentRole', header: 'Loại thiết bị' }, { key: 'driverCode', header: 'Loại cảm biến' },
+    { key: 'deploymentRole', header: 'Loại thiết bị', render: role => roles[role] ?? role }, { key: 'driverCode', header: 'Loại cảm biến' },
     { key: 'measurements', header: 'Chức năng đo', render: measurements => measurements.map(code => measurementLabels[code] ?? code).join(' · ') || '—' },
     { key: 'description', header: 'Mô tả' }, { key: 'technicalSpecifications', header: 'Thông số kỹ thuật' }] },
   { name: 'Nhap_Kho', key: 'serials', columns: [
@@ -55,10 +56,19 @@ function WorkbookPreview({ preview }) {
 export default function InventoryWorkbookImport({ run, busy, onImported, onSaved }) {
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState(null)
+  const [acknowledged, setAcknowledged] = useState(false)
   const [result, setResult] = useState(null)
   const upload = confirm => run(async () => {
+    if (!confirm) {
+      setPreview(null)
+      setAcknowledged(false)
+    }
     const body = new FormData()
     body.append('file', file)
+    if (confirm && preview?.warnings?.length) {
+      if (!acknowledged || !preview.confirmationKey) return
+      body.append('confirmationKey', preview.confirmationKey)
+    }
     const data = await api.request(imports + '/excel' + (confirm ? '' : '/preview'), { method: 'POST', body, toast: false })
     if (confirm) {
       setResult(data)
@@ -85,13 +95,24 @@ export default function InventoryWorkbookImport({ run, busy, onImported, onSaved
     <button type="button" className="app-ui-button" disabled={busy} onClick={download}>Tải Excel mẫu</button>
     <p>Với cảm biến, chọn DriverCode ở cột F của San_Pham. Cột G tự điền chức năng đo tương ứng.</p>
     <p>Cột D (Hình ảnh) của San_Pham không bắt buộc. Chèn một ảnh PNG hoặc JPEG dạng “Đặt trên ô”, góc trên trái trong cột D cùng dòng SKU. Để trống để giữ ảnh hiện có.</p>
-    <p>Với SKU đã có, chỉ điền Nhap_Kho. Mỗi dòng gồm SKU, mã lô, số lượng, đơn giá và ngày nhập. Các dòng cùng ngày tạo một phiếu. Với SKU mới, điền thêm San_Pham và khai báo danh mục mới ở Danh_Muc nếu cần. Tối đa 500 thiết bị và 1,5 MB mỗi tệp. Mã nội bộ được cấp khi xác nhận.</p>
-    <label>Tệp Excel<input type="file" accept=".xlsx" disabled={busy} onChange={event => { setFile(event.target.files[0]); setPreview(null) }} /></label>
+    <p><strong>Nhập thêm sản phẩm đã có</strong> — Chỉ điền Nhap_Kho. Chọn SKU ở cột A và đối chiếu tên sản phẩm ở cột H.</p>
+    <p><strong>Thêm sản phẩm mới</strong> — Điền San_Pham, chọn danh mục ở cột B rồi chọn SKU mới trong Nhap_Kho. Chỉ điền Danh_Muc khi tạo danh mục mới.</p>
+    <p>Tải lại mẫu để cập nhật danh sách từ kho. Mỗi dòng nhập cần SKU, mã lô, số lượng, đơn giá và ngày nhập. Các dòng cùng ngày tạo một phiếu. Tối đa 500 thiết bị và 1,5 MB mỗi tệp. Mã nội bộ được cấp khi xác nhận.</p>
+    <label>Tệp Excel<input type="file" accept=".xlsx" disabled={busy} onChange={event => { setFile(event.target.files[0]); setPreview(null); setAcknowledged(false) }} /></label>
     <button type="button" className="app-ui-button" disabled={!file || busy} onClick={() => upload(false)}>Kiểm tra dữ liệu</button>
     {busy && <p role="status">Đang xử lý tệp Excel…</p>}
     {preview && <>
       <WorkbookPreview preview={preview} />
-      <button type="button" className="app-ui-button app-ui-button--primary" disabled={busy || !preview.validDevices || preview.issues.length > 0}
+      {preview.warnings?.length > 0 && <section className="app-ui-section-card app-ui-card-body">
+        <strong role="alert">Có thể nhập trùng hàng</strong>
+        <ul>{preview.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
+        <label><input type="checkbox" checked={acknowledged} disabled={busy}
+          onChange={event => setAcknowledged(event.target.checked)} />
+          Tôi đã kiểm tra và muốn nhập thêm toàn bộ số lượng trong tệp, kể cả các dòng trùng.
+        </label>
+      </section>}
+      <button type="button" className="app-ui-button app-ui-button--primary" disabled={busy || !preview.validDevices || preview.issues.length > 0 ||
+        (preview.warnings?.length > 0 && (!acknowledged || !preview.confirmationKey))}
         onClick={() => upload(true)}>Xác nhận nhập kho</button>
     </>}
   </div>
