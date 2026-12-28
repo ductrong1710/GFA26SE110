@@ -6,6 +6,8 @@
 }
 
 .installation-request-detail > .smartfarm-breadcrumb { margin: 0; }
+.installation-request-back { display: inline-flex; align-items: center; gap: 6px; justify-self: start; color: var(--ui-primary); }
+.installation-request-back:hover { text-decoration: underline; }
 .installation-request-tab-content { display: grid; gap: var(--request-gap); }
 .installation-request-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn { color: var(--ui-primary); font-weight: 700; }
 .installation-request-tabs .ant-tabs-ink-bar { background: var(--ui-primary); }
@@ -32,8 +34,7 @@
 }
 .installation-request-card-icon { width: 30px; height: 30px; }
 
-.installation-request-summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; }
-.installation-request-summary > .app-ui-card-header { border: 0; background: transparent; }
+.installation-request-summary { container-type: inline-size; }
 .installation-request-summary .installation-request-card-icon { width: 36px; height: 36px; }
 .installation-request-facts {
   display: grid;
@@ -44,12 +45,6 @@
 .installation-request-facts > div { min-width: 0; overflow-wrap: anywhere; }
 .installation-request-facts dt { color: var(--ui-muted); font-size: 13px; }
 .installation-request-facts dd { margin: 3px 0 0; font-weight: 650; }
-.installation-request-summary .installation-request-facts {
-  grid-template-columns: minmax(80px, .75fr) minmax(0, 1.2fr) repeat(2, minmax(0, 1fr));
-  gap: 0;
-}
-.installation-request-summary .installation-request-facts > div { padding-inline: 16px; }
-.installation-request-summary .installation-request-facts > div + div { border-inline-start: 1px solid var(--ui-border); }
 
 .installation-request-workspace,
 .installation-request-context,
@@ -119,12 +114,6 @@
 .installation-request-saved-trip dl { margin-top: 8px; }
 .installation-assignment-route dd, .installation-request-saved-trip dd { margin: 0; font-weight: 600; }
 
-@media (max-width: 1100px) {
-  .installation-request-summary { grid-template-columns: minmax(0, 1fr); }
-  .installation-request-summary > .app-ui-card-header { border-bottom: 1px solid var(--ui-border); background: var(--ui-page); }
-  .installation-request-summary .installation-request-facts > div:first-child { padding-inline-start: 0; }
-  .installation-request-summary .installation-request-facts > div:last-child { padding-inline-end: 0; }
-}
 
 @media (max-width: 820px) {
   .installation-assignment-planning, .installation-request-context { grid-template-columns: minmax(0, 1fr); }
@@ -135,9 +124,6 @@
 @media (max-width: 520px) {
   .installation-request-detail { --request-card-padding: 14px; --request-gap: 12px; }
   .installation-request-heading .app-ui-page-title { font-size: 23px; }
-  .installation-request-summary .installation-request-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
-  .installation-request-summary .installation-request-facts > div { padding: 0; }
-  .installation-request-summary .installation-request-facts > div + div { border: 0; }
   .installation-assignment-actions .app-ui-button { flex: 1 0 auto; min-height: 44px; }
 }
 
@@ -150,16 +136,25 @@
 .installation-request-sheet .installation-request-summary { border: 0; border-bottom: 1px solid var(--ui-border); border-radius: 0; }
 .installation-request-progress { padding: 6px 0 22px; border-bottom: 1px solid var(--ui-border); }
 .installation-request-steps li[aria-current='step'] .installation-request-step-dot { border-width: 5px; }
-.installation-request-sheet .installation-request-summary > .app-ui-card-header { background: transparent; border: 0; }
-.installation-request-summary .installation-request-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 0; }
-.installation-request-summary .installation-request-facts dd { display: flex; align-items: center; gap: 7px; color: var(--ui-text); }
+.installation-request-sheet .installation-request-summary > .app-ui-card-header {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  align-items: center;
+}
+.installation-request-sheet .installation-request-summary > .app-ui-card-body { padding: 18px 0 22px; }
+.installation-request-summary .installation-request-facts { gap: 16px 20px; }
+.installation-request-summary .installation-request-facts dd { display: flex; align-items: center; gap: 7px; min-height: 30px; color: var(--ui-text); }
 .installation-request-summary [data-status='READY_TO_ASSIGN'] { --ui-tone: var(--ui-warning); --ui-tone-bg: var(--ui-warning-bg); }
 .installation-request-fact-icon { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border-radius: 50%; background: var(--ui-success-bg); color: var(--ui-primary); }
-@media (min-width: 1101px) {
-  .installation-request-summary .installation-request-facts { grid-template-columns: 1fr 1fr 1.5fr minmax(118px, 1fr); }
-  .installation-request-summary .installation-request-facts > div:first-child { border-inline-start: 1px solid var(--ui-border); }
+@container (min-width: 860px) {
+  .installation-request-summary .installation-request-facts { grid-template-columns: 1fr 1fr 1fr minmax(250px, 1fr); }
+  .installation-request-summary .installation-request-facts > div + div { border-inline-start: 1px solid var(--ui-border); padding-inline-start: 20px; }
 }
-.installation-request-summary-actions { display: flex; justify-content: flex-end; grid-column: 1 / -1; gap: 8px; padding: 12px 0; }
+@container (max-width: 490px) {
+  .installation-request-summary .installation-request-facts { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .installation-request-summary .app-ui-actions, .installation-request-summary .app-ui-button { width: 100%; justify-content: center; }
+}
 .installation-request-sheet .installation-request-assignment { border: 0; }
 .installation-request-sheet .installation-request-assignment > .app-ui-card-body { padding-inline: 0; }
 .installation-assignment-destination a { justify-self: start; }
