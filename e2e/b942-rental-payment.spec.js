@@ -14,6 +14,54 @@ const periods = zones.map((zone, index) => ({
 }))
 
 for (const width of [1440, 768, 390]) {
+  test('Paid sample contract layout at ' + width, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 940 })
+    const user = { id: 1, fullName: 'Admin kiểm thử', roles: ['FarmAdministrator'] }
+    const document = { version: 1, acceptedAt: startsAt, publishedAt: startsAt, termsVersionId: 1 }
+    let activated = false
+    await page.addInitScript(actor => localStorage.setItem('smartfarm.api.session',
+      JSON.stringify({ user: actor, accessToken: 'fixture', refreshToken: 'fixture' })), user)
+    await page.route(/^https?:\/\/[^/]+\/api\//, async intercepted => {
+      const path = new URL(intercepted.request().url()).pathname
+      const data = path === '/api/auth/me' ? user : path === root ? {
+        id: 42, jobId: 7, requestId: 3, acceptanceId: 12, admin: true, document,
+        status: 'ACTIVATION_REQUIRED', sampleBasis: true, paymentStage: 'SUCCEEDED',
+        balanceVnd: 152600, balanceVerifiedAt: startsAt, rentalVnd: 218000, depositVnd: 65400, cropFlexVnd: 0,
+        snapshot: { farmName: 'Farm A', address: 'https://maps.app.goo.gl/example', customerName: 'Chủ Farm A',
+          zones, surveyZones: [], farmEquipment: { rentalMonths: 2, rentalTotalVnd: 110000, devices: [device] } },
+        zonePeriods: activated ? periods : [],
+        ...(activated && { status: 'ACTIVE', sampleBasis: false, activatedAt: startsAt, farmEndsAt: periods.at(-1).endsAt }),
+      } : path === root + '/renewals' ? { admin: true, zones: [], requests: [] }
+        : path === root + '/tenant' ? { revision: 1, status: 'APPROVED', details: {
+        name: 'Chủ Farm A', phone: '0900000000', email: 'contact'.repeat(6) + '@example.com', identityNumber: '••••2123', address: 'Cần Thơ',
+      } } : path === root + '/document-history' ? [document] : path === root + '/payments'
+        ? [{ orderCode: 12345678, amountVnd: 152600, status: 'SUCCEEDED', paidAt: startsAt }] : []
+      const pagination = new URL(intercepted.request().url()).searchParams.has('page') ? { totalPages: 1 } : undefined
+      await intercepted.fulfill({ json: { success: true, data, pagination } })
+    })
+    await page.goto(route)
+    await expect(page.getByText(/Bạn không cần thanh toán lại/)).toBeVisible()
+    await expect(page.getByText('#12345678')).toHaveCount(1)
+    await expect(page.getByText(/Cần kết quả kiểm thử thực tế/)).toBeVisible()
+    await expect(page.getByText('Thử kích hoạt lại')).toHaveCount(0)
+    await expect(page.locator('.contract-terms li')).toHaveCount(zones.length)
+    await expect(page.locator('.contract-terms li').first()).toContainText('3 tháng')
+    await expect(page.locator('.contract-terms').getByText('Chờ kích hoạt')).toHaveCount(6)
+    await expect(page.getByText(/@example.com/)).toBeVisible()
+    await expect(page.getByText('Mở liên kết thanh toán')).toHaveCount(0)
+    await page.locator('.contract-payment').scrollIntoViewIfNeeded()
+    await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('contract-' + width + '.png') })
+    await page.locator('.contract-zone summary').first().click()
+    await expect(page.locator('.contract-zone[open]')).toHaveCount(1)
+    expect(await page.locator('.app-main').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    activated = true
+    await page.reload()
+    await expect(page.getByText('Ngày kích hoạt hợp đồng')).toBeVisible()
+    await expect(page.locator('.contract-terms li').first()).toContainText('01/10/2026')
+    await expect(page.locator('.contract-terms li').last()).toContainText('01/04/2027')
+    await expect(page.locator('.contract-terms').getByText('Chờ kích hoạt')).toHaveCount(0)
+  })
+
   test('renders balance, overdue actions, retrieval and active terms at ' + width, async ({ browser }, testInfo) => {
     let stage = 'NOT_CREATED'
     let activated = false

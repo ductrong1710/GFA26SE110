@@ -4,12 +4,17 @@ import { dateOnly } from '../utils/rentalDate.js'
 
 export function EquipmentGroup({ title, group, survey, period, status, admin }) {
   const count = group.devices.reduce((total, { snapshot }) => total + snapshot.quantity, 0)
-  return <details className="rental-equipment-group">
+  return <details className="rental-equipment-group contract-zone">
     <summary>
-      <strong>{title}</strong>
-      <span>{[survey?.crop, survey?.declaredAreaHa != null && survey.declaredAreaHa + ' ha', count + ' thiết bị'].filter(Boolean).join(' · ')}</span>
-      <span>{status} · {group.rentalMonths} tháng · {formatVnd(group.rentalTotalVnd)}</span>
-      {period && <span>{dateOnly(period.startsAt)} – {dateOnly(period.endsAt)}</span>}
+      <div><strong>{title}</strong>
+        <small>{[survey?.crop, survey?.declaredAreaHa != null && survey.declaredAreaHa + ' ha'].filter(Boolean).join(' · ')}</small>
+      </div>
+      <div>{count} thiết bị</div>
+      <div>{group.rentalMonths} tháng
+        {period && <small>{dateOnly(period.startsAt)} – {dateOnly(period.endsAt)}</small>}
+      </div>
+      <div>{status}</div>
+      <strong>{formatVnd(group.rentalTotalVnd)}</strong>
     </summary>
     <DataTable vietnamese caption={'Thiết bị · ' + title}
       rows={group.devices.map(({ snapshot, termTotalVnd }, index) => ({ ...snapshot, termTotalVnd, id: index }))}

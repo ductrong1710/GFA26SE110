@@ -14,7 +14,7 @@ export function TenantDetails({ profile, admin, locked, openDocument, run, busy 
   const [requestingCorrection, setRequestingCorrection] = useState(false)
   const edit = !admin && !locked && ['DRAFT', 'RETURNED'].includes(profile.status)
   return <>
-    <p role="status">{tenantStatus[profile.status]}</p>
+    <p className="contract-tenant-state" data-state={profile.status} role="status">{tenantStatus[profile.status]}</p>
     {profile.status === 'RETURNED' && profile.reason && <aside className="rental-correction">
       <strong>Lý do yêu cầu chỉnh sửa</strong>
       <p>{profile.reason}</p>
@@ -30,7 +30,7 @@ export function TenantDetails({ profile, admin, locked, openDocument, run, busy 
           pattern={name === 'identityNumber' ? '[0-9]{12}' : undefined} />
       </label>)}
       <div className="rental-tenant-address"><button className={primaryButton} type="submit" disabled={busy}>Gửi thông tin để kiểm tra</button></div>
-    </form> : profile.status !== 'DRAFT' && <dl className="farm-detail-grid">
+    </form> : profile.status !== 'DRAFT' && <dl className="contract-facts">
       {tenantFields.map(([name, label]) => <div key={name}><dt>{label}</dt><dd>{profile.details[name]}</dd></div>)}
     </dl>}
     {profile.status === 'APPROVED' && openDocument &&
