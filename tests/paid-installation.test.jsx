@@ -7,6 +7,7 @@ import InstallationJobsPage, { InstallationJobDetailPage } from '../src/features
 import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
 import InstallationFieldWork from '../src/features/installations/components/InstallationFieldWork'
 import { DeviceGroups } from '../src/features/installations/components/InstallationDeviceGroups'
+import { DeviceIdentifier } from '../src/shared/components/DeviceIdentifier'
 import { api } from '../src/shared/api'
 import { PERMISSIONS as P } from '../src/app/config/permissions'
 
@@ -139,6 +140,20 @@ it.each([['stock', 1], ['intake', 0]])('opens the %s notification step on an adv
   if (work === 'stock') expect(await screen.findByText('Đã xuất kho')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Về bước hiện tại' }))
   expect(steps[2].getAttribute('aria-current')).toBe('step')
+})
+
+it('shows a full spare serial once and copies it directly, with a manual fallback', async () => {
+  const serial = 'PILOT-SENSOR-GW-01-123-0002'
+  const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Denied'))
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  render(<DeviceIdentifier inline label="Số sê-ri" value={serial} />)
+  expect(screen.getByText(serial).closest('details')).toBeNull()
+  const copy = screen.getByRole('button', { name: 'Sao chép Số sê-ri ' + serial })
+  fireEvent.click(copy)
+  await screen.findByText('Đã sao chép.')
+  expect(writeText).toHaveBeenCalledWith(serial)
+  fireEvent.click(copy)
+  await screen.findByText(/sao chép mã thủ công/)
 })
 
 it('opens only the selected Farm device in a dialog and restores focus when closed', () => {

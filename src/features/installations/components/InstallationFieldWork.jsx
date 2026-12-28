@@ -20,7 +20,6 @@ import FarmDeviceLink from './FarmDeviceLink'
 import InstallationTests from './InstallationTests'
 import InstallationGroundTests from './InstallationGroundTests'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
-import { displaySerial } from '../../../shared/utils/deviceIdentifier.js'
 import InstallationRemediation from './InstallationRemediation'
 import { DataTable, SectionCard } from '../../../shared/ui'
 import { isPointInsidePolygon } from '../../../shared/utils/geo'
@@ -175,6 +174,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   const latest = view.reports[0]
   const tripReport = view.reports.find(row => row.tripId === trip.id)
   const spares = view.devices.filter(device => device.lineId == null)
+  const canReceive = view.canReview && view.trips.some(trip => trip.returnedAt)
   const separateVerification = !view.canReview && Boolean(view.verification?.checks.length)
   const devicePages = [
     ...(separateVerification ? [['verification', 'Xác minh khảo sát']] : []),
@@ -451,13 +451,12 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       <h3 className="installation-stock-heading">Thiết bị dự phòng còn lại</h3>
       {spares.length ? <DataTable vietnamese rows={spares.map(x => ({ ...x, id: x.serialId }))} columns={[
         { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' },
-        { key: 'serial', header: 'Số sê-ri', render: serial => <DeviceIdentifier label="Số sê-ri" value={serial}
-          ambiguous={displaySerial(serial, spares.map(spare => spare.serial)) === serial} /> },
-        { key: 'receipt', header: 'Hoàn kho', render: (_, row) => view.canReview && view.trips.some(x => x.returnedAt) &&
-          <button className={button} type="button" onClick={() => open('receive', row)}>Xác nhận đã nhận lại</button> },
+        { key: 'serial', header: 'Số sê-ri', render: serial => <DeviceIdentifier key={serial} inline label="Số sê-ri" value={serial} /> },
+        ...(canReceive ? [{ key: 'receipt', header: 'Hoàn kho', render: (_, row) =>
+          <button className={button} type="button" onClick={() => open('receive', row)}>Xác nhận đã nhận lại</button> }] : []),
       ]} /> : <p>Không còn thiết bị dự phòng đã xuất.</p>}
       <FaultList faults={view.faults.map(fault => view.warehousePending?.some(row => row.serialId === fault.serialId)
-          ? { ...fault, needsReceipt: false } : fault)} onReceive={view.canReview && view.trips.some(x => x.returnedAt) ? row => open('receive', row) : null} />
+          ? { ...fault, needsReceipt: false } : fault)} onReceive={canReceive ? row => open('receive', row) : null} />
       {view.cropWarehouseReturns?.length > 0 && <>
         <h3>Thiết bị chuyển cây chờ nhập lại kho</h3>
         <ul>{view.cropWarehouseReturns.map(row => <li key={row.serialId}>{row.name} · Số sê-ri {row.serial}{' '}

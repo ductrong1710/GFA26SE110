@@ -1,3 +1,22 @@
+.device-identifier-inline {
+  display: inline-grid;
+  grid-template-columns: minmax(0, auto) 32px;
+  gap: 0 10px;
+  align-items: center;
+  vertical-align: middle;
+}
+.device-identifier-inline code { overflow-wrap: anywhere; user-select: all; font-size: 14px; }
+.device-identifier-inline button {
+  display: grid;
+  place-items: center;
+  height: 32px;
+  border-radius: 8px;
+  background: #edf6f1;
+  color: #126449;
+  cursor: pointer;
+}
+.device-identifier-inline button:hover { background: #d7eddf; }
+.device-identifier-inline [role="status"] { grid-column: 1 / -1; font-size: 13px; color: #874809; }
 .installation-device-summary {
   display: grid;
   gap: 14px;
