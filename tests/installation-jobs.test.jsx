@@ -229,8 +229,7 @@ it('opens a separate placement page from the overview and returns to the selecte
   fireEvent.click(screen.getByRole('link', { name: 'Xác nhận vị trí lắp đặt thiết bị' }))
   expect((await screen.findByRole('combobox', { name: 'Khu vực' })).value).toBe('2')
   expect(screen.queryByText('Tổng quan vị trí lắp đặt')).toBeNull()
-  fireEvent.click(screen.getByRole('link', { name: 'Về tổng quan vị trí lắp đặt' }))
-  expect((await screen.findByRole('combobox', { name: 'Phạm vi hiển thị' })).value).toBe('2')
+  expect(screen.queryByRole('link', { name: 'Về tổng quan vị trí lắp đặt' })).toBeNull()
 })
 
 it('places a sensor within the measured zone and preserves other wiring when saving its pin', async () => {

@@ -201,7 +201,6 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   const selectedZone = view.zones.some(zone => String(zone.id) === zoneFilter) ? zoneFilter : ''
   const zoneQuery = selectedZone ? 'zone=' + selectedZone : ''
   if (zonePlacement) return <div className="installation-field-workspace">
-    <div><Link className={button} to={devicesLink + (zoneQuery ? '&' + zoneQuery : '')}>Về tổng quan vị trí lắp đặt</Link></div>
     {zoneSetup ? <ZonePlacement {...{ view, path, pending, setPending, workspaceLink, openPlacement }}
       scope={selectedZone} setScope={id => setParams({ zone: id }, { replace: true })}
       onFault={device => open('fault', device)} reload={query.reload} />

@@ -88,11 +88,20 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
     } catch (cause) { setError(cause.message) }
     finally { setSaving(false) }
   }
-  const deviceActions = row => <div className="app-ui-actions">
-    {![statusLabels.Retired, statusLabels.Issued].includes(statusLabel(row.status)) &&
-      <button className="app-ui-button" onClick={() => setEditing(row)}>{[statusLabels.Damaged, statusLabels.WaitingRepair].includes(statusLabel(row.status)) ? 'Xử lý thiết bị lỗi' : 'Đổi trạng thái'}</button>}
-    <button className="app-ui-button" onClick={() => setHistorySerial(row.deviceCode)}>Lịch sử</button>
-  </div>
+  const deviceActions = row => {
+    const status = statusLabel(row.status)
+    const faulty = [statusLabels.Damaged, statusLabels.WaitingRepair].includes(status)
+    const action = faulty ? 'Xử lý thiết bị lỗi' : 'Đổi trạng thái'
+    return <div className="app-ui-row-icons">
+      {![statusLabels.Retired, statusLabels.Issued].includes(status) &&
+        <button type="button" className="app-ui-button app-ui-row-icon" title={action} aria-label={action} onClick={() => setEditing(row)}>
+          <Icon name={faulty ? 'settings' : 'swap'} size={17} />
+        </button>}
+      <button type="button" className="app-ui-button app-ui-row-icon" title="Lịch sử" aria-label="Lịch sử" onClick={() => setHistorySerial(row.deviceCode)}>
+        <Icon name="history" size={17} />
+      </button>
+    </div>
+  }
   const columns = historyOnly ? [
     { key: 'id', header: 'Phiếu nhập', render: (id, row) => row.code || '#' + id },
     { key: 'createdAt', header: 'Thời gian', render: value => displayVietnameseTime(value) },
@@ -101,7 +110,8 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
     { key: 'quantity', header: 'Số lượng' },
     { key: 'purchaseTotal', header: 'Giá trị nhập', render: (value, row) => money(value, row.purchaseTotalVnd) },
     { key: 'actions', header: 'Thao tác', render: (_, row) =>
-      <button type="button" className="app-ui-button" onClick={() => setReceiptId(row.id)}>Xem chi tiết</button> },
+      <button type="button" className="app-ui-button app-ui-row-icon" title="Xem chi tiết" aria-label="Xem chi tiết"
+        onClick={() => setReceiptId(row.id)}><Icon name="eye" size={17} /></button> },
   ] : selected ? [
     { key: 'order', header: 'STT', render: (_, row) => (page - 1) * pageSize + (list.data?.items ?? []).indexOf(row) + 1 },
     { key: 'deviceCode', header: 'Mã số sê-ri' }, { key: 'purchasePrice', header: 'Giá nhập', render: (value, row) => money(value, row.purchasePriceVnd) },

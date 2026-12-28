@@ -101,7 +101,7 @@ test('Admin manages technical fees on isolated PostgreSQL', async ({ page, reque
   await expect(history.getByRole('row', { name: /TECH-2/ })).toContainText('Đang áp dụng')
   const old = history.getByRole('row', { name: /TECH-1/ })
   await expect(old).toContainText('Đã thay thế')
-  await old.getByRole('button', { name: 'Xem chi tiết' }).click()
+  await old.getByRole('button', { name: 'Chi tiết', exact: true }).click()
   const detail = page.getByRole('dialog', { name: 'TECH-1', exact: true })
   const removalFee = detail.getByRole('row', { name: /^Tháo thiết bị/ })
   await expect(removalFee.getByRole('cell', { name: '15.000', exact: true })).toBeVisible()

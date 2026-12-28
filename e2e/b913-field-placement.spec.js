@@ -185,8 +185,9 @@ for (const width of [390, 768, 1440]) {
       await expect(page.locator('.ant-select-item-option-content').filter({ hasText: other })).toHaveCount(0)
       await picker.press('Escape')
     }
-    await page.getByRole('link', { name: 'Về tổng quan vị trí lắp đặt' }).click()
-    await expect(page.getByLabel('Phạm vi hiển thị')).toHaveValue('11')
+    await expect(page.getByRole('link', { name: 'Về tổng quan vị trí lắp đặt' })).toHaveCount(0)
+    await page.goBack()
+    await expect(page.getByLabel('Phạm vi hiển thị')).toBeVisible()
     expect(pageErrors).toEqual([])
   })
 

@@ -28,6 +28,6 @@ test('previews deposit from current rate, saves the policy and opens version det
   await waitFor(() => expect(api.request).toHaveBeenCalledWith('/api/admin/rental-deposit-policies/current', expect.objectContaining({
     method: 'PUT', body: { expectedVersion: 2, rateBps: 4000, changeReason: 'Điều chỉnh' },
   })))
-  fireEvent.click(screen.getAllByRole('button', { name: 'Xem chi tiết' })[0])
+  fireEvent.click(screen.getAllByRole('button', { name: 'Chi tiết', exact: true })[0])
   expect(screen.getAllByText('DEPOSIT-2').length).toBeGreaterThan(1)
 })
