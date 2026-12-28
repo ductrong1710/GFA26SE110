@@ -773,12 +773,12 @@ Admin duyệt đúng revision. Nếu tồn không đủ tại thời điểm duy
 
 #### Nhập kho qua Excel
 
-1. Admin mở kho → Nhập Excel → **Tải Excel mẫu**. Mẫu ba sheet thay mẫu một sheet. `Danh_Muc` khai báo mã, tên danh mục. `San_Pham` khai báo SKU, danh mục, tên, ảnh, mô tả, DriverCode, phép đo, thông số, loại thiết bị và BoardProfile. `Nhap_Kho_Serial` khai báo mã phiếu, ngày, SKU, serial, giá nhập, lô, nhà cung cấp và ghi chú.
-2. Admin điền một dòng cho mỗi danh mục hoặc SKU mới và mỗi serial. Có thể dùng mã danh mục đã có, hoặc nhập serial theo SKU đang hoạt động mà không cần lặp lại dòng SKU. Các serial cùng mã phiếu dùng cùng ngày, ngày nhập không ở tương lai theo giờ Việt Nam. Giá nhập là số nguyên VND. Với SKU mới, chèn ảnh PNG/JPEG dạng đặt trên ô, neo vào cột D cùng dòng SKU.
+1. Admin mở kho → Nhập Excel → **Tải Excel mẫu**. Khi nhập thêm, chỉ chọn SKU ở cột A của `Nhap_Kho`, kiểm tra tên tại cột H, nhập lô, số lượng, giá, ngày và thông tin tùy chọn. Để trống hai sheet còn lại.
+2. Với SKU mới, khai báo ở `San_Pham`, chọn danh mục tại cột B. Chỉ điền `Danh_Muc` nếu cần tạo danh mục mới. Dropdown kết hợp dữ liệu kho lúc tải mẫu với mã mới trong file. Ngày nhập không ở tương lai theo giờ Việt Nam. Giá nhập là số nguyên VND. Nếu có ảnh PNG/JPEG, chèn dạng đặt trên ô, neo vào cột D cùng dòng SKU.
 3. Admin chọn loại thiết bị, bắt buộc chọn DriverCode cho `SENSOR`. Các vai trò khác để trống DriverCode. Backend tự gán ESP8266 cho `SENSOR_GATEWAY`. Dropdown lấy từ catalog Backend khi tải mẫu. Công thức trên sheet hiển thị chức năng đo theo driver, còn hệ thống suy ra danh sách đo từ catalog khi xác thực. Nếu nhập tay danh sách đo, giá trị phải khớp driver. Mọi serial của SKU dùng chung driver, board và thông số.
 4. Với tệp `.xlsx` hợp lệ tối đa 1.500.000 byte và 500 dòng dữ liệu mỗi sheet, Admin bấm **Kiểm tra dữ liệu**. Màn hình hiện ba tab, đánh dấu dữ liệu đã tồn tại, hiện lỗi theo sheet/dòng/cột và đếm số serial hợp lệ cùng tổng giá nhập tương ứng. Preview chỉ đọc và nút xác nhận bị khóa khi có lỗi hoặc không có serial hợp lệ.
    **IMPLEMENTED · 15/12/2026.** Admin chọn loại cảm biến trong Nhập thủ công hoặc Chỉnh sửa SKU từ `GET /api/installations/hardware-catalog`. Web hiển thị phép đo và lưu DriverCode qua API kho. Tệp Excel mới dùng danh sách cùng nguồn ở cột F và tự điền cột G. Khi không tải được danh mục, thử lại trước khi lưu cảm biến. Mã lạ bị từ chối. Cột K của tệp cũ chỉ phục vụ tương thích. Serial kế thừa cấu hình SKU. Đã kiểm thử API, Excel, form và lọc GPIO bằng PostgreSQL tạm và Vitest.
-5. Admin xác nhận đúng tệp đã xem. Backend đọc lại tệp, khóa dữ liệu liên quan, kiểm tra lại theo tồn kho hiện tại và tạo tất cả phiếu trong một giao dịch. Mỗi mã phiếu tạo một phiếu, mỗi serial mới vào `Available` và có biến động nhập kho. Màn hình trả mã phiếu, số lượng và cho phép mở chi tiết để đối chiếu lịch sử.
+5. Khi có cảnh báo trùng dòng hoặc tương tự phiếu cũ, Admin kiểm tra và đánh dấu đồng ý nhập đủ số lượng trước khi xác nhận. Backend đọc lại tệp, khóa dữ liệu liên quan, kiểm tra lại theo tồn kho hiện tại và tạo tất cả phiếu trong một giao dịch. Mỗi ngày nhập tạo một phiếu, mỗi serial mới vào `Available` và có biến động nhập kho. Màn hình trả mã phiếu, số lượng và cho phép mở chi tiết để đối chiếu lịch sử.
 6. Admin liên kết nội dung công khai với SKU, nhập mô tả, giá thuê nguyên dương và xác nhận đã đối chiếu thông số kỹ thuật. Công khai cần SKU hoạt động, ảnh kho và ít nhất một serial `Available`. UAV, UAV Gateway và Sensor Gateway được công khai với danh sách đo rỗng nếu đủ điều kiện khác. Cảm biến và các SKU còn lại cần chức năng đo. Giữ hàng, phê duyệt xuất serial, lắp đặt và cấp quyền theo các bước sau. Nhập thủ công legacy nhận một serial; nhánh API Quantity được mô tả riêng ở trên.
 
 #### MF01-UC-006-E01 · Luồng ngoại lệ
@@ -1616,6 +1616,8 @@ Kiểm tra căn cứ cấp chính và duyệt dự phòng nếu có trước. Kh
 <a id="buoc-15"></a>
 
 #### Bước 15 · Đi đến Farm và lắp đặt
+
+Trong lúc lắp đặt hoặc sửa lại, Admin có thể xem tiến độ xác nhận ranh giới đã lưu của chuyến mới nhất. Trường `boundaryProgress` trong API thực địa chỉ gồm `complete` và `confirmedZoneIds`. Việc xác nhận đủ ranh giới không thay thế duyệt báo cáo. Tọa độ và nội dung nháp của KTV vẫn được giữ riêng. Khi không có tiến độ nháp, giao diện dùng ranh giới trong báo cáo đã gửi.
 
 **Bối cảnh, đối tượng và điều kiện bắt đầu.** Có lịch, người phụ trách và serial hợp lệ.
 
@@ -3599,7 +3601,19 @@ Chỉ dùng khi phát triển. Từ thư mục BackEnd, chạy `./scripts/Test-P
 
 ### Thử báo cáo ngay trên dữ liệu Development
 
-IMPLEMENTED. Trên Development, `InstallationSimulation__Enabled=true` (mặc định trong appsettings.Development.json) thay quy tắc giới hạn tạo mẫu theo một JobId và yêu cầu thiết lập phần cứng trước. Áp dụng cho mọi mã công việc lắp mới MF01 thông thường. Các luồng bổ sung hợp đồng, mở rộng Zone, chuyển đổi cây trồng và dịch vụ giữ quy tắc riêng.
+Khi chưa lưu đấu nối hoặc cấu hình nào, Development bật InstallationSimulation__Enabled cho phép dùng thiết bị đã cấp phát để lập báo cáo mẫu. Khi đã có đấu nối hoặc cấu hình, chỉ dùng mẫu theo cấu hình đã lắp. Cần hoàn thiện cấu hình nếu còn thiếu. Tắt Enabled để ngừng tạo và sử dụng mẫu.
+
+**Mẫu theo cấu hình**
+
+1. Trên Development, KTV được phân công mở công việc lắp mới đang thực hiện, chọn **Kiểm thử → Kiểm thử lắp đặt → Tạo dữ liệu mẫu**. Cần đủ serial, vị trí và cấu hình đấu nối đã lưu. Không cần thiết bị thật trực tuyến. Kết thúc phiên mặt đất đang chạy trước. Không thay thế lượt kiểm thử thật trong cùng chuyến.
+2. Xác nhận để lưu vào database Development. Nếu cấu hình không khớp, kiểm tra Gateway, cảm biến và chân nối trong từng Zone trước khi thử lại.
+3. Xem số đo, đơn vị, giờ ghi nhận và trạng thái theo từng Gateway trong mỗi Zone. Tải lại trang để xem lượt đã lưu. Đã kiểm tra trên Job #2 với hai Zone, hai Gateway và ba DHT11, đủ sáu số đo sau khi tải lại.
+
+Lượt Simulated dùng dữ liệu mẫu theo kênh, giữ nguyên mốc bay và trạng thái phần cứng. KTV có thể lập báo cáo sau khi đủ xác minh và ranh giới. Nộp báo cáo vẫn cần ảnh. Admin có thể trả hoặc duyệt để xem luồng tiếp theo. Đây là thay đổi trực tiếp trên công việc, bao gồm thông báo. Nên trả báo cáo nếu cần kiểm thử thật tiếp.
+
+**Mẫu từ kho**
+
+Trên Development, `InstallationSimulation__Enabled=true` (mặc định trong appsettings.Development.json) thay quy tắc giới hạn tạo mẫu theo một JobId và yêu cầu thiết lập phần cứng trước. Áp dụng cho mọi mã công việc lắp mới MF01 thông thường. Các luồng bổ sung hợp đồng, mở rộng Zone, chuyển đổi cây trồng và dịch vụ giữ quy tắc riêng.
 
 1. Sau khi nhận đủ thiết bị theo phương án đã duyệt, KTV được phân công khởi hành, xác nhận đến nơi và bắt đầu lắp đặt. Kết thúc phiên IoT mặt đất đang chạy trước. Không thay thế lượt bay thật của cùng chuyến.
 2. Mở **Thiết bị → Đến phần tạo dữ liệu mẫu** hoặc **Kiểm thử → Kiểm thử lắp đặt → Tạo dữ liệu mẫu** rồi xác nhận ghi vào database hiện tại. Backend dùng sê-ri đã cấp theo từng dòng, loại trừ hàng dự phòng, lỗi hoặc đã trả. Có thể bỏ qua đo ranh giới, xác minh thực địa, vị trí, đấu nối, khóa Pi, ACK, ghép UAV và kiểm thử phần cứng. Hệ thống giữ nguyên dữ liệu lắp đặt thực tế.
@@ -3609,17 +3623,17 @@ TESTED. PostgreSQL tạm kiểm tra hai Zone chưa cấu hình phần cứng, lo
 
 #### Nghiệm thu báo cáo mẫu và thanh toán PayOS trong Development
 
-IMPLEMENTED. Quy tắc cũ chặn mọi nghiệm thu mẫu được thay thế riêng cho nhiệm vụ được bật rõ ràng. Chủ nông trại vẫn có thể phản ánh theo quy trình thông thường.
+Chủ nông trại vẫn có thể phản ánh theo quy trình thông thường. Chỉ số liệu cảm biến được mô phỏng.
 
-1. Người vận hành đặt InstallationSimulation__JobId và InstallationSimulation__PaymentJobId cùng ID công việc lắp mới trong BackEnd/.env, rồi khởi động lại API Development. Để trống PaymentJobId nếu muốn dừng trước nghiệm thu. Production và Staging không chấp nhận các cờ này.
+1. Bật InstallationSimulation__AcceptanceEnabled=true cho API Development hoặc INSTALLATION_SAMPLE_ACCEPTANCE_ENABLED=true trong .env của Docker Compose rồi khởi động lại API. Mặc định chỉ cho phép tạo mẫu, lập và duyệt báo cáo. Production và Staging không cho phép nghiệm thu mẫu. Cả hai loại mẫu đều cần InstallationSimulation__AcceptanceEnabled=true để nghiệm thu và tạo liên kết PayOS. Mẫu từ kho còn bắt buộc InstallationSimulation__JobId và InstallationSimulation__PaymentJobId cùng khớp công việc. Mẫu theo cấu hình cũng phải khớp cả hai nếu đã khai báo một trong hai mã.
 2. Sau khi Admin duyệt, chủ nông trại có quyền trên đúng Farm mở báo cáo mới nhất, chọn **Xác nhận nghiệm thu**, đọc cảnh báo và đánh dấu đồng ý. Biên bản ghi rõ sử dụng mẫu, khả năng thu tiền thật và giới hạn vận hành. Không khai báo đã kiểm tra phần cứng thật.
-3. Nếu hợp đồng đã ký và còn dư nợ, hệ thống tạo liên kết PayOS thật theo luồng hiện hành. Nếu chưa ký, hoàn thành bước xác nhận hợp đồng trước. Chủ trại mở hợp đồng và kiểm tra số tiền. Chỉ thanh toán khi chấp nhận trả tiền thật. Giao dịch chỉ được ghi nhận sau xác minh như các hợp đồng thông thường.
+3. Trên Development, Admin bấm **Thanh toán đặt cọc qua PayOS** ở hồ sơ cọc. Sau khi chủ trại ký và nghiệm thu, nếu còn dư nợ, hệ thống tự tạo liên kết PayOS. Admin chỉ **Cấp lại liên kết thanh toán** khi có lỗi hoặc hết hạn. Chủ trại kiểm tra số tiền rồi thanh toán qua liên kết. Chỉ ghi nhận sau xác minh của Backend.
 4. Có thể đối soát và xem lịch sử thanh toán. Báo cáo mẫu không đủ điều kiện kích hoạt. Kể cả đã thu tiền hoặc số dư bằng 0, hệ thống vẫn không cấp quyền vận hành. Sau nghiệm thu chưa có luồng tự động đổi báo cáo mẫu thành kết quả bay thật.
 
 Ngoại lệ
 
 - Sai chủ trại hoặc sai phạm vi Farm trả 403. Lượt không còn mở hoặc sai phiên bản trả 409, tải lại hồ sơ. Không ghi quyết định.
-- Thiếu cấu hình hoặc sai ID trả 409 khi đồng ý. Thiếu xác nhận rủi ro thu tiền thật trả 400. Người vận hành kiểm tra cấu hình, chủ trại kiểm tra lại thông báo. Không tạo giao dịch.
+- Chưa bật nghiệm thu mẫu trả 409 khi đồng ý. Thiếu xác nhận rủi ro thu tiền thật trả 400. Người vận hành kiểm tra cấu hình, chủ trại kiểm tra lại thông báo. Không tạo giao dịch.
 - Không tạo được link thì giữ quyết định đã lưu và xử lý theo quy trình đối soát, cấp lại của Admin. Tắt cờ chặn tạo link mới cho báo cáo mẫu. Link đã phát hành không tự hủy và giao dịch đã thu không tự hoàn tiền.
 
 TESTED trên PostgreSQL tạm và PayOS giả lập trong OnlineConsultationReportTests, bao gồm từ chối sai vai trò, kiểm tra phiên bản, xác nhận mẫu, chống trùng, webhook lặp và chặn kích hoạt. Edge kiểm tra giao diện chủ trại với API giả lập ở 390, 768 và 1440 px. UNVERIFIED với PayOS thật và hồ sơ trên Supabase.
@@ -3708,3 +3722,11 @@ Quản trị viên mở Bộ thu dữ liệu → Chi tiết Raspberry Pi → ESP
 **Giới hạn và truy vết** — Tìm theo nhãn liên kết trong menu có trên 10 mục. Không lưu từ khóa giữa các trang. Đối chiếu Frontend `src/app/config/navigation.js`, `src/app/layouts/AppSidebar.jsx` và `src/app/layouts/AppShell.jsx`. Không thay đổi hợp đồng API hay quy tắc phân quyền.
 
 **Bằng chứng 25/12/2026** — Edge 1440, 768 và 390 px, bốn vai trò, API thật với PostgreSQL và hộp thư tạm trong `e2e/vietnamese-workspace.spec.js`. Kiểm tra thêm ngăn điều hướng 390 và 768 px trong `e2e/responsive.spec.js`. Hai tệp tổng cộng 10 ca đạt, bao gồm các ca thanh toán dùng fixture. Kiểm tra riêng bằng API giả lập cho tìm kiếm không dấu, quay lại, URL nghiệm thu cũ, tải chậm và lỗi tải công việc. Dữ liệu hồ sơ Farm, Zone và nghiệm thu thực tế chưa được xác minh trong đợt kiểm tra thanh bên này.
+
+## MF01 — Xác nhận ESP8266 qua Raspberry Pi khi kiểm thử bay
+
+Thay quy tắc bắt buộc cả hai ACK trực tiếp trong luồng lắp mới qua Pi.
+1. KTV được phân công lưu đấu nối ESP8266. Nếu thiếu cấu hình kỹ thuật, kiểm tra driver và lưu lại. Nếu Pi chưa có khóa, liên hệ bộ phận kỹ thuật cấp khóa cho Pi.
+2. Ghép ESP với Pi, chờ Pi xác nhận cụm và ESP áp dụng đúng cấu hình. Không cấp thêm khóa Backend cho ESP do Pi quản lý.
+3. KTV kiểm thử bay. Khi đồng bộ, Backend kiểm tra biên nhận APPLIED hiện hành và số đo xác thực đúng phiên. Nếu sai phiên bản hoặc thiếu biên nhận, kiểm tra kết nối, đồng bộ lại và kiểm thử lại. Báo cáo dùng cùng điều kiện xác nhận. Không ghi ACK trực tiếp thay ESP. Luồng cũ xác nhận trực tiếp vẫn yêu cầu ACK.
+Kiểm chứng giao diện tách biệt với dữ liệu mô phỏng. Chưa xác minh trên phần cứng hoặc toàn bộ ứng dụng.

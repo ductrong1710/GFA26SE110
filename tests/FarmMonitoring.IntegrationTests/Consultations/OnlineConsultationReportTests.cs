@@ -1344,7 +1344,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                 AcknowledgeSamplePayment: true);
             var decidePath = acceptancePath + "/decision";
             Assert.Equal(HttpStatusCode.Conflict, (await sampleOwner.PostAsJsonAsync(decidePath, accept)).StatusCode);
-            var provider = new PayOsRentalDepositTests.AdjustedCheckoutProvider();
+            var provider = new PayOsRentalDepositTests.AdjustedCheckoutProvider { ManualCheckoutOnly = true };
             using var paymentsEnabled = enabled.WithWebHostBuilder(builder =>
             {
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -1370,6 +1370,11 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             var paidRental = await verifyDb.Set<ElectronicRental>().AsNoTracking().SingleAsync(r => r.AcceptanceId == accept.RoundId);
             var contractPath = $"/api/electronic-rentals/{paidRental.Id}";
             Assert.True((await Read(await buyer.GetAsync(contractPath))).GetProperty("sampleBasis").GetBoolean());
+            Assert.Equal(HttpStatusCode.Forbidden, (await buyer.PostAsync(contractPath + "/checkout", null)).StatusCode);
+            using var issuer = paymentsEnabled.CreateClient();
+            issuer.DefaultRequestHeaders.Authorization = admin.DefaultRequestHeaders.Authorization;
+            Assert.False((await Read(await issuer.GetAsync(contractPath))).GetProperty("canCheckout").GetBoolean());
+            Assert.Equal(1, provider.Creates);
             var balance = Assert.Single((await Read(await buyer.GetAsync(contractPath + "/payments"))).EnumerateArray());
             Assert.Equal("PENDING", balance.GetProperty("status").GetString());
             Assert.Equal(paidRental.BalanceVnd, balance.GetProperty("amountVnd").GetInt64());
@@ -1423,6 +1428,8 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                 command with { ExecutionId = Guid.NewGuid() }))).GetProperty("id").GetInt32());
             var after = await Work(client);
             Assert.True(after.SampleBasis);
+            Assert.True(after.InventorySample);
+            Assert.Equal(simulated.Id, after.SamplePreviewId);
             Assert.True(after.CanComplete, after.ReportReadiness?.Reason);
             Assert.False((await Work(tech)).CanComplete);
             Assert.All(after.Devices, device => Assert.False(device.PositionConfirmed));
@@ -1520,6 +1527,9 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                 var options = status.Deserialize<DeviceSetupView>(json)!;
                 Assert.True(options.CanEdit);
                 Assert.Equal(gatewaySerial, options.SerialId);
+                Assert.DoesNotContain(options.Checks, c => c.Code == "credential");
+                Assert.Contains(options.Checks, c => c.Code == "piManagedEsp" && c.Status == "WAITING");
+                Assert.Contains(options.Checks, c => c.Code == "piCredential" && c.Status == "ACTION_REQUIRED");
                 Assert.Equal(expectedSensors.Order(), options.Sensors.Select(x => x.SerialId).Order());
                 foreach (var sensorId in expectedSensors)
                 {
@@ -1563,7 +1573,8 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                 using var enabled = guardedHost.WithWebHostBuilder(builder =>
                     builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                     {
-                        ["TestFixture:SimulationJobId"] = jobId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        ["TestFixture:SimulationJobId"] = jobId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["TestFixture:InventorySample"] = "true"
                     })));
                 using var client = enabled.CreateClient();
                 client.DefaultRequestHeaders.Authorization = admin.DefaultRequestHeaders.Authorization;
@@ -1608,6 +1619,8 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                 Assert.Equal(simulated.Id, (await Read(await client.PostAsJsonAsync(endpoint, command with { ExecutionId = Guid.NewGuid() }))).GetProperty("id").GetInt32());
                 var after = await Work(client);
                 Assert.True(after.SampleBasis);
+                Assert.False(after.InventorySample);
+                Assert.Equal(simulated.Id, after.SamplePreviewId);
                 Assert.True(after.CanComplete, after.ReportReadiness?.Reason);
                 Assert.False(after.FarmLinked);
                 Assert.False((await Work(guardedTech)).CanComplete);
@@ -1618,7 +1631,22 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                 Assert.False(await verifyDb.Set<InstallationGatewayConfiguration>().AnyAsync(g => g.JobId == jobId &&
                     (g.SensorGatewayAcknowledgedAt != null || g.UavGatewayAcknowledgedAt != null)));
 
-                await VerifySampleReport(enabled, client, simulated, after, before, async () =>
+                var changedPin = await client.PutAsJsonAsync(path + "/reports/draft",
+                    new FieldReportInput(after.Revision, false, null, null, null, null,
+                        Wiring: [.. wires, new(otherBoard.SerialId, third.SerialId, "GPIO4")]));
+                Assert.True(changedPin.IsSuccessStatusCode, await changedPin.Content.ReadAsStringAsync());
+                var stale = await Work(client);
+                Assert.Null(stale.SamplePreviewId);
+                Assert.False(stale.CanComplete);
+                var regenerate = await client.PostAsJsonAsync(endpoint, new PrepareInstallationTest(Guid.NewGuid(), stale.Revision));
+                Assert.True(regenerate.IsSuccessStatusCode, await regenerate.Content.ReadAsStringAsync());
+                var fresh = (await Read(regenerate)).Deserialize<InstallationTestView>(json)!;
+                Assert.NotEqual(simulated.Id, fresh.Id);
+                Assert.Null(fresh.Snapshot.SampleDevices);
+                after = await Work(client);
+                Assert.Equal(fresh.Id, after.SamplePreviewId);
+                Assert.Equal(before, await verifyDb.SensorReadings.CountAsync());
+                await VerifySampleReport(enabled, client, fresh, after, before, async () =>
                 {
                     Assert.Empty(await fields.DeviceConfigurationsAsync(receiver.Id, now, default));
                 });

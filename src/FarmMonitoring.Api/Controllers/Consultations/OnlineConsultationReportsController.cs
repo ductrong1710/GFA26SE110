@@ -64,6 +64,7 @@ public sealed class OnlineConsultationReportsController(OnlineReportService serv
     {
         var details = await proposals.GetRentalPaymentDetailsAsync(id, proposalId, ct);
         return ApiResponse<RentalPaymentDetails>.Ok(details with { Email = await email.GetAsync(id, proposalId, ct),
+            ManualCheckoutOnly = payOs.ManualCheckoutOnly,
             Adjustment = await consultations.GetRentalAdjustmentAsync(id, ct),
             CanRequestAdjustment = await payOs.CanRequestAdjustmentAsync(id, proposalId, ct) });
     }

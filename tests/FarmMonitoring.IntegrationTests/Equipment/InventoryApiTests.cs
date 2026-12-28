@@ -128,6 +128,7 @@ public sealed class InventoryApiTests(ApiFactory factory)
             }
             if (legacy) productsSheet.Cell("F2").Value = "SOIL_MOISTURE_ANALOG";
             StockRow(workbook, 2, soilSku);
+            if (legacy) workbook.Worksheet("Nhap_Kho").Cell("B2").Value = "LOT-LEGACY";
             using var stream = new MemoryStream();
             workbook.SaveAs(stream);
             using var form = new MultipartFormDataContent();
@@ -227,9 +228,10 @@ public sealed class InventoryApiTests(ApiFactory factory)
             workbook.SaveAs(output);
             return output.ToArray();
         }
-        async Task<HttpResponseMessage> Upload(byte[] bytes, bool preview = false)
+        async Task<HttpResponseMessage> Upload(byte[] bytes, bool preview = false, string? confirmation = null)
         {
             using var form = new MultipartFormDataContent();
+            if (confirmation != null) form.Add(new StringContent(confirmation), "confirmationKey");
             form.Add(new ByteArrayContent(bytes), "file", "NhapKho.xlsx");
             return await admin.PostAsync(Root + "/imports/excel" + (preview ? "/preview" : ""), form);
         }
@@ -292,7 +294,10 @@ public sealed class InventoryApiTests(ApiFactory factory)
         var initialStalePreview = await Data(await Upload(stale, preview: true));
         Assert.Empty(initialStalePreview.GetProperty("issues").EnumerateArray());
         Assert.Equal(2, initialStalePreview.GetProperty("validDevices").GetInt32());
-        var results = await Task.WhenAll(Upload(valid), Upload(valid));
+        Assert.Single(withImage.GetProperty("warnings").EnumerateArray());
+        Assert.Equal(HttpStatusCode.Conflict, (await Upload(valid)).StatusCode);
+        var key = withImage.GetProperty("confirmationKey").GetString();
+        var results = await Task.WhenAll(Upload(valid, confirmation: key), Upload(valid, confirmation: key));
         var imported = await Task.WhenAll(results.Select(Data));
         Assert.Single(imported, row => row.GetProperty("alreadyImported").GetBoolean());
         Assert.Equal(imported[0].GetProperty("receipts")[0].GetProperty("id").GetInt32(),
@@ -407,7 +412,7 @@ public sealed class InventoryApiTests(ApiFactory factory)
         }
         var template = await admin.GetByteArrayAsync(Root + "/imports/template");
         using var workbook = new XLWorkbook(new MemoryStream(template));
-        Assert.Equal(new[] { "Danh_Muc", "San_Pham", "Nhap_Kho" }, workbook.Worksheets.Select(x => x.Name));
+        Assert.Equal(new[] { "Danh_Muc", "San_Pham", "Nhap_Kho" }, workbook.Worksheets.Where(x => x.Visibility == XLWorksheetVisibility.Visible).Select(x => x.Name));
         Assert.NotNull(workbook.DefinedNames.SingleOrDefault(x => x.Name == "InventoryDrivers"));
         Assert.DoesNotContain(workbook.DefinedNames, x => x.Name == "InventoryBoards");
         Assert.Equal("@", workbook.Worksheet("Nhap_Kho").Cell("B2").Style.NumberFormat.Format);
@@ -492,6 +497,64 @@ public sealed class InventoryApiTests(ApiFactory factory)
         await Data(await admin.PostAsJsonAsync($"/api/admin/public-devices/{id}/unpublish", new { expectedRevision = 2 }));
         var publicCatalog = await Data(await visitor.GetAsync(publicPath));
         Assert.DoesNotContain(publicCatalog.EnumerateArray(), item => item.GetProperty("id").GetInt32() == id);
+    }
+
+    [Fact]
+    public async Task ExcelUsesCatalogAndWarnsAcrossFormattingChanges()
+    {
+        using var admin = factory.CreateApiClient();
+        var login = await Data(await admin.PostAsJsonAsync("/api/auth/login",
+            new { email = "admin@example.com", password = "Test-password-123!" }));
+        admin.DefaultRequestHeaders.Authorization = new("Bearer", login.GetProperty("accessToken").GetString());
+        var sku = Guid.NewGuid().ToString("N").ToUpperInvariant();
+        async Task<XLWorkbook> Template() => new(new MemoryStream(await admin.GetByteArrayAsync(Root + "/imports/template")));
+        async Task<HttpResponseMessage> Upload(byte[] bytes, bool preview = false, string? key = null)
+        {
+            using var form = new MultipartFormDataContent();
+            form.Add(new ByteArrayContent(bytes), "file", "NhapKho.xlsx");
+            if (key != null) form.Add(new StringContent(key), "confirmationKey");
+            return await admin.PostAsync(Root + "/imports/excel" + (preview ? "/preview" : ""), form);
+        }
+        using var first = await Template();
+        Product(first, 2, sku, "DHT11", role: "Cảm biến");
+        StockRow(first, 2, sku);
+        using var firstFile = new MemoryStream();
+        first.SaveAs(firstFile);
+        await Data(await Upload(firstFile.ToArray()));
+        using var extra = await Template();
+        Assert.Contains(extra.Worksheet("_Kho").Column(1).CellsUsed(), c => !c.HasFormula && c.GetString() == sku);
+        Assert.Contains(extra.Worksheet("_Kho").Column(3).CellsUsed(), c => !c.HasFormula && c.GetString() == "CAT-" + sku);
+        Assert.True(extra.Worksheet("Nhap_Kho").Cell("H2").HasFormula);
+        StockRow(extra, 2, sku, 2000);
+        using var extraFile = new MemoryStream();
+        extra.SaveAs(extraFile);
+        var check = await Data(await Upload(extraFile.ToArray(), true));
+        Assert.Empty(check.GetProperty("categories").EnumerateArray());
+        Assert.Empty(check.GetProperty("products").EnumerateArray());
+        Assert.Empty(check.GetProperty("warnings").EnumerateArray());
+        await Data(await Upload(extraFile.ToArray()));
+        extra.Worksheet("Nhap_Kho").Column(1).Width = 45;
+        using var saved = new MemoryStream();
+        extra.SaveAs(saved);
+        Task<HttpResponseMessage> Repeat(bool preview, string? key = null) => Upload(saved.ToArray(), preview, key);
+        var review = await Data(await Repeat(true));
+        Assert.Single(review.GetProperty("warnings").EnumerateArray());
+        Assert.Equal(HttpStatusCode.Conflict, (await Repeat(false)).StatusCode);
+        var ack = review.GetProperty("confirmationKey").GetString();
+        Assert.False((await Data(await Repeat(false, ack))).GetProperty("alreadyImported").GetBoolean());
+        Assert.True((await Data(await Repeat(false, ack))).GetProperty("alreadyImported").GetBoolean());
+        using var next = await Template();
+        var products = next.Worksheet("San_Pham");
+        products.Cell("A2").Value = sku + "-B";
+        products.Cell("B2").Value = "CAT-" + sku;
+        products.Cell("C2").Value = "Gateway mới";
+        products.Cell("I2").Value = "Gateway cảm biến";
+        StockRow(next, 2, sku + "-B");
+        using var nextFile = new MemoryStream();
+        next.SaveAs(nextFile);
+        var added = await Data(await Upload(nextFile.ToArray(), true));
+        Assert.Equal("SENSOR_GATEWAY", added.GetProperty("products")[0].GetProperty("deploymentRole").GetString());
+        await Data(await Upload(nextFile.ToArray()));
     }
 
     private static void Product(XLWorkbook workbook, int row, string sku, string title, string? driver = "DHT11",

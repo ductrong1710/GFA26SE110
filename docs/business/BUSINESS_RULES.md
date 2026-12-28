@@ -77,9 +77,9 @@ Nếu thiếu cả quantity và serials, API vẫn nhận đúng một mã tay n
 
 ### Nhập kho bằng workbook
 
-Mẫu một sheet được thay bằng `Danh_Muc`, `San_Pham` và `Nhap_Kho_Serial` cho Admin. Danh mục liên kết SKU, còn mã phiếu nhóm các serial có cùng ngày nhập. Serial nhập hợp lệ vào `Available`. Giá nhập ghi trên từng serial và độc lập với giá thuê công khai. Phép đo của SKU cảm biến lấy từ DriverCode trong catalog, DriverCode là bắt buộc với cảm biến. Backend mặc định BoardProfile ESP8266 cho Sensor Gateway. Dòng tham chiếu SKU tồn tại không đổi driver, BoardProfile, phép đo hay các thuộc tính đã xác nhận của SKU.
+Mẫu có ba sheet nhập liệu `Danh_Muc`, `San_Pham` và `Nhap_Kho`. Sheet ẩn `_Kho` hỗ trợ chọn danh mục và SKU đang hoạt động tại thời điểm tải mẫu cùng mã mới trong file. Tên sản phẩm ở cột H để đối chiếu. Backend kiểm tra SKU theo kho hiện tại. Các dòng cùng ngày tạo một phiếu. Serial nhập hợp lệ vào `Available`. Giá nhập ghi trên từng serial và độc lập với giá thuê công khai. Phép đo của SKU cảm biến lấy từ DriverCode trong catalog, DriverCode là bắt buộc với cảm biến. Backend mặc định BoardProfile ESP8266 cho Sensor Gateway. Dòng tham chiếu SKU tồn tại không đổi driver, BoardProfile, phép đo hay các thuộc tính đã xác nhận của SKU.
 
-Xem trước không ghi dữ liệu. Lỗi phải ghi tên sheet, dòng và cột. Khi xác nhận, Backend đọc lại workbook, khóa các SKU liên quan, kiểm tra trùng và lưu toàn bộ danh mục, SKU, phiếu, serial cùng biến động kho trong một giao dịch. Tệp giống hệt một lần nhập thành công trả lại các phiếu cũ. Mọi xung đột với danh mục, SKU hoặc serial đã tồn tại cần xử lý trước khi xác nhận.
+Xem trước không ghi dữ liệu. Lỗi phải ghi tên sheet, dòng và cột. Cảnh báo khi trùng SKU, lô, ngày, đơn giá và số lượng trong file hoặc với phiếu đã lưu, kể cả khi đổi định dạng. Admin chỉ xác nhận nếu muốn nhập đủ cả các dòng trùng. Khi xác nhận, Backend đọc lại workbook, khóa các SKU liên quan, kiểm tra trùng và lưu toàn bộ danh mục, SKU, phiếu, serial cùng biến động kho trong một giao dịch. Gửi lại cùng yêu cầu đã xác nhận trả phiếu cũ. Muốn nhập lại tệp giống hệt cần xem trước và xác nhận đợt mới.
 
 Hợp đồng giấy vẫn theo nhánh lắp đặt legacy với `OWNER_CONFIRMED` trước khi Admin duyệt. Với hồ sơ điện tử MF01 đã thanh toán cọc, Admin duyệt báo cáo hoàn chỉnh trước khi chủ hợp đồng nghiệm thu. MF03 dùng xác nhận vận hành của chủ hợp đồng trước khi Admin đóng công việc dịch vụ.
 
@@ -1405,7 +1405,11 @@ Theo [MF01-UC-016](MF01_BUSINESS_WORKFLOWS.md), mỗi Pi chỉ có một phiên 
 
 ### MF01 – Giới hạn dữ liệu mô phỏng
 
-Trên Development, khi bật InstallationSimulation__Enabled, KTV được phân công có thể tạo lượt Simulated cho mọi công việc lắp mới MF01 thông thường đã bắt đầu lắp đặt và nhận đủ thiết bị. Quy tắc này thay giới hạn một công việc ở bước tạo mẫu. Mẫu chỉ thay phần lắp đặt và kiểm thử phần cứng để lập, duyệt báo cáo. Ảnh, duyệt báo cáo và xử lý sai lệch vẫn bắt buộc. Chỉ khi InstallationSimulation__PaymentJobId và InstallationSimulation__JobId cùng khớp công việc Development, chủ trại mới được xác nhận nghiệm thu mẫu và tiếp tục thanh toán qua PayOS thật. Cần xác nhận riêng rủi ro thu tiền. Giữ kiểm tra quyền, hợp đồng, đặt cọc, số tiền và đối soát. Lượt mẫu không chứng minh kiểm thử phần cứng và không kích hoạt quyền thuê, kể cả khi đã thu đủ. Các điều kiện bay thật và kiểm thử IoT giữ nguyên. Xem MF01_BUSINESS_WORKFLOWS.md.
+Khi chưa lưu đấu nối hoặc cấu hình nào, Development bật InstallationSimulation__Enabled cho phép dùng thiết bị đã cấp phát để lập báo cáo mẫu. Khi đã có đấu nối hoặc cấu hình, chỉ dùng mẫu theo cấu hình đã lắp. Cần hoàn thiện cấu hình nếu còn thiếu. Tắt Enabled để ngừng tạo và sử dụng mẫu.
+
+Lượt mẫu theo cấu hình chỉ lấy cảm biến và kênh đo đã gắn trong cấu hình của công việc. DHT11 có nhiệt độ và độ ẩm không khí, SOIL_MOISTURE có độ ẩm đất. Không đòi thiết bị kết nối, tín hiệu ACK hoặc bay thật để tạo mẫu. Vẫn đối chiếu thiết bị, Zone và chân đấu nối đã lưu. Cấu hình cũ thiếu SetupSensors chỉ được dùng tạo mẫu nếu sơ đồ đấu nối khớp. Kết quả có nhãn giả lập và không được ghi vào luồng số liệu vận hành.
+
+Development cho phép KTV được phân công tạo số liệu mẫu cho mọi công việc lắp mới đủ điều kiện. Cả hai loại mẫu đều cần InstallationSimulation__AcceptanceEnabled=true để nghiệm thu và tạo liên kết PayOS. Mẫu từ kho còn bắt buộc InstallationSimulation__JobId và InstallationSimulation__PaymentJobId cùng khớp công việc. Mẫu theo cấu hình cũng phải khớp cả hai nếu đã khai báo một trong hai mã. Khi chủ trại đã xác nhận rủi ro và nghiệm thu thành công, hệ thống tự tạo liên kết cho phần còn phải trả. Admin chỉ cấp lại khi có lỗi hoặc hết hạn. Giữ kiểm tra quyền, hợp đồng, đặt cọc, số tiền và đối soát. Lượt mẫu không chứng minh kiểm thử phần cứng và không kích hoạt quyền thuê, kể cả khi đã thu đủ. Các điều kiện bay thật và kiểm thử IoT giữ nguyên. Xem MF01_BUSINESS_WORKFLOWS.md.
 
 ## Tái cấp phát bộ thu
 
@@ -1430,3 +1434,7 @@ Chỉ KTV phụ trách công việc đang lắp đặt được chọn board m�
 ## Trạng thái ESP8266 trên từng Pi
 
 Danh sách dựa vào đăng ký, có bằng chứng loại ESP8266 từ hồ sơ phần cứng, cấu hình, báo cáo driver hoặc báo cáo của Pi. `UNKNOWN` khi chưa nhận báo cáo liên lạc. `ONLINE` khi các thiết bị còn hoạt động và lần liên lạc với Pi nằm trong 90 giây vừa qua, nếu đã có báo cáo nhưng không đủ điều kiện thì `OFFLINE`. `REVOKED` chỉ xuất hiện trong lịch sử. Tên thiết bị và địa điểm lấy từ hồ sơ liên quan. Trạng thái không cấp quyền thu dữ liệu, ghép lại, điều khiển UAV hoặc vận hành thương mại.
+
+## MF01 — Xác nhận ESP8266 qua Raspberry Pi khi kiểm thử bay
+
+Thay thế yêu cầu ACK ESP trực tiếp cho kiểm thử bay lắp mới MF01 có SetupSensors qua Pi. Bắt buộc Pi có khóa còn hiệu lực, ACK cụm hiện hành, đăng ký còn hiệu lực, firmware thật và biên nhận APPLIED mới nhất đúng Pi, ESP, node, phiên bản, hash và cấu hình cảm biến v2. Ghép nối, SAVED và số liệu mẫu không đủ để xác nhận đã bay. Cấu hình trực tiếp cũ vẫn cần ACK ESP.

@@ -28,6 +28,7 @@ public sealed partial class ElectronicRentalRepository
 
     internal async Task TryCheckoutAfterAcceptanceAsync(int owner, int id, IPayOsClient provider, CancellationToken ct)
     {
+        // The rental balance is issued on acceptance, independently of manual deposit checkout.
         try { await CheckoutBalanceAsync(owner, id, provider, automatic: true, ct); }
         catch (Exception ex) when (ex is ConflictException or BusinessRuleException)
         {
@@ -64,7 +65,8 @@ public sealed partial class ElectronicRentalRepository
             await ValidateDepositAsync(rental, ct);
             var accepted = await RequireAcceptedAsync(db, signoff, ct);
             if (InstallationFieldRepository.HasSampleBasis(accepted.Report.FieldSnapshotJson) &&
-                !environment.AllowsSampleJob(settings, accepted.JobId, payment: true))
+                !environment.AllowsSampleJob(settings, accepted.JobId, payment: true,
+                    inventory: InstallationFieldRepository.HasInventorySampleBasis(accepted.Report.FieldSnapshotJson)))
                 throw new ConflictException("Chưa bật thanh toán cho báo cáo mẫu của công việc này.");
             if (rental.CancellationJson is not null || rental.ActivatedAt.HasValue || rental.BalanceVerifiedAt.HasValue || rental.BalanceVnd <= 0)
                 throw new ConflictException("Hợp đồng không còn khoản tiền thuê phải thanh toán.");
@@ -79,7 +81,7 @@ public sealed partial class ElectronicRentalRepository
             if (current is not null)
                 throw new ConflictException("Cần kiểm tra trạng thái giao dịch hiện tại trước khi tạo link mới.");
             var hasAttempts = await BalanceAttempts(db, id).AnyAsync(ct);
-            if (automatic && (hasAttempts || rental.BalanceConfigurationFailedAt != null))
+            if (automatic == (hasAttempts || rental.BalanceConfigurationFailedAt != null))
                 throw new ConflictException("Lượt tạo link này không phù hợp với trạng thái khoản thanh toán.");
             if (!provider.IsConfigured)
             {

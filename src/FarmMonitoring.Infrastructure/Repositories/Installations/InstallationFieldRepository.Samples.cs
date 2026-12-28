@@ -43,7 +43,7 @@ public sealed partial class InstallationFieldRepository
         {
             if (last.State != InstallationTestState.Simulated)
                 throw new ConflictException("Đã có lượt kiểm thử thật trong chuyến này.");
-            if (await TestPermitsCompletionAsync(last, now, ct)) return TestView(last);
+            if (IsInventorySample(last) && await TestPermitsCompletionAsync(last, now, ct)) return TestView(last);
         }
 
         var devices = await SampleInventoryAsync(jobId, ct);

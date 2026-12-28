@@ -1545,6 +1545,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
 
     internal sealed class AdjustedCheckoutProvider : IPayOsClient
     {
+        public bool ManualCheckoutOnly { get; init; }
         private readonly Dictionary<long, PayOsProviderStatus> orders = [];
         public Action? BeforeLinkResponse { get; set; }
         public bool FailFirst { get; init; }

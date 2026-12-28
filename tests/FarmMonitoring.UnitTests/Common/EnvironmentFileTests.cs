@@ -123,23 +123,41 @@ public sealed class EnvironmentFileTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Development", "1", "1", true)]
-    [InlineData("Development", "1", null, false)]
-    [InlineData("Development", null, "1", false)]
-    [InlineData("Development", "1", "2", false)]
-    [InlineData("Development", "2", "2", false)]
-    [InlineData("Testing", "1", "1", false)]
-    [InlineData("Staging", "1", "1", false)]
-    [InlineData("Production", "1", "1", false)]
-    public void Sample_checkout_requires_explicit_development_scope(string name, string? job, string? payment, bool expected)
+    [InlineData("Development", "true", true)]
+    [InlineData("Development", null, false)]
+    [InlineData("Development", "false", false)]
+    [InlineData("Development", "invalid", false)]
+    [InlineData("Testing", "true", false)]
+    [InlineData("Staging", "true", false)]
+    [InlineData("Production", "true", false)]
+    public void Sample_checkout_requires_explicit_development_scope(string name, string? enabled, bool expected)
     {
         var host = new TestEnvironment { EnvironmentName = name };
         var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["InstallationSimulation:JobId"] = job,
-            ["InstallationSimulation:PaymentJobId"] = payment
+            ["InstallationSimulation:AcceptanceEnabled"] = enabled
         }).Build();
         Assert.Equal(expected, host.AllowsSampleJob(settings, 1, payment: true));
+    }
+
+    [Theory]
+    [InlineData("Development", 1, true)]
+    [InlineData("Development", 2, true)]
+    [InlineData("Development", 3000, true)]
+    [InlineData("Development", 0, false)]
+    [InlineData("Testing", 1, false)]
+    [InlineData("Production", 1, false)]
+    [InlineData("Staging", 2, false)]
+    public void Samples_ignore_legacy_ids_without_enabling_checkout(string name, int id, bool expected)
+    {
+        var host = new TestEnvironment { EnvironmentName = name };
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["InstallationSimulation:JobIds"] = "1, 2, 30",
+            ["InstallationSimulation:PaymentJobId"] = id.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        }).Build();
+        Assert.Equal(expected, host.AllowsSampleJob(settings, id));
+        Assert.False(host.AllowsSampleJob(settings, id, payment: true));
     }
 
     [Theory]
@@ -162,7 +180,28 @@ public sealed class EnvironmentFileTests : IDisposable
         Assert.Equal(allowed, host.AllowsSampleJob(settings, 2));
         Assert.False(host.AllowsSampleJob(settings, 0));
         Assert.False(host.AllowsSampleJob(settings, 2, payment: true));
-        Assert.Equal(name == "Development", host.AllowsSampleJob(settings, 1, payment: true));
+        Assert.False(host.AllowsSampleJob(settings, 1, payment: true));
+    }
+
+    [Theory]
+    [InlineData("true", null, null, true, false)]
+    [InlineData("true", "2", "2", true, true)]
+    [InlineData("true", "1", "2", false, false)]
+    [InlineData("true", "2", null, false, false)]
+    [InlineData("false", "2", "2", false, false)]
+    public void Sample_acceptance_respects_source_and_explicit_limits(string enabled, string? job, string? payment,
+        bool configuredAllowed, bool inventoryAllowed)
+    {
+        var host = new TestEnvironment { EnvironmentName = "Development" };
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["InstallationSimulation:Enabled"] = enabled,
+            ["InstallationSimulation:AcceptanceEnabled"] = "true",
+            ["InstallationSimulation:JobId"] = job,
+            ["InstallationSimulation:PaymentJobId"] = payment
+        }).Build();
+        Assert.Equal(configuredAllowed, host.AllowsSampleJob(settings, 2, payment: true));
+        Assert.Equal(inventoryAllowed, host.AllowsSampleJob(settings, 2, payment: true, inventory: true));
     }
 
     private sealed class TestEnvironment : Microsoft.Extensions.Hosting.IHostEnvironment

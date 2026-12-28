@@ -71,6 +71,21 @@ public sealed class PayOsServiceTests
     }
 
     [Fact]
+    public async Task Manual_mode_skips_approval_stock_and_worker_but_allows_explicit_deposit()
+    {
+        var repository = new FakeRepository();
+        var client = new FakeClient { ManualCheckoutOnly = true };
+        var service = new PayOsService(repository, client, new TestUser(9), TimeProvider.System);
+        await service.TryCheckoutApprovedRentalAsync(44, default);
+        await service.TryCheckoutRentalDepositAsync(44, 8, default);
+        await service.RecoverFirstRentalDepositAsync(44, 8, 9, default);
+        Assert.Null(repository.RentalTransaction);
+        Assert.Equal(0, client.CreateCalls);
+        Assert.NotNull(await service.CheckoutRentalDepositAsync(44, 8, default));
+        Assert.Equal(1, client.CreateCalls);
+    }
+
+    [Fact]
     public async Task Rental_checkout_uses_saved_snapshot_expires_after_48_hours_and_reuses_reconciled_link()
     {
         var repository = new FakeRepository();
@@ -174,6 +189,7 @@ public sealed class PayOsServiceTests
 
     private sealed class FakeClient : IPayOsClient
     {
+        public bool ManualCheckoutOnly { get; init; }
         public bool IsConfigured => true;
         public int CreateCalls { get; private set; }
         public long LastAmount { get; private set; }

@@ -19,7 +19,7 @@ public static class InstallationCommissioningEnvironment
     }
 
     public static bool AllowsSampleJob(this IHostEnvironment? environment, IConfiguration? settings, int? jobId,
-        bool payment = false)
+        bool payment = false, bool inventory = false)
     {
         if (jobId is not > 0 || environment is null || settings is null) return false;
         var expected = jobId.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -27,10 +27,14 @@ public static class InstallationCommissioningEnvironment
         if (environment.IsEnvironment("Testing"))
             return settings["TestFixture:SimulationJobId"] == expected &&
                 (!payment || settings["TestFixture:SimulationPaymentJobId"] == expected);
-        // Inventory simulation never enables owner acceptance or real payments.
-        if (!payment && settings["InstallationSimulation:Enabled"] is not null)
-            return environment.AllowsInventorySample(settings, jobId.Value);
-        return environment.IsDevelopment() && settings["InstallationSimulation:JobId"] == expected &&
-            (!payment || settings["InstallationSimulation:PaymentJobId"] == expected);
+        if (!environment.IsDevelopment()) return false;
+        var flag = settings["InstallationSimulation:Enabled"];
+        if (flag is not null && (!bool.TryParse(flag, out var enabled) || !enabled)) return false;
+        if (!payment) return true;
+        if (!bool.TryParse(settings["InstallationSimulation:AcceptanceEnabled"], out var accept) || !accept) return false;
+        var job = settings["InstallationSimulation:JobId"];
+        var pay = settings["InstallationSimulation:PaymentJobId"];
+        if (!inventory && job is null && pay is null) return true;
+        return job == expected && pay == expected && (!inventory || environment.AllowsInventorySample(settings, jobId.Value));
     }
 }

@@ -17,7 +17,8 @@ public sealed record InstallationTestDeviceEvent(Guid ExecutionId, string Action
 public sealed record InstallationTestRecord(string Key, int ConfigurationId, string ConfigurationHash,
     int SerialId, string ChannelCode, string SampleKey, decimal Value, DateTimeOffset MeasuredAt);
 public sealed record InstallationTestChannel(int Id, int ConfigurationId, int SerialId, string Code, string Measurement,
-    string? Unit = null, string? DeviceName = null);
+    string? Unit = null, string? DeviceName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GatewayName = null);
 public sealed record InstallationTestSnapshot(int GatewayId, string FarmName, FieldZone[] Zones,
     FieldConfigurationVersion[] Configurations, InstallationTestChannel[] Channels, bool IsPartial = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

@@ -5,6 +5,7 @@ services:
     build: .
     environment:
       ASPNETCORE_ENVIRONMENT: Development
+      InstallationSimulation__AcceptanceEnabled: "${INSTALLATION_SAMPLE_ACCEPTANCE_ENABLED:-false}"
       ASPNETCORE_URLS: http://+:8080
       ConsultationGeocoding__PhotonSearchUrl: ${CONSULTATION_PHOTON_SEARCH_URL-https://photon.komoot.io/api/}
       ConsultationGeocoding__NominatimBaseUrl: ${CONSULTATION_NOMINATIM_BASE_URL:-}

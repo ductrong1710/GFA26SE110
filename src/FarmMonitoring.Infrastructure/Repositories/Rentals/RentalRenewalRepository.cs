@@ -31,7 +31,7 @@ public sealed partial class RentalRenewalRepository(AppDbContext db, IPayOsClien
         DateTimeOffset? DeadlineAt, DateTimeOffset? EffectiveFrom, DateTimeOffset? EffectiveUntil, int Version, string Hash,
         long AmountVnd, Quote Quote, string? OrderCode, string? CheckoutUrl, string? PaymentStatus, string? Issue,
         string? ReviewNote, string? AssistedReason, string? ResolutionNote, bool HasAppendix, bool CanResolve);
-    public sealed record View(bool Admin, ZoneView[] Zones, RenewalView[] Requests);
+    public sealed record View(bool Admin, ZoneView[] Zones, RenewalView[] Requests, bool ManualCheckoutOnly = false);
     private sealed record Actor(int Id, bool Admin);
 
     private async Task<Actor> AccessAsync(int actor, int rental, CancellationToken ct)
@@ -184,7 +184,7 @@ public sealed partial class RentalRenewalRepository(AppDbContext db, IPayOsClien
             x.Row.Status == RentalRenewalStatus.PendingPayment && x.Payment is { Status: "PENDING" } &&
                 x.Payment.ExpiresAt > now && x.Row.DeadlineAt > now ? x.Payment.CheckoutUrl : null,
             x.Payment?.Status, x.Row.Issue, x.Row.ReviewNote, x.Row.AssistedReason, x.Row.ResolutionNote, x.Row.AppendixHash is not null,
-            actor.Admin && x.Row.Status == RentalRenewalStatus.PaymentException)).ToArray());
+            actor.Admin && x.Row.Status == RentalRenewalStatus.PaymentException)).ToArray(), provider.ManualCheckoutOnly);
     }
 
     public async Task<int> CreateAsync(int user, int rental, CreateInput input, CancellationToken ct)

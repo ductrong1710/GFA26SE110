@@ -151,7 +151,14 @@ public sealed partial class InstallationFieldRepository
     }
 
     private bool AllowsSample(int? jobId) => environment.AllowsSampleJob(groundSettings, jobId);
-    private bool AllowsSamplePayment(int jobId) => environment.AllowsSampleJob(groundSettings, jobId, payment: true);
+    private bool AllowsSamplePayment(int jobId, bool inventory) =>
+        environment.AllowsSampleJob(groundSettings, jobId, payment: true, inventory: inventory);
+
+    // Once wiring has started, never fall back to issued stock to hide a stale or invalid configuration.
+    private async Task<bool> CanUseInventoryAsync(int jobId, InstallationTrip trip, CancellationToken ct) =>
+        environment.AllowsInventorySample(groundSettings, jobId) &&
+        Draft(trip.ReportDraftJson)?.Report.Wiring is not { Length: > 0 } &&
+        !await Configurations.AnyAsync(c => c.JobId == jobId && c.ServicePlanId == null, ct);
 
     private bool CanCreateSample(Scope scope) => AllowsSample(scope.Job.Id) && scope.Technician &&
         scope.Job.Status == InstallationJobStatus.IN_PROGRESS && scope.Crop is null && scope.Expansion is null &&
@@ -193,7 +200,7 @@ public sealed partial class InstallationFieldRepository
         var layout = await LayoutAsync(scope, ct);
         if (layout.Survey is not null)
             layout = WithActualGeometry(layout, Draft(trip.ReportDraftJson)?.Geometry ?? (await LatestSnapshotAsync(jobId, ct))?.ActualGeometry);
-        if (sample && environment.AllowsInventorySample(groundSettings, jobId))
+        if (sample && await CanUseInventoryAsync(jobId, trip, ct))
         {
             var result = await InventorySampleAsync(scope, layout, trip, previous.FirstOrDefault(), input.ExecutionId, now, ct);
             await tx.CommitAsync(ct);
@@ -212,13 +219,12 @@ public sealed partial class InstallationFieldRepository
             {
                 if (last.State != InstallationTestState.Simulated)
                     throw new ConflictException("Đã có lượt kiểm thử thật trong chuyến này.");
-                if (await TestPermitsCompletionAsync(last, now, ct)) return TestView(last);
+                if (await SampleMatchesAsync(last, trip, ct)) return TestView(last);
             }
             var devices = await DevicesAsync(scope, layout, ct);
             var uavs = devices.Where(d => d.ZoneId is null && d.DeploymentRole == "UAV" && d.LineId.HasValue).ToArray();
-            if (uavs.Length != 1 || !layout.Lines.Any(l => l.Id == uavs[0].LineId && l.DeploymentRole == "UAV" && l.Quantity == 1))
-                throw new ConflictException("Cần đúng một UAV đã cấp phát cho công việc trước khi tạo dữ liệu mẫu.");
-            sampleUav = uavs[0].SerialId;
+            if (uavs.Length == 1 && layout.Lines.Any(l => l.Id == uavs[0].LineId && l.DeploymentRole == "UAV" && l.Quantity == 1))
+                sampleUav = uavs[0].SerialId;
         }
         else if (!await db.Gateways.AnyAsync(g => g.Id == gatewayId && g.Uav != null && g.Uav.IsActive, ct) ||
             CanLinkFarm(scope, layout) && gateways[0].View.MountedOnUavSerialId is null)
@@ -230,14 +236,28 @@ public sealed partial class InstallationFieldRepository
             """).AsNoTracking().AnyAsync(ct);
         if (competing || await FlightReservation.Active(db, now).AnyAsync(x => x.GatewayId == gatewayId, ct))
             throw new ConflictException("UAV Gateway đang được giữ cho một lượt bay khác.");
-        var rows = await DeviceConfigurationRows(gatewayId).Where(x => x.JobId == jobId && x.Registration.UavGatewayId == gatewayId)
+        // A saved wiring plan is enough to preview readings. Flight checks still use DeviceConfigurationRows.
+        var source = sample ? SampleConfigurations().Include(x => x.Registration).ThenInclude(r => r.SensorGateway)
+            : DeviceConfigurationRows(gatewayId);
+        var rows = await source.Where(x => x.JobId == jobId && x.Registration.UavGatewayId == gatewayId)
             .OrderBy(x => x.Id).ToArrayAsync(ct);
         var configurations = new List<FieldConfigurationVersion>();
         var channels = new List<InstallationTestChannel>();
         foreach (var row in rows)
         {
             var version = ConfigurationView(row);
-            if (!sample && (version.Configuration.MountedUavId is null || row.UavGatewayAcknowledgedAt is null ||
+            if (sample)
+            {
+                var cluster = version.Configuration;
+                if (!cluster.WiringValidated || cluster.FarmId != scope.Request.FarmId ||
+                    !layout.Zones.Any(z => z.Id == cluster.ZoneId) ||
+                    !assets.Any(a => a.Setup.Id == row.SensorGatewaySetupId && a.View.Kind == "SENSOR_GATEWAY" &&
+                        a.View.SerialId == cluster.SensorGatewaySerialId && a.View.ZoneId == cluster.ZoneId) ||
+                    cluster.Sensors.Any(s => !assets.Any(a => a.Setup.Id == s.SetupId && a.View.SerialId == s.SerialId &&
+                        a.View.Kind == "SENSOR" && a.View.ZoneId == cluster.ZoneId)))
+                    throw new ConflictException("Cấu hình cảm biến không còn khớp thiết bị và khu vực đã lưu.");
+            }
+            else if ((version.Configuration.MountedUavId is null || row.UavGatewayAcknowledgedAt is null ||
                 ((scope.Crop is not null || version.Configuration.SetupSensors is null) && row.SensorGatewayAcknowledgedAt is null)) ||
                 !version.Configuration.WiringValidated || !await ConfigurationCurrentAsync(row, now, ct))
                 throw new ConflictException("Cần cấu hình hợp lệ và Raspberry Pi xác nhận đúng phiên bản trước khi bay.");
@@ -254,8 +274,10 @@ public sealed partial class InstallationFieldRepository
                     if (!binding.TryGetValue(channel.ChannelCode, out var bound))
                         throw new ConflictException("Kênh trong cấu hình chưa được gắn hợp lệ.");
                     channels.Add(new(bound.Id, row.Id, sensor.SerialId, channel.ChannelCode, channel.MeasurementCode,
-                        channel.MeasurementCode == "soil_moisture" ? null : bound.Unit,
-                        assets.FirstOrDefault(asset => asset.Setup.Id == sensor.SetupId)?.View.Name));
+                        sample ? channel.MeasurementCode == "air_temperature" ? "°C" : "%" :
+                            channel.MeasurementCode == "soil_moisture" ? null : bound.Unit,
+                        assets.FirstOrDefault(asset => asset.Setup.Id == sensor.SetupId)?.View.Name,
+                        sample ? row.Registration.SensorGateway.Name : null));
                 }
             }
         }
@@ -280,10 +302,10 @@ public sealed partial class InstallationFieldRepository
             if (!sample && layout.Survey is not null && (assets.All(a => a.View.Kind != "UAV") || gateways[0].View.MountedOnUavSerialId is null ||
                 layout.Lines.Where(l => l.ZoneId == null).Any(l => assets.Count(a => a.Setup.StockSerial.LineKey == l.Id) != l.Quantity)))
                 throw new ConflictException("Xác nhận đủ thiết bị cấp Farm và kiểm tra liên kết UAV với Raspberry Pi.");
-            if (partial || configurations.Any(c => c.Configuration.SetupSensors is null || !AutomaticWiring.Matches(c.Configuration, wiring)) ||
+            if (partial || configurations.Any(c => (!sample && c.Configuration.SetupSensors is null) || !AutomaticWiring.Matches(c.Configuration, wiring)) ||
                 configurations.Sum(c => c.Configuration.Sensors.Length) != wiring.Length)
                 throw new ConflictException("Cần xác nhận đủ vị trí và cấu hình đúng đấu nối hiện tại trước khi bay.");
-            if (!await db.Set<GatewayCredential>().AnyAsync(c => c.GatewayId == gatewayId && c.IsActive && c.RevokedAt == null, ct))
+            if (!sample && !await db.Set<GatewayCredential>().AnyAsync(c => c.GatewayId == gatewayId && c.IsActive && c.RevokedAt == null, ct))
                 throw new ConflictException("Raspberry Pi thiếu credential hoạt động. Liên hệ quản trị viên.");
         }
         var attempt = new InstallationTestAttempt
@@ -467,22 +489,50 @@ public sealed partial class InstallationFieldRepository
     private async Task<bool> AppliedForTestAsync(FieldConfigurationVersion version, int gatewayId, DateTimeOffset now, CancellationToken ct)
     {
         var cluster = await Configurations.AsNoTracking().Include(x => x.Registration)
-            .SingleOrDefaultAsync(x => x.Id == version.Id && x.Version == version.Version && x.PayloadHash == version.Hash &&
+            .SingleOrDefaultAsync(x => x.Id == version.Id && x.JobId == version.JobId && x.Version == version.Version && x.PayloadHash == version.Hash &&
                 x.SupersededAt == null && x.HardwareInvalidatedAt == null && x.Registration.UavGatewayId == gatewayId &&
-                x.SensorGatewayAcknowledgedAt != null && x.UavGatewayAcknowledgedAt != null, ct);
+                x.Registration.RevokedAt == null && x.UavGatewayAcknowledgedAt != null, ct);
         if (cluster is null) return false;
-        if (version.Configuration.SetupSensors is not { } desired) return true;
+        var direct = cluster.SensorGatewayAcknowledgedAt.HasValue;
+        if (version.Configuration.SetupSensors is not { } desired) return direct;
+        // Only ordinary MF01 installations can use the authenticated Pi receipt instead of direct ESP ACK.
+        if (!direct && (desired.Length == 0 || cluster.ServicePlanId != null || cluster.JobId == null ||
+            !version.Configuration.WiringValidated || version.Configuration.MountedUavId is null ||
+            !await db.InstallationJobs.AnyAsync(j => j.Id == cluster.JobId &&
+                j.TechnicianId == cluster.SavedByUserId && j.InstallationRequest.CropConversionEstimateId == null &&
+                j.InstallationRequest.RentalSupplementId == null, ct) ||
+            !await db.Set<GatewayCredential>().AnyAsync(c => c.GatewayId == gatewayId && c.IsActive && c.RevokedAt == null, ct)))
+            return false;
         var head = await db.Set<SensorConfigurationRevision>().AsNoTracking()
             .Where(r => r.JobId == cluster.JobId && r.SensorGatewaySetupId == cluster.SensorGatewaySetupId)
             .OrderByDescending(r => r.Version).FirstOrDefaultAsync(ct);
         if (head is null || head.SavedAt < cluster.SavedAt || !await ProvisioningCurrentAsync(head, gatewayId, now, ct)) return false;
         var payload = Read<DynamicSensorPayload>(head.PayloadJson);
         if (!AutomaticWiring.SameIntent(desired, payload)) return false;
-        return await db.Set<SensorProvisioningReceipt>().AnyAsync(r => r.ConfigurationId == head.Id &&
-            r.GatewayId == gatewayId && r.SensorGatewayId == cluster.Registration.SensorGatewayId &&
-            r.SensorNodeId == head.SensorNodeId && r.Version == head.Version && r.PayloadHash == head.PayloadHash &&
-            r.Status == "APPLIED", ct);
+        if (!direct)
+        {
+            var report = await InstalledReportAsync(cluster.Registration.SensorGatewayId, ct);
+            if (report is null || report.DemoMode || report.BoardType != "ESP8266" ||
+                report.BoardType != payload.BoardType || report.FirmwareVersion != payload.FirmwareVersion ||
+                report.ManifestHash != payload.ManifestHash || payload.MeasurementSchemaVersion != 2 ||
+                payload.SensorNodeCode != version.Configuration.NodeCode || payload.ZoneId != version.Configuration.ZoneId ||
+                payload.FarmId != version.Configuration.FarmId || payload.SensorGatewayId != cluster.Registration.SensorGatewayId ||
+                payload.SensorNodeId != cluster.Registration.SensorNodeId || payload.SensorNodeId != head.SensorNodeId ||
+                payload.Sensors.Length != version.Configuration.Sensors.Length ||
+                DynamicSensorRules.Hash(DynamicSensorRules.Canonical(System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(head.PayloadJson))) != head.PayloadHash)
+                return false;
+        }
+        var latest = await db.Set<SensorProvisioningReceipt>().AsNoTracking()
+            .Where(r => r.ConfigurationId == head.Id).OrderByDescending(r => r.Id).FirstOrDefaultAsync(ct);
+        return MatchesAppliedReceipt(latest, head, gatewayId, cluster.Registration.SensorGatewayId);
     }
+
+    private static bool MatchesAppliedReceipt(SensorProvisioningReceipt? receipt, SensorConfigurationRevision revision,
+        int piId, int sensorGatewayId) =>
+        receipt is { Status: "APPLIED" } && receipt.ConfigurationId == revision.Id &&
+        receipt.GatewayId == piId && receipt.SensorGatewayId == sensorGatewayId &&
+        receipt.SensorNodeId == revision.SensorNodeId && receipt.Version == revision.Version &&
+        receipt.PayloadHash == revision.PayloadHash;
 
     private async Task<bool> TestSnapshotCurrentAsync(InstallationTestAttempt attempt, InstallationTestSnapshot snapshot,
         int gatewayId, DateTimeOffset now, CancellationToken ct, bool requireOpenInstallation = true)
@@ -490,11 +540,13 @@ public sealed partial class InstallationFieldRepository
         var sample = attempt.State == InstallationTestState.Simulated;
         if (snapshot.SampleDevices is { } devices)
             return sample && attempt.InstallationJobId is int jobId && attempt.ServicePlanId is null &&
-                environment.AllowsInventorySample(groundSettings, jobId) &&
+                devices.Length > 0 && !snapshot.IsPartial && snapshot.Configurations.Length == 0 &&
+                await LatestTripAsync(jobId, ct) is { } currentTrip && IsFromTrip(attempt, currentTrip) &&
+                await CanUseInventoryAsync(jobId, currentTrip, ct) &&
                 await db.InstallationJobs.AnyAsync(j => j.Id == jobId && j.TechnicianId == attempt.TechnicianId &&
                     j.InstallationRequest.FarmId == attempt.FarmId, ct) &&
                 (await SampleInventoryAsync(jobId, ct)).SequenceEqual(devices);
-        if (sample && (!AllowsSample(attempt.InstallationJobId) || attempt.ServicePlanId != null || snapshot.SampleUavSerialId is null))
+        if (sample && (snapshot.Configurations.Length == 0 || !AllowsSample(attempt.InstallationJobId) || attempt.ServicePlanId != null || snapshot.SampleUavSerialId is null))
             return false;
         var sampleReviewJobId = sample && !requireOpenInstallation ? attempt.InstallationJobId : null;
         var rows = await DeviceConfigurationRows(gatewayId, requireOpenInstallation, sampleReviewJobId).Where(row => row.JobId == attempt.InstallationJobId && row.ServicePlanId == attempt.ServicePlanId &&
@@ -509,6 +561,31 @@ public sealed partial class InstallationFieldRepository
                 !snapshot.Configurations.Any(version => version.Id == row.Id && version.Hash == row.PayloadHash) ||
                 !await ConfigurationCurrentAsync(row, now, ct, sampleReviewJobId)) return false;
         return true;
+    }
+
+    private IQueryable<InstallationGatewayConfiguration> SampleConfigurations() =>
+        Configurations.AsNoTracking().Where(x => x.ServicePlanId == null && x.SupersededAt == null &&
+            x.HardwareInvalidatedAt == null && x.Registration.RevokedAt == null &&
+            x.SensorGatewaySetup.ReleasedAt == null && x.UavGatewaySetup.ReleasedAt == null);
+
+    // Preview eligibility only. Never substitute this check for flight or report readiness.
+    private async Task<bool> SampleMatchesAsync(InstallationTestAttempt attempt, InstallationTrip trip, CancellationToken ct)
+    {
+        if (attempt.State != InstallationTestState.Simulated || !AllowsSample(attempt.InstallationJobId) ||
+            !IsFromTrip(attempt, trip) || Evidence(attempt).Results is not { Length: > 0 } results ||
+            results.Any(r => r.Status != InstallationTestSensorStatus.Passed)) return false;
+        var snapshot = Read<InstallationTestSnapshot>(attempt.SnapshotJson);
+        if (snapshot.SampleDevices is not null)
+            return await TestSnapshotCurrentAsync(attempt, snapshot, snapshot.GatewayId, clock.GetUtcNow(), ct);
+        var wiring = Draft(trip.ReportDraftJson)?.Report.Wiring;
+        if (snapshot.IsPartial || snapshot.Configurations.Length == 0 ||
+            wiring != null && (snapshot.Configurations.Sum(c => c.Configuration.Sensors.Length) != wiring.Length ||
+                snapshot.Configurations.Any(c => !AutomaticWiring.Matches(c.Configuration, wiring)))) return false;
+        var current = await SampleConfigurations().Where(x => x.JobId == attempt.InstallationJobId &&
+            x.Registration.UavGatewayId == snapshot.GatewayId)
+            .ToDictionaryAsync(x => x.Id, x => x.PayloadHash, ct);
+        return current.Count == snapshot.Configurations.Length &&
+            snapshot.Configurations.All(c => current.TryGetValue(c.Id, out var hash) && hash == c.Hash);
     }
 
     internal static InstallationTestView TestView(InstallationTestAttempt attempt)

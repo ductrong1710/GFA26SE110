@@ -1037,3 +1037,7 @@ IMPLEMENTED. Thay yêu cầu tái sử dụng cùng Pi bằng hai luồng. Cùng
 ## Theo dõi liên lạc ESP8266
 
 Pi gửi riêng `sensor-presence` cho từng lô ESP đã xác thực gần đây. Không chuyển báo cáo thành số đo. `lastDataAt` là thời điểm máy chủ nhận số đo vận hành của Pi và nút trong phạm vi đăng ký. `lastGroundTestAt` là thời điểm nhận bản ghi kiểm thử mặt đất theo ID đăng ký. Cả hai đều có thể trống khi thiết bị trực tuyến. Chip ID chỉ phục vụ đối chiếu, không thay thế credential.
+
+## MF01 — Xác nhận ESP8266 qua Raspberry Pi khi kiểm thử bay
+
+IMPLEMENTED trong mã BE cho lắp mới qua Pi. Thay yêu cầu ACK ESP trực tiếp bằng kiểm tra ACK cụm của Pi và biên nhận APPLIED khớp thiết bị, firmware, phiên bản và hash khi đánh giá phiên bay và báo cáo. Không tự ghi SensorGatewayAcknowledgedAt. Dữ liệu mẫu không xác nhận bay. PENDING: nhóm Pi xác minh polling installation-tests và gửi events của phiên bay thật, thử cả phiên đúng và biên nhận sai hash. UNVERIFIED trên phần cứng.
