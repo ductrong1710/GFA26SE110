@@ -1395,6 +1395,9 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                 var options = status.Deserialize<DeviceSetupView>(json)!;
                 Assert.True(options.CanEdit);
                 Assert.Equal(gatewaySerial, options.SerialId);
+                Assert.DoesNotContain(options.Checks, c => c.Code == "credential");
+                Assert.Contains(options.Checks, c => c.Code == "piManagedEsp" && c.Status == "WAITING");
+                Assert.Contains(options.Checks, c => c.Code == "piCredential" && c.Status == "ACTION_REQUIRED");
                 Assert.Equal(expectedSensors.Order(), options.Sensors.Select(x => x.SerialId).Order());
                 foreach (var sensorId in expectedSensors)
                 {

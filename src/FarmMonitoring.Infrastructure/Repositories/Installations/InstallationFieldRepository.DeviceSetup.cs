@@ -194,7 +194,10 @@ public sealed partial class InstallationFieldRepository
             (version.Configuration.SetupSensors is not { } desired ||
                 AutomaticWiring.SameIntent(desired, DynamicView(dynamic).Configuration));
         if (!currentDynamic) receipt = null;
-        var currentApplied = receipt?.Status == "APPLIED";
+        var currentApplied = currentDynamic && reg is not null && dynamic is not null &&
+            MatchesAppliedReceipt(receipt, dynamic, reg.UavGatewayId, reg.SensorGatewayId);
+        var managed = scope.Crop is null && scope.Expansion is null && scope.Request.RentalSupplementId is null &&
+            version?.Configuration.SetupSensors is { Length: > 0 };
         var ground = version?.Configuration.CommissioningScope == "GROUND_COMMISSIONING";
         var checks = new List<DeviceSetupCheck>
         {
@@ -226,14 +229,23 @@ public sealed partial class InstallationFieldRepository
         if (needsPiKey)
             checks.Add(new("piCredential", "Xác thực Raspberry Pi", "ACTION_REQUIRED",
                 "Đã liên kết Raspberry Pi. Bộ phận kỹ thuật cần cấp khóa truy cập trước khi bay."));
-        if (config is not null && reg is not null && config.SensorGatewayAcknowledgedAt is null &&
+        if (managed)
+            checks.Add(new("piManagedEsp", "ESP8266 qua Raspberry Pi", currentApplied ? "SUCCESS" : "WAITING",
+                currentApplied ? "ESP8266 đã áp dụng cấu hình qua Raspberry Pi." :
+                report is null ? "Chờ ESP8266 ghép nối và đăng ký với Raspberry Pi." : "Chờ ESP8266 xác nhận cấu hình qua Raspberry Pi."));
+        else if (scope.Crop is null && scope.Expansion is null && scope.Request.RentalSupplementId is null &&
+            config is not null && reg is not null && config.SensorGatewayAcknowledgedAt is null &&
+            Draft((await LatestTripAsync(jobId, ct)).ReportDraftJson)?.Report.Wiring?.Any(w => w.GatewaySerialId == serialId) == true)
+            checks.Add(new("setupPending", "Cấu hình ESP8266", "ACTION_REQUIRED",
+                "Đã lưu đấu nối. Kiểm tra driver cảm biến và lưu lại chân kết nối để chuẩn bị cấu hình qua Raspberry Pi."));
+        else if (config is not null && reg is not null && config.SensorGatewayAcknowledgedAt is null &&
             !await db.GatewayCredentials.AnyAsync(c => c.GatewayId == reg.SensorGatewayId && c.IsActive && c.RevokedAt == null, ct))
             checks.Add(new("credential", "Xác thực Sensor Gateway", "ACTION_REQUIRED",
-                "Sensor Gateway thiếu credential để xác nhận cấu hình cụm. Liên hệ quản trị viên khởi tạo thiết bị."));
+                "ESP8266 dùng kết nối trực tiếp. Liên hệ quản trị viên kiểm tra khóa truy cập máy chủ."));
         if (config is not null && !ground)
         {
             var test = (await TestsAsync(jobId, actor, now, ct)).FirstOrDefault(x => x.ResultCurrent == true && x.FromCurrentTrip == true);
-            var passed = test is { Snapshot.IsPartial: false, Results.Length: > 0 } &&
+            var passed = test is { State: InstallationTestState.Synchronized, Snapshot.IsPartial: false, Results.Length: > 0 } &&
                 test.Results.All(r => r.Status == InstallationTestSensorStatus.Passed);
             checks.Add(new("installationTest", "Kiểm thử lắp đặt", passed ? "SUCCESS" : "WAITING",
                 passed ? "Kiểm thử đạt" : "Chưa có kết quả đạt cho toàn bộ cấu hình hiện tại."));

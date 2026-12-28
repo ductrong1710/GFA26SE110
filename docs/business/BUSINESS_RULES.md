@@ -1432,3 +1432,7 @@ Chỉ KTV phụ trách công việc đang lắp đặt được chọn board m�
 ## Trạng thái ESP8266 trên từng Pi
 
 Danh sách dựa vào đăng ký, có bằng chứng loại ESP8266 từ hồ sơ phần cứng, cấu hình, báo cáo driver hoặc báo cáo của Pi. `UNKNOWN` khi chưa nhận báo cáo liên lạc. `ONLINE` khi các thiết bị còn hoạt động và lần liên lạc với Pi nằm trong 90 giây vừa qua, nếu đã có báo cáo nhưng không đủ điều kiện thì `OFFLINE`. `REVOKED` chỉ xuất hiện trong lịch sử. Tên thiết bị và địa điểm lấy từ hồ sơ liên quan. Trạng thái không cấp quyền thu dữ liệu, ghép lại, điều khiển UAV hoặc vận hành thương mại.
+
+## MF01 — Xác nhận ESP8266 qua Raspberry Pi khi kiểm thử bay
+
+Thay thế yêu cầu ACK ESP trực tiếp cho kiểm thử bay lắp mới MF01 có SetupSensors qua Pi. Bắt buộc Pi có khóa còn hiệu lực, ACK cụm hiện hành, đăng ký còn hiệu lực, firmware thật và biên nhận APPLIED mới nhất đúng Pi, ESP, node, phiên bản, hash và cấu hình cảm biến v2. Ghép nối, SAVED và số liệu mẫu không đủ để xác nhận đã bay. Cấu hình trực tiếp cũ vẫn cần ACK ESP.

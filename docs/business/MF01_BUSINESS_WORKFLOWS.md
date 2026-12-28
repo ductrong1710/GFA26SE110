@@ -3708,3 +3708,11 @@ Quản trị viên mở Bộ thu dữ liệu → Chi tiết Raspberry Pi → ESP
 **Giới hạn và truy vết** — Tìm theo nhãn liên kết trong menu có trên 10 mục. Không lưu từ khóa giữa các trang. Đối chiếu Frontend `src/app/config/navigation.js`, `src/app/layouts/AppSidebar.jsx` và `src/app/layouts/AppShell.jsx`. Không thay đổi hợp đồng API hay quy tắc phân quyền.
 
 **Bằng chứng 25/12/2026** — Edge 1440, 768 và 390 px, bốn vai trò, API thật với PostgreSQL và hộp thư tạm trong `e2e/vietnamese-workspace.spec.js`. Kiểm tra thêm ngăn điều hướng 390 và 768 px trong `e2e/responsive.spec.js`. Hai tệp tổng cộng 10 ca đạt, bao gồm các ca thanh toán dùng fixture. Kiểm tra riêng bằng API giả lập cho tìm kiếm không dấu, quay lại, URL nghiệm thu cũ, tải chậm và lỗi tải công việc. Dữ liệu hồ sơ Farm, Zone và nghiệm thu thực tế chưa được xác minh trong đợt kiểm tra thanh bên này.
+
+## MF01 — Xác nhận ESP8266 qua Raspberry Pi khi kiểm thử bay
+
+Thay quy tắc bắt buộc cả hai ACK trực tiếp trong luồng lắp mới qua Pi.
+1. KTV được phân công lưu đấu nối ESP8266. Nếu thiếu cấu hình kỹ thuật, kiểm tra driver và lưu lại. Nếu Pi chưa có khóa, liên hệ bộ phận kỹ thuật cấp khóa cho Pi.
+2. Ghép ESP với Pi, chờ Pi xác nhận cụm và ESP áp dụng đúng cấu hình. Không cấp thêm khóa Backend cho ESP do Pi quản lý.
+3. KTV kiểm thử bay. Khi đồng bộ, Backend kiểm tra biên nhận APPLIED hiện hành và số đo xác thực đúng phiên. Nếu sai phiên bản hoặc thiếu biên nhận, kiểm tra kết nối, đồng bộ lại và kiểm thử lại. Báo cáo dùng cùng điều kiện xác nhận. Không ghi ACK trực tiếp thay ESP. Luồng cũ xác nhận trực tiếp vẫn yêu cầu ACK.
+Kiểm chứng giao diện tách biệt với dữ liệu mô phỏng. Chưa xác minh trên phần cứng hoặc toàn bộ ứng dụng.

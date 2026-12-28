@@ -108,10 +108,11 @@ public sealed partial class InstallationFieldRepository
         var basis = TestView(attempt);
         if (basis.Snapshot.Configurations is not { Length: > 0 } configurations)
             return devices.Select(d => d with { Passed = false }).ToArray();
-        var ids = configurations.Select(x => x.Id).ToArray();
-        var active = await db.Set<InstallationGatewayConfiguration>().Where(x => ids.Contains(x.Id) &&
-                x.HardwareInvalidatedAt == null && x.SupersededAt == null && x.SensorGatewayAcknowledgedAt != null &&
-                x.UavGatewayAcknowledgedAt != null).Select(x => x.Id).ToArrayAsync(ct);
+        var active = new HashSet<int>();
+        var now = clock.GetUtcNow();
+        foreach (var version in configurations)
+            if (await AppliedForTestAsync(version, basis.Snapshot.GatewayId, now, ct))
+                active.Add(version.Id);
         var available = configurations.Where(c => active.Contains(c.Id)).ToArray();
         var measured = ReportDevices(devices, basis);
         var rework = (basis.Remediations ?? []).Where(r => r.Action != "unresolved" || r.ConfirmedDamaged)

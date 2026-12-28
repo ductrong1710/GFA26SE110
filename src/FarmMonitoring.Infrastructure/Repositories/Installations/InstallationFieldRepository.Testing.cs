@@ -484,22 +484,50 @@ public sealed partial class InstallationFieldRepository
     private async Task<bool> AppliedForTestAsync(FieldConfigurationVersion version, int gatewayId, DateTimeOffset now, CancellationToken ct)
     {
         var cluster = await Configurations.AsNoTracking().Include(x => x.Registration)
-            .SingleOrDefaultAsync(x => x.Id == version.Id && x.Version == version.Version && x.PayloadHash == version.Hash &&
+            .SingleOrDefaultAsync(x => x.Id == version.Id && x.JobId == version.JobId && x.Version == version.Version && x.PayloadHash == version.Hash &&
                 x.SupersededAt == null && x.HardwareInvalidatedAt == null && x.Registration.UavGatewayId == gatewayId &&
-                x.SensorGatewayAcknowledgedAt != null && x.UavGatewayAcknowledgedAt != null, ct);
+                x.Registration.RevokedAt == null && x.UavGatewayAcknowledgedAt != null, ct);
         if (cluster is null) return false;
-        if (version.Configuration.SetupSensors is not { } desired) return true;
+        var direct = cluster.SensorGatewayAcknowledgedAt.HasValue;
+        if (version.Configuration.SetupSensors is not { } desired) return direct;
+        // Only ordinary MF01 installations can use the authenticated Pi receipt instead of direct ESP ACK.
+        if (!direct && (desired.Length == 0 || cluster.ServicePlanId != null || cluster.JobId == null ||
+            !version.Configuration.WiringValidated || version.Configuration.MountedUavId is null ||
+            !await db.InstallationJobs.AnyAsync(j => j.Id == cluster.JobId &&
+                j.TechnicianId == cluster.SavedByUserId && j.InstallationRequest.CropConversionEstimateId == null &&
+                j.InstallationRequest.RentalSupplementId == null, ct) ||
+            !await db.Set<GatewayCredential>().AnyAsync(c => c.GatewayId == gatewayId && c.IsActive && c.RevokedAt == null, ct)))
+            return false;
         var head = await db.Set<SensorConfigurationRevision>().AsNoTracking()
             .Where(r => r.JobId == cluster.JobId && r.SensorGatewaySetupId == cluster.SensorGatewaySetupId)
             .OrderByDescending(r => r.Version).FirstOrDefaultAsync(ct);
         if (head is null || head.SavedAt < cluster.SavedAt || !await ProvisioningCurrentAsync(head, gatewayId, now, ct)) return false;
         var payload = Read<DynamicSensorPayload>(head.PayloadJson);
         if (!AutomaticWiring.SameIntent(desired, payload)) return false;
-        return await db.Set<SensorProvisioningReceipt>().AnyAsync(r => r.ConfigurationId == head.Id &&
-            r.GatewayId == gatewayId && r.SensorGatewayId == cluster.Registration.SensorGatewayId &&
-            r.SensorNodeId == head.SensorNodeId && r.Version == head.Version && r.PayloadHash == head.PayloadHash &&
-            r.Status == "APPLIED", ct);
+        if (!direct)
+        {
+            var report = await InstalledReportAsync(cluster.Registration.SensorGatewayId, ct);
+            if (report is null || report.DemoMode || report.BoardType != "ESP8266" ||
+                report.BoardType != payload.BoardType || report.FirmwareVersion != payload.FirmwareVersion ||
+                report.ManifestHash != payload.ManifestHash || payload.MeasurementSchemaVersion != 2 ||
+                payload.SensorNodeCode != version.Configuration.NodeCode || payload.ZoneId != version.Configuration.ZoneId ||
+                payload.FarmId != version.Configuration.FarmId || payload.SensorGatewayId != cluster.Registration.SensorGatewayId ||
+                payload.SensorNodeId != cluster.Registration.SensorNodeId || payload.SensorNodeId != head.SensorNodeId ||
+                payload.Sensors.Length != version.Configuration.Sensors.Length ||
+                DynamicSensorRules.Hash(DynamicSensorRules.Canonical(System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(head.PayloadJson))) != head.PayloadHash)
+                return false;
+        }
+        var latest = await db.Set<SensorProvisioningReceipt>().AsNoTracking()
+            .Where(r => r.ConfigurationId == head.Id).OrderByDescending(r => r.Id).FirstOrDefaultAsync(ct);
+        return MatchesAppliedReceipt(latest, head, gatewayId, cluster.Registration.SensorGatewayId);
     }
+
+    private static bool MatchesAppliedReceipt(SensorProvisioningReceipt? receipt, SensorConfigurationRevision revision,
+        int piId, int sensorGatewayId) =>
+        receipt is { Status: "APPLIED" } && receipt.ConfigurationId == revision.Id &&
+        receipt.GatewayId == piId && receipt.SensorGatewayId == sensorGatewayId &&
+        receipt.SensorNodeId == revision.SensorNodeId && receipt.Version == revision.Version &&
+        receipt.PayloadHash == revision.PayloadHash;
 
     private async Task<bool> TestSnapshotCurrentAsync(InstallationTestAttempt attempt, InstallationTestSnapshot snapshot,
         int gatewayId, DateTimeOffset now, CancellationToken ct, bool requireOpenInstallation = true)
