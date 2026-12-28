@@ -532,6 +532,7 @@ test('Owner request shows the technician and groups long equipment lists', async
   await expect(page.getByRole('cell', { name: 'Nguyễn Long' })).toBeVisible()
   await expect(page.getByText('Chi tiết yêu cầu #2')).toHaveCount(0)
   await expect(page.locator('.installation-request-back')).toHaveAttribute('href', '/app/installation-requests')
+  await expect(page.locator('.installation-request-back svg')).toHaveCount(0)
   await expect(page.getByText('Kho nội bộ')).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Xem kết quả lắp đặt' })).toHaveAttribute('href', jobUrl + '/acceptance')
   await page.getByRole('tab', { name: 'Hồ sơ và thiết bị' }).click()

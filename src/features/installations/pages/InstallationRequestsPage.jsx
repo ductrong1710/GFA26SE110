@@ -251,9 +251,7 @@ function InstallationRequestDetail({ requestId }) {
   }
 
   return <div className="app-ui installation-request-detail">
-    {owner ? <Link className="installation-request-back" to={backPath}>
-      <Icon name="arrowLeft" size={16} />Yêu cầu lắp đặt
-    </Link> : <>
+    {owner ? <Link className="installation-request-back" to={backPath}>Yêu cầu lắp đặt</Link> : <>
       <Breadcrumb parents={[{ to: backPath, label: 'Yêu cầu lắp đặt' }]} current={title} />
       <PageHeader className="installation-request-heading" title={title} />
     </>}
