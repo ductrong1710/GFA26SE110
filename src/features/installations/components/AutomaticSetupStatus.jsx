@@ -23,21 +23,26 @@ function GatewayStatus({ jobId, gateway, zoneName, issue, revision, retry, pendi
   const applied = data?.checks?.find(check => check.code === 'configuration')
   const dynamic = data?.checks?.find(check => check.code === 'revision')
   const credential = data?.checks?.find(check => check.code === 'credential')
+  const managed = data?.checks?.find(check => check.code === 'piManagedEsp')
+  const confirmed = managed ? managed.status === 'SUCCESS' : config?.sensorGatewayAcknowledgedAt
+  const setupPending = data?.checks?.find(check => check.code === 'setupPending')
   const piKey = data?.checks?.find(check => check.code === 'piCredential')
   const transfer = data?.checks?.find(check => ['redeployment', 'wirelessTransfer'].includes(check.code))
   const linked = data?.checks?.some(check => check.code === 'identity' && check.status === 'SUCCESS')
   const ground = config?.configuration?.commissioningScope === 'GROUND_COMMISSIONING'
-  const passed = !ground && applied?.status === 'SUCCESS' && config?.sensorGatewayAcknowledgedAt &&
-    config.uavGatewayAcknowledgedAt && data?.checks?.some(check => check.code === 'installationTest' && check.status === 'SUCCESS')
-  const problem = data?.blockedReason || issue ||
+  const passed = currentSetup && !ground && !piKey && applied?.status === 'SUCCESS' && confirmed &&
+    config?.uavGatewayAcknowledgedAt && data?.checks?.some(check => check.code === 'installationTest' && check.status === 'SUCCESS')
+  const problem = data?.blockedReason || issue || setupPending?.message ||
     (applied?.status === 'ERROR' && 'ESP8266 báo lỗi cấu hình · ' + applied.message)
   const status = !data ? 'Đang kiểm tra cấu hình…' : !config ? 'Chưa tạo cấu hình từ đấu nối đã lưu.' :
+    piKey ? 'Cần kết nối Raspberry Pi với máy chủ trước khi kiểm tra ESP8266.' :
     !config.uavGatewayAcknowledgedAt ? 'Chờ Raspberry Pi xác nhận đã nhận cấu hình.' :
+    managed?.status === 'WAITING' && managed.message ? managed.message :
     applied?.status !== 'SUCCESS' ? dynamic?.status === 'SUCCESS' ? 'Chờ ESP8266 áp dụng cấu hình.' :
       'Pi đã nhận cấu hình. Chờ thông tin firmware từ ESP8266.' :
-    !config.sensorGatewayAcknowledgedAt ? 'ESP8266 đã áp dụng. Chờ xác nhận phiên bản cụm.' :
+    !confirmed ? 'ESP8266 đã áp dụng. Chờ xác nhận phiên bản cụm.' :
       ground ? 'Đã áp dụng cấu hình tại mặt đất.' : 'Đã áp dụng cấu hình. Xem kết quả đo tại mục Kiểm thử.'
-  const state = passed ? 'Kiểm thử đạt' : piKey || credential ? 'Đang chờ xác thực phần cứng' :
+  const state = passed ? 'Kiểm thử đạt' : setupPending ? 'Cần kiểm tra đấu nối' : piKey || credential ? 'Đang chờ xác thực phần cứng' :
     linked && applied?.status === 'WAITING' && !problem ? 'Đang chờ nhận cấu hình' : null
   return <article className="gateway-setup-card">
     <header>
