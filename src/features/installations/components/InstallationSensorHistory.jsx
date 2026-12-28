@@ -14,11 +14,17 @@ export default function InstallationSensorHistory({ device, readings, zone, gate
   const [key, setKey] = useState('')
   const reading = readings.find(row => channelKey(row) === key) ?? readings[0]
   const all = historyPoints(device, reading, basis)
-  const [filter, setFilter] = useState(() => {
+  const [initialFilter] = useState(() => {
     const day = vietnamDate(all.at(-1)?.at ?? Date.now())
     return { mode: 'day', day, month: day.slice(0, 7), start: '00:00', end: '23:59', from: day + 'T00:00', to: day + 'T23:59' }
   })
-  const [applied, setApplied] = useState(filter)
+  const [filter, setFilter] = useState(initialFilter)
+  const [applied, setApplied] = useState(initialFilter)
+  function resetFilters() {
+    setKey('')
+    setFilter(initialFilter)
+    setApplied(initialFilter)
+  }
   const [start, end] = historyWindow(applied)
   const [a, b] = historyWindow(filter)
   const data = all.filter(row => row.at >= start && row.at < end)
@@ -45,11 +51,12 @@ export default function InstallationSensorHistory({ device, readings, zone, gate
           : filter.mode === 'month' ? field('Tháng', 'month', 'month')
           : <>{field('Từ', 'from', 'datetime-local')}{field('Đến', 'to', 'datetime-local')}</>}
         <button className="app-ui-button app-ui-button--primary" disabled={!(a < b)}>Áp dụng</button>
+        <button type="button" className="app-ui-button" onClick={resetFilters}>Tắt bộ lọc</button>
       </div>
       {!(a < b) && <p role="alert">Chọn khoảng thời gian hợp lệ.</p>}
       <small>Giờ Việt Nam · Chỉ hiển thị các điểm đo có trong dữ liệu đã tải.
         {reading?.simulated ? ' Dữ liệu giả lập.' : reading?.source ? ' Kết quả kiểm thử.' : ''}</small>
-      {!data.length ? <p role="status">Chưa có lịch sử đo trong khoảng đã áp dụng.</p> : <>
+      {!data.length ? <div className="reading-empty" role="status">Chưa có lịch sử đo trong khoảng đã áp dụng.</div> : <>
         <strong style={{ color }}>{name(reading)} {reading.unit && '(' + reading.unit + ')'}</strong>
         <div className="reading-stats">{[['Thấp nhất', Math.min(...values)], ['Trung bình', values.reduce((x, y) => x + y, 0) / values.length],
           ['Cao nhất', Math.max(...values)]].map(([label, value]) => <div key={label}>{label}<strong style={{ color }}>{number(value)}</strong></div>)}</div>

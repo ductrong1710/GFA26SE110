@@ -451,6 +451,11 @@ for (const screen of ['technician', 'report', 'acceptance']) {
     await dialog.locator('input[type=date]').fill('2026-12-03')
     await dialog.getByRole('button', { name: 'Áp dụng', exact: true }).click()
     await expect(dialog).toContainText('Chưa có lịch sử đo')
+    await expect(dialog.locator('.reading-empty')).toHaveCSS('font-size', '18px')
+    await expect(dialog.locator('.reading-empty')).toHaveCSS('text-align', 'center')
+    await dialog.getByRole('button', { name: 'Tắt bộ lọc' }).click()
+    await expect(dialog.locator('input[type=date]')).toHaveValue('2026-12-04')
+    await expect(dialog.locator('.recharts-line-dot')).toHaveCount(1)
     await dialog.locator('input[type=time]').first().fill('18:00')
     await dialog.locator('input[type=time]').last().fill('08:00')
     await expect(dialog.getByRole('button', { name: 'Áp dụng', exact: true })).toBeDisabled()
@@ -504,3 +509,23 @@ for (const screen of ['technician', 'report', 'acceptance']) {
     expect(errors).toEqual([])
   })
 }
+
+test('Technician starts the return trip while a submitted report awaits review', async ({ page }, info) => {
+  const { view, pageErrors } = await setup(page, info, 1440)
+  view.status = 'REPORT_SUBMITTED'
+  view.trips = [{ ...trip, installationCompletedAt: timestamp }]
+  view.reports = [{ id: 9, revision: 4, tripId: trip.id, createdAt: timestamp, complete: true, status: 'PENDING' }]
+  await page.route('**/api/installation-jobs/41', route => route.fulfill({ json: { success: true, data: {
+    id: 41, status: view.status, technicianId: user.id, history: [], lines: [], trip: view.trips[0],
+    farmName: 'Farm A', acceptanceDeadlineAt: timestamp, scheduledAt: timestamp, scheduledEndAt: timestamp,
+  } } }))
+  await page.goto(jobUrl)
+  await expect(page.getByRole('button', { name: 'Bắt đầu quay về' }).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Xem báo cáo' }).first()).toBeVisible()
+  await page.screenshot({ path: info.outputPath('submitted.png') })
+  view.trips[0].returnStartedAt = timestamp
+  await page.reload()
+  await page.getByRole('button', { name: 'Xác nhận đã về trụ sở' }).first().click()
+  await expect(page.getByRole('dialog')).toContainText('Chuyến này không có thiết bị cần đối soát.')
+  expect(pageErrors).toEqual([])
+})
