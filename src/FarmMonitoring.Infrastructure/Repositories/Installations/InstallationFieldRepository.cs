@@ -319,7 +319,22 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
         var block = await ReportBlockAsync(required ? layout : layout with { Survey = null }, devices, actual, verification,
             attempt, now, ct, review: scope.Job.Status == InstallationJobStatus.REWORK,
             cropActions: draft?.Report.CropActions ?? stored?.CropActions);
-        if (scope.Crop is null && scope.Expansion is null && scope.Request.RentalSupplementId is null)
+        int? samplePreviewId = null;
+        if (attempt?.State == InstallationTestState.Simulated && AllowsSample(jobId))
+        {
+            var trip = scope.Technician ? trips.LastOrDefault() : await LatestTripAsync(jobId, ct);
+            if (trip != null && await SampleMatchesAsync(attempt, trip, ct))
+            {
+                var preview = TestView(attempt);
+                var versions = preview.Snapshot.Configurations.SelectMany(c => c.Configuration.Sensors
+                    .Select(s => (s.SetupId, c.SavedAt))).ToDictionary(s => s.SetupId);
+                samplePreviewId = attempt.Id;
+                devices = ReportDevices(devices, preview).Select(d =>
+                    d.SetupId is int id && d.PositionConfirmed && versions.TryGetValue(id, out var version)
+                        ? d with { LatestReadings = PreviewReadings(d, version.SavedAt) } : d).ToArray();
+            }
+        }
+        else if (scope.Crop is null && scope.Expansion is null && scope.Request.RentalSupplementId is null)
             devices = await EvaluateFieldResultsAsync(devices, attempt, ct);
         var attempts = attempt is null ? [] : await TestAttempts.AsNoTracking().Where(row => row.InstallationJobId == jobId)
             .Select(row => new InstallationTestAttempt { ResultsJson = row.ResultsJson }).ToArrayAsync(ct);
@@ -370,8 +385,13 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             layout.Crop is null ? null : CropRequirements(layout.Crop), cropReturns, canReturnAfterExpiry, stored?.Shortages,
             draft?.Report.Wiring ?? stored?.Wiring, await WarehousePendingAsync(jobId, ct), summary, draft?.SetupIssues,
             CanLinkFarm(scope, layout), scope.Pair is not null, CanCreateSample(scope),
-            attempt?.State == InstallationTestState.Simulated, boundaryProgress);
+            attempt?.State == InstallationTestState.Simulated, boundaryProgress, samplePreviewId);
     }
+
+    internal static FieldReading[] PreviewReadings(FieldDevice device, DateTimeOffset savedAt) =>
+        device.Readings.Select(sample => device.LatestReadings?.FirstOrDefault(real =>
+            real.ChannelCode == sample.ChannelCode && real.MeasurementCode == sample.MeasurementCode &&
+            real.Value != null && real.MeasuredAt >= savedAt) ?? sample with { Simulated = true }).ToArray();
 
     private bool CanConfigureFarm(Scope scope) =>
         scope.Technician && scope.Expansion is null && (farmRentalTesting?.Enabled == true || scope.Pair is not null);

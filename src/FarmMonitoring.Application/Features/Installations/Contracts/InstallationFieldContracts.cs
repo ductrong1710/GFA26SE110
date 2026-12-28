@@ -25,7 +25,9 @@ public sealed record StoredFieldReportDraft(FieldReportInput Report, Installatio
 public sealed record FieldDecision(int ExpectedRevision, int ReportId, bool Accept, string? Reason);
 public sealed record FieldTripView(int Id, int Number, InstallationTripPlan Plan, DateTimeOffset? DepartedAt, DateTimeOffset? ArrivedAt,
     DateTimeOffset? InstallationStartedAt, DateTimeOffset? InstallationCompletedAt, DateTimeOffset? ReturnStartedAt, DateTimeOffset? ReturnedAt);
-public sealed record FieldReading(string MeasurementCode, string Name, string? Unit, string ChannelCode, decimal? Value, DateTimeOffset? MeasuredAt);
+public sealed record FieldReading(string MeasurementCode, string Name, string? Unit, string ChannelCode, decimal? Value, DateTimeOffset? MeasuredAt,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    bool Simulated = false);
 public sealed record FieldDevice(int SerialId, int? LineId, int? ZoneId, int TypeId, string? Sku, string Name, string Serial,
     string[] Measurements, string? HardwareCode, decimal? Latitude, decimal? Longitude, bool Passed,
     IReadOnlyList<FieldReading> Readings, string? Notes, int? SensorNodeId = null,
@@ -58,7 +60,7 @@ public sealed record FieldWorkView(int Revision, string Status, bool CanWork, bo
     FieldShortage[]? SupplementScope = null, FieldWiring[]? Wiring = null, FieldStockReturnCandidate[]? WarehousePending = null,
     FieldStockSummary? StockSummary = null, Dictionary<int, string>? SetupIssues = null, bool CanLinkFarm = false,
     bool FarmLinked = false, bool CanCreateSample = false, bool SampleBasis = false,
-    FieldBoundaryProgress? BoundaryProgress = null);
+    FieldBoundaryProgress? BoundaryProgress = null, int? SamplePreviewId = null);
 
 public sealed record FieldBoundaryProgress(bool Complete, int[] ConfirmedZoneIds)
 {

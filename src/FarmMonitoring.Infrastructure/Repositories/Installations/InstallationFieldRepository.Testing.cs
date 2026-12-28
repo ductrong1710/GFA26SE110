@@ -206,7 +206,7 @@ public sealed partial class InstallationFieldRepository
             {
                 if (last.State != InstallationTestState.Simulated)
                     throw new ConflictException("Đã có lượt kiểm thử thật trong chuyến này.");
-                if (await TestPermitsCompletionAsync(last, now, ct)) return TestView(last);
+                if (await SampleMatchesAsync(last, trip, ct)) return TestView(last);
             }
             var devices = await DevicesAsync(scope, layout, ct);
             var uavs = devices.Where(d => d.ZoneId is null && d.DeploymentRole == "UAV" && d.LineId.HasValue).ToArray();
@@ -224,9 +224,7 @@ public sealed partial class InstallationFieldRepository
         if (competing || await FlightReservation.Active(db, now).AnyAsync(x => x.GatewayId == gatewayId, ct))
             throw new ConflictException("UAV Gateway đang được giữ cho một lượt bay khác.");
         // A saved wiring plan is enough to preview readings. Flight checks still use DeviceConfigurationRows.
-        var source = sample ? Configurations.AsNoTracking().Include(x => x.Registration).ThenInclude(r => r.SensorGateway)
-            .Where(x => x.ServicePlanId == null && x.SupersededAt == null && x.HardwareInvalidatedAt == null &&
-                x.Registration.RevokedAt == null && x.SensorGatewaySetup.ReleasedAt == null && x.UavGatewaySetup.ReleasedAt == null)
+        var source = sample ? SampleConfigurations().Include(x => x.Registration).ThenInclude(r => r.SensorGateway)
             : DeviceConfigurationRows(gatewayId);
         var rows = await source.Where(x => x.JobId == jobId && x.Registration.UavGatewayId == gatewayId)
             .OrderBy(x => x.Id).ToArrayAsync(ct);
@@ -548,6 +546,29 @@ public sealed partial class InstallationFieldRepository
                 !snapshot.Configurations.Any(version => version.Id == row.Id && version.Hash == row.PayloadHash) ||
                 !await ConfigurationCurrentAsync(row, now, ct, sampleReviewJobId)) return false;
         return true;
+    }
+
+    private IQueryable<InstallationGatewayConfiguration> SampleConfigurations() =>
+        Configurations.AsNoTracking().Where(x => x.ServicePlanId == null && x.SupersededAt == null &&
+            x.HardwareInvalidatedAt == null && x.Registration.RevokedAt == null &&
+            x.SensorGatewaySetup.ReleasedAt == null && x.UavGatewaySetup.ReleasedAt == null);
+
+    // Preview eligibility only. Never substitute this check for flight or report readiness.
+    private async Task<bool> SampleMatchesAsync(InstallationTestAttempt attempt, InstallationTrip trip, CancellationToken ct)
+    {
+        if (attempt.State != InstallationTestState.Simulated || !AllowsSample(attempt.InstallationJobId) ||
+            !IsFromTrip(attempt, trip) || Evidence(attempt).Results is not { Length: > 0 } results ||
+            results.Any(r => r.Status != InstallationTestSensorStatus.Passed)) return false;
+        var snapshot = Read<InstallationTestSnapshot>(attempt.SnapshotJson);
+        var wiring = Draft(trip.ReportDraftJson)?.Report.Wiring;
+        if (snapshot.IsPartial || snapshot.Configurations.Length == 0 ||
+            wiring != null && (snapshot.Configurations.Sum(c => c.Configuration.Sensors.Length) != wiring.Length ||
+                snapshot.Configurations.Any(c => !AutomaticWiring.Matches(c.Configuration, wiring)))) return false;
+        var current = await SampleConfigurations().Where(x => x.JobId == attempt.InstallationJobId &&
+            x.Registration.UavGatewayId == snapshot.GatewayId)
+            .ToDictionaryAsync(x => x.Id, x => x.PayloadHash, ct);
+        return current.Count == snapshot.Configurations.Length &&
+            snapshot.Configurations.All(c => current.TryGetValue(c.Id, out var hash) && hash == c.Hash);
     }
 
     internal static InstallationTestView TestView(InstallationTestAttempt attempt)

@@ -22,6 +22,27 @@ using Xunit.Abstractions;
 
 namespace FarmMonitoring.IntegrationTests;
 
+public sealed class InstallationPreviewTests
+{
+    [Fact]
+    public void Prefer_current_real_channels_and_only_fill_gaps_with_marked_samples()
+    {
+        var since = DateTimeOffset.UtcNow;
+        var temp = new FieldReading("air_temperature", "Temp", "°C", "T", 26.5m, since);
+        var humidity = new FieldReading("air_humidity", "Humidity", "%", "H", 64m, since);
+        var device = new FieldDevice(1, 1, 1, 1, null, "DHT11", "S1", [], null, null, null, true,
+            [temp, humidity], null, LatestReadings: [temp with { Value = 0 }, humidity with { Value = 72, MeasuredAt = since.AddMinutes(-1) }]);
+        var readings = InstallationFieldRepository.PreviewReadings(device, since);
+        Assert.Equal(0m, readings[0].Value);
+        Assert.False(readings[0].Simulated);
+        Assert.Equal(64m, readings[1].Value);
+        Assert.True(readings[1].Simulated);
+        Assert.False(humidity.Simulated);
+        Assert.All(InstallationFieldRepository.PreviewReadings(device with { LatestReadings = [] }, since),
+            reading => Assert.True(reading.Simulated));
+    }
+}
+
 [Collection("PostgreSQL Auth")]
 public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutputHelper? output = null)
 {
