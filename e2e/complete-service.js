@@ -2,6 +2,7 @@ import { expect } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { restrictBrowserApi } from './test-isolation.js'
 import { fillServiceVisit } from './incident-assignment.js'
+import { openSidebarPage } from './sidebar.js'
 
 export async function acceptServiceInvitation(technician) {
   await technician.getByRole('button', { name: 'Nhận công việc', exact: true }).click()
@@ -10,7 +11,7 @@ export async function acceptServiceInvitation(technician) {
 
 export async function completeService(owner, admin, technician, jobId, cycle, reason, work, replacement, electronicAcceptance = false) {
   async function openJob(page) {
-    await page.getByRole('link', { name: 'Công việc dịch vụ', exact: true }).click()
+    await openSidebarPage(page, page === owner ? 'Theo dõi dịch vụ' : 'Công việc dịch vụ')
     await page.getByRole('link', { name: 'Mở công việc dịch vụ #' + jobId, exact: true }).click()
   }
   await openJob(technician)
