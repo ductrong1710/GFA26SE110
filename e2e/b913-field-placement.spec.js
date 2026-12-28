@@ -579,7 +579,7 @@ test('Owner acceptance shows readings and recenters the farm', async ({ page }, 
   const round = { id: 8, reportRevision: 1, reportId: 9, outcome: 'Open', serialIds: [] }
   const data = { ...view, round, history: [round], farmName: 'Farm A', sampleBasis: true, canDecide: true,
     address: 'https://maps.app.goo.gl/example', customerName: 'Chủ trại', requestId: 2, completedAt: timestamp, reviewedAt: timestamp,
-    canAcceptSample: false, testPassed: 1, testTotal: 1, requirements: rows.map(d => ({ ...d, quantity: 1 })),
+    canAcceptSample: true, testPassed: 1, testTotal: 1, requirements: rows.map(d => ({ ...d, quantity: 1 })),
     installationImages: [], complaintImages: [], devices: rows.map(d => ({ ...d, latest: [], passed: true,
       measurements: d.serialId === 3 ? ['air_humidity', 'air_temperature'] : [],
       checkedReadings: d.serialId === 3 ? [
@@ -615,6 +615,16 @@ test('Owner acceptance shows readings and recenters the farm', async ({ page }, 
     await expect(header.getByText('Chờ nghiệm thu')).toBeVisible()
     await header.screenshot({ path: info.outputPath('result-heading-' + width + '.png') })
     await page.locator('.acceptance-meta').screenshot({ path: info.outputPath('meta-' + width + '.png') })
+    await page.getByRole('button', { name: 'Xác nhận nghiệm thu' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Xác nhận nghiệm thu lắp đặt' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog).not.toContainText('Thanh toán bằng tiền thật.')
+    const confirm = dialog.getByRole('button', { name: 'Xác nhận nghiệm thu' })
+    await expect(confirm).toBeDisabled()
+    await dialog.screenshot({ animations: 'disabled', path: info.outputPath('confirm-' + width + '.png') })
+    await dialog.getByRole('checkbox').check()
+    await expect(confirm).toBeEnabled()
+    await dialog.getByRole('button', { name: 'Hủy' }).click()
     await page.getByRole('button', { name: /Tài khoản Chủ trại/ }).click()
     await expect(page.getByRole('link', { name: 'Đổi mật khẩu' })).toBeInViewport()
     await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeInViewport()

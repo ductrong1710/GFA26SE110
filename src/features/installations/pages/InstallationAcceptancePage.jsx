@@ -261,14 +261,15 @@ function AcceptanceDialog({ dialog, view, path, close, finish }) {
   }
 
   return <ManagementDialog title={title} closeLabel="Đóng" onClose={busy ? () => {} : close} closeDisabled={busy}>
-    <form className="management-form" onSubmit={submit}>
-      {confirming && view.sampleBasis && <>
-        <p><strong>Thanh toán bằng tiền thật.</strong> Sau khi nghiệm thu, hệ thống tự tạo liên kết PayOS nếu còn tiền thuê phải trả. Bạn tự thực hiện thanh toán. Nếu tạo liên kết thất bại, quản trị viên có thể thử lại.</p>
-        <label><input type="checkbox" required checked={agree} onChange={e => setAgree(e.target.checked)} /> Tôi đồng ý nghiệm thu báo cáo dùng dữ liệu mẫu trên Development. Tôi hiểu PayOS có thể thu tiền thật và kết quả mẫu không cấp quyền vận hành.</label>
-      </>}
-      {confirming && !view.sampleBasis && <>
-        <p>Tôi xác nhận đã kiểm tra kết quả lắp đặt thiết bị tại trang trại.</p>
-        <label><input type="checkbox" required checked={agree} onChange={e => setAgree(e.target.checked)} /> {consent}</label>
+    <form className={confirming ? 'management-form acceptance-confirm' : 'management-form'} onSubmit={submit}>
+      {confirming && <>
+        {view.sampleBasis && <p>Nếu còn tiền thuê phải trả, hệ thống sẽ tạo liên kết PayOS sau khi nghiệm thu. Bạn tự thực hiện thanh toán qua liên kết này.</p>}
+        <label className="management-check acceptance-consent">
+          <input type="checkbox" required checked={agree} onChange={e => setAgree(e.target.checked)} />
+          <span>{view.sampleBasis
+            ? 'Tôi đồng ý nghiệm thu báo cáo dùng dữ liệu mẫu. Tôi hiểu PayOS có thể thu tiền thật và kết quả mẫu không cấp quyền vận hành.'
+            : consent}</span>
+        </label>
       </>}
       {resolving && <label>Hướng xử lý<select required value={mode} onChange={e => setMode(e.target.value)}>
         <option value="">Chọn hướng xử lý</option>
