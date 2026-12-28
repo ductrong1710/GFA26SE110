@@ -40,13 +40,12 @@ it('requires consent and submits the published version and hash', async () => {
   }))
 })
 
-it('creates the first balance order only on an explicit administrator click', async () => {
+it('does not offer manual checkout while automatic balance creation is pending', async () => {
   const request = renderAgreement({ ...agreement, admin: true, canConfirm: false, canCheckout: true,
     status: 'WAITING_BALANCE', paymentStage: 'NOT_CREATED', acceptanceId: 12, sampleBasis: true })
-  const issue = await screen.findByRole('button', { name: 'Thanh toán tiền thuê qua PayOS' })
+  await screen.findByText('Đang chuẩn bị tạo liên kết')
+  expect(screen.queryByRole('button', { name: /Thanh toán tiền thuê qua PayOS|Cấp lại liên kết thanh toán/ })).toBeNull()
   expect(request.mock.calls.some(([url]) => url.endsWith('/checkout'))).toBe(false)
-  fireEvent.click(issue)
-  await waitFor(() => expect(request).toHaveBeenCalledWith(path + '/checkout', expect.objectContaining({ method: 'POST', retry: false })))
 })
 
 it('allows only an eligible administrator to retry a failed balance checkout', async () => {

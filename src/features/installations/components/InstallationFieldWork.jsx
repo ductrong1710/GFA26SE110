@@ -144,7 +144,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   const checks = view.verification?.checks ?? []
   const completedIds = new Set(view.verification?.results.map(result => result.id))
   const missing = checks.filter(row => row.required && !completedIds.has(row.id))
-  const missingVerification = missing.length > 0
+  const missingVerification = missing.length > 0 && !(view.sampleBasis && view.inventorySample)
   const manual = missing.filter(row => row.kind !== 'boundary')
   const missingBoundary = missing.find(row => row.kind === 'boundary')
   const prioritized = [
@@ -364,6 +364,12 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
         <p className="test-config-changed" role="status">Cấu hình đã thay đổi. Vui lòng tạo lại dữ liệu mẫu.{' '}
           <button type="button" className={primary} onClick={() => goToWork('tests')}>Mở kiểm thử</button></p>}
       <InstallationPlacementMap view={view} selectedZone={selectedZone} installedOnly onZoneSelect={setSelectedZone} />
+      {edit && view.canCreateSample && <div className="app-ui-actions">
+        <strong>Development</strong>
+        {view.sampleBasis && view.canComplete
+          ? <button type="button" className={primary} onClick={() => goToWork('reports')}>Lập báo cáo với dữ liệu mẫu</button>
+          : <button type="button" className={button} onClick={() => goToWork('tests')}>Đến phần tạo dữ liệu mẫu</button>}
+      </div>}
       {zoneSetup && trip.installationStartedAt && <AutomaticSetupStatus view={view} jobId={job.id}
         selectedZone={selectedZone} pending={pending} onTests={() => goToWork('tests')}
         retry={() => change('/reports/draft', { retryAutomaticSetup: true, complete: false }, 'PUT')} />}
@@ -492,7 +498,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
         onClick={() => open('report')}>{view.status === 'REWORK' ? 'Chỉnh sửa và gửi lại báo cáo' :
           view.canComplete ? 'Lập báo cáo hoàn thành' : 'Lập báo cáo chưa hoàn thành'}</button>}>
       {view.status === 'REWORK' && latest?.reviewNote && <p role="status"><strong>Quản trị viên yêu cầu chỉnh sửa</strong> · {latest.reviewNote}</p>}
-      {view.sampleBasis && <p role="status"><strong>Dữ liệu mẫu.</strong> Báo cáo dùng số liệu cảm biến mô phỏng. Thanh toán qua PayOS vẫn dùng tiền thật.</p>}
+      {view.sampleBasis && <p role="status"><strong>Dữ liệu mẫu.</strong> Báo cáo dùng kết quả mô phỏng {view.inventorySample ? 'từ thiết bị đã cấp phát' : 'theo cấu hình đã lắp'}. Thanh toán qua PayOS vẫn dùng tiền thật.</p>}
       {view.sampleBasis && view.canWork && <DeviceGroups {...view} hideFarm showDeviceMaps={false} />}
       {view.reportReadiness && <ReportReadiness view={view} goToWork={goToWork} />}
       {view.canWork && reportable && view.canComplete && missingVerification && <p role="status">Hoàn tất các mục xác minh bắt buộc trước khi gửi báo cáo hoàn chỉnh.</p>}

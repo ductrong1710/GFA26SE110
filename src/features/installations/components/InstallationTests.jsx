@@ -10,6 +10,7 @@ import ManagementDialog from '../../../shared/components/ManagementDialog'
 import Icon from '../../../shared/components/Icon'
 import { shortIdentifier } from '../../../shared/utils/deviceIdentifier.js'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
+import { InventorySampleResults } from './InventorySampleResults'
 import { SensorResultMap } from './SensorResultMap.jsx'
 import './SampleReadings.css'
 
@@ -33,7 +34,8 @@ const labels = { Passed: 'Đạt', WaitingForData: 'Chờ dữ liệu', NoData: 
 
 const duration = seconds => [Math.floor(seconds / 60), seconds % 60].map(value => String(value).padStart(2, '0')).join(':')
 
-const sensorCount = attempt => attempt.snapshot.configurations.reduce((sum, item) => sum + item.configuration.sensors.length, 0)
+const sensorCount = attempt => attempt.snapshot.sampleDevices ? attempt.results?.length ?? 0
+  : attempt.snapshot.configurations.reduce((sum, item) => sum + item.configuration.sensors.length, 0)
 
 const passedCount = attempt => attempt.results?.filter(item => item.status === 'Passed').length ?? 0
 
@@ -278,7 +280,7 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
       description={[`Công việc #${jobId}`, farmName || attempt?.snapshot.farmName].filter(Boolean).join(' · ')}
       closeLabel="Đóng" closeDisabled={pending} onClose={() => !pending && setConfirmSample(false)}>
       <div className="sample-confirm-body">
-        <p>Hệ thống sẽ tạo và lưu một lượt kiểm thử mô phỏng theo cấu hình cảm biến đã lưu của công việc này.</p>
+        <p>Hệ thống sẽ tạo và lưu một lượt kiểm thử mô phỏng theo cấu hình cảm biến đã lưu của công việc này. Khi chưa lắp đặt, Development có thể mô phỏng từ thiết bị đã cấp phát mà không tạo vị trí, chân nối hay xác thực phần cứng.</p>
         <div className="sample-confirm-note">
           <Icon name="sensor" size={20} />
           <div><strong>Dữ liệu cảm biến giả lập</strong>
@@ -331,7 +333,7 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
       </div>
       {failed.length > 0 && <section><h3>Thiết bị cần kiểm tra</h3>
         <ul className="installation-test-sensors">{failed.map(row => deviceRow(row, true))}</ul></section>}
-      {simulated ? !stale && <SampleReadings attempt={attempt} rows={rows} devices={latest ? field?.devices : undefined} /> :
+      {simulated ? !stale && (attempt.snapshot.sampleDevices ? <InventorySampleResults test={attempt} /> : <SampleReadings attempt={attempt} rows={rows} devices={latest ? field?.devices : undefined} />) :
       attempt.snapshot.zones.map(zone => <details className="installation-test-zone" key={attempt.id + ':' + zone.id}>
         <summary>{zone.name}{result && ' · ' + rows.filter(row => row.zone?.id === zone.id && row.entry?.status === 'Passed').length
           + '/' + rows.filter(row => row.zone?.id === zone.id).length + ' đạt'}</summary>

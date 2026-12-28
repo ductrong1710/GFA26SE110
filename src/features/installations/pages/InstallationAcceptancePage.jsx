@@ -227,7 +227,7 @@ function AcceptanceDialog({ dialog, view, path, close, finish }) {
   return <ManagementDialog title={title} closeLabel="Đóng" onClose={busy ? () => {} : close} closeDisabled={busy}>
     <form className="management-form" onSubmit={submit}>
       {confirming && view.sampleBasis && <>
-        <p><strong>Thanh toán bằng tiền thật.</strong> Nghiệm thu không tạo đơn PayOS. Quản trị viên cần bấm thanh toán trên hợp đồng để tạo liên kết.</p>
+        <p><strong>Thanh toán bằng tiền thật.</strong> Sau khi nghiệm thu, hệ thống tự tạo liên kết PayOS nếu còn tiền thuê phải trả. Bạn tự thực hiện thanh toán. Nếu tạo liên kết thất bại, quản trị viên có thể thử lại.</p>
         <label><input type="checkbox" required checked={agree} onChange={e => setAgree(e.target.checked)} /> Tôi đồng ý nghiệm thu báo cáo dùng dữ liệu mẫu trên Development. Tôi hiểu PayOS có thể thu tiền thật và kết quả mẫu không cấp quyền vận hành.</label>
       </>}
       {confirming && !view.sampleBasis && <>

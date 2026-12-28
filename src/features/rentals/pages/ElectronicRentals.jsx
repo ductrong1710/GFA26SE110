@@ -123,7 +123,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
     !historical && stage === 'PENDING' && current?.status === 'PENDING' ? current.actualLinkExpiresAt : null
   const remaining = usePaymentRemaining(expiresAt, query.reload)
   const canIssue = row?.admin && row.canCheckout && !cancelled && !historical && !pay.loading && !pay.error &&
-    !row.balanceVerifiedAt && ['NOT_CREATED', 'LINK_CREATION_FAILED', 'FAILED', 'EXPIRED'].includes(stage)
+    !row.balanceVerifiedAt && ['LINK_CREATION_FAILED', 'FAILED', 'EXPIRED'].includes(stage)
   const pdfPath = row?.document && '/documents/' + row.document.version
   function closeSignatureDialog() {
     if (!busy) setDialog(false)
@@ -157,7 +157,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
         {row.sampleBasis && <p role="status"><strong>Nghiệm thu bằng dữ liệu mẫu.</strong> PayOS thu tiền thật. Dịch vụ chưa thể kích hoạt bằng báo cáo này.</p>}
         <ApiState vietnamese {...pay} />
         {historical && !current && !pay.loading && <p role="alert">Không tìm thấy giao dịch được chọn.</p>}
-        {stage && !cancelled && <PaymentStatus status={stage} label={stage === 'NOT_CREATED' && canIssue ? 'Chưa tạo đơn PayOS' : rentalPaymentLabels[stage] ?? stage} />}
+        {stage && !cancelled && <PaymentStatus status={stage} label={rentalPaymentLabels[stage] ?? stage} />}
         {!cancelled && !row.sampleBasis && row.balanceVnd === 0 && <p role="status">{row.activatedAt ? 'Hợp đồng đã kích hoạt.' :
           'Số dư 0 ₫. Hệ thống đang xử lý kích hoạt.'}</p>}
         {!cancelled && row.balanceVerifiedAt && <p role="status">Đã ghi nhận {formatVnd(row.balanceVnd)}. Bạn không cần thanh toán lại.</p>}
@@ -172,8 +172,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
             <button className={actionButton} type="button" disabled={busy}
               onClick={() => run('/payments/' + current.orderCode + '/reconcile')}>Kiểm tra thanh toán với PayOS</button>}
           {canIssue && <button className={primaryButton} type="button" disabled={busy} onClick={() => run('/checkout')}>
-            {stage === 'NOT_CREATED' ? 'Thanh toán tiền thuê qua PayOS' : 'Cấp lại liên kết thanh toán'}</button>}
-          {!row.admin && stage === 'NOT_CREATED' && !cancelled && <p>Chờ quản trị viên tạo liên kết thanh toán.</p>}
+            Cấp lại liên kết thanh toán</button>}
           {!row.sampleBasis && row.status === 'ACTIVATION_REQUIRED' && <button className={actionButton} type="button" disabled={busy} onClick={() => run('/activate')}>Thử kích hoạt lại</button>}
           {row.admin && row.canCancel && !historical && <button className={actionButton + ' app-ui-button--danger'} type="button" disabled={busy}
             onClick={() => { setCancelError(''); setCancelReason(''); setContactOutcome(''); setCancelOpen(true) }}>Hủy hợp đồng</button>}

@@ -6,6 +6,7 @@ import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.js
 import { measurementLabels } from '../api/installationHardware'
 import { pinLabel, useInstallationHardware } from '../api/installationHardware'
 import { reportStatus } from '../constants/fieldWork.js'
+import { InventorySampleResults } from './InventorySampleResults'
 import { TripProgress } from './TripProgress.jsx'
 import { DeviceGroups, SpareSummary } from './InstallationDeviceGroups.jsx'
 import { ShortageList, FaultList } from './FieldFaults.jsx'
@@ -81,7 +82,7 @@ export function ReportTestEvidence({ tests, basisId }) {
     return <details key={test.id} open={test.id === basisId ? true : undefined}>
       <summary>Lần {test.number}{test.state === 'Simulated' && ' · Dữ liệu mẫu'}{test.id === basisId && ' · Căn cứ báo cáo'} · {
         result.length ? result.filter(row => row.status === 'Passed').length + '/' + result.length + ' đạt' : 'Chưa có kết quả'}</summary>
-      {test.snapshot.zones.map(zone => {
+      {test.snapshot.sampleDevices ? <InventorySampleResults test={test} /> : test.snapshot.zones.map(zone => {
         const sensors = result.filter(row => row.target.zoneId === zone.id)
         return <details key={zone.id}><summary>{zone.name} · {sensors.filter(row => row.status === 'Passed').length}/{sensors.length} đạt</summary>
           {test.snapshot.configurations.filter(version => version.configuration.zoneId === zone.id).map(version => <div key={version.id}>
