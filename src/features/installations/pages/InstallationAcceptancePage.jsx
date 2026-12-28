@@ -1,3 +1,5 @@
+import SnapshotOverview from '../components/SnapshotOverview'
+import { acceptanceView } from '../utils/installationReadings'
 import { useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ROLES } from '../../../app/config/roles'
@@ -118,10 +120,13 @@ export default function InstallationAcceptancePage({ adminList = false }) {
         {round.resolution === 'OnSite' && !isHistory && <Link className={button} to={'/app/installation-jobs/' + jobId}>Xem nhiệm vụ và lịch xử lý</Link>}
         {round.resolution === 'Remote' && round.resolutionNote && !isHistory && <Link className={button} to={'/app/installation-jobs/' + jobId}>Mở nhiệm vụ để xử lý</Link>}
       </SectionCard>}
-      <div id="acceptance-map" tabIndex={-1}><SectionCard title={view.hasActualGeometry ? 'Ranh giới thực tế và vị trí thiết bị' : 'Bản đồ vị trí thiết bị'}>
+      <div id="acceptance-map" tabIndex={-1}>{admin && can(P.INSTALLATIONS_REVIEW)
+        ? roundId && String(round.id) !== roundId ? <p role="status">Chưa có dữ liệu của lượt này.</p>
+          : <AcceptanceOverview key={round.id} view={view} jobId={jobId} />
+        : <SectionCard title={view.hasActualGeometry ? 'Ranh giới thực tế và vị trí thiết bị' : 'Bản đồ vị trí thiết bị'}>
         {view.hasActualGeometry && <p>Diện tích trang trại thực tế {areaInHectares(view.farmAreaM2)}</p>}
         <AcceptanceMap view={view} />
-      </SectionCard></div>
+      </SectionCard>}</div>
       {view.zones.map(zone => {
         const devices = view.devices.filter(device => device.zoneId === zone.id)
         const required = view.requirements.filter(row => row.zoneId === zone.id).reduce((sum, row) => sum + row.quantity, 0)
@@ -163,6 +168,18 @@ const areaInHectares = squareMeters => squareMeters == null ? 'Chưa ghi nhận'
 function AcceptancePosition({ device }) {
   return Number.isFinite(device.latitude) && Number.isFinite(device.longitude)
     ? <a href="#acceptance-map">Xem trên bản đồ</a> : null
+}
+
+function AcceptanceOverview({ view, jobId }) {
+  const { round } = view
+  const path = '/api/installation-jobs/' + jobId + '/field-work/reports/' + round.reportId
+  const query = useApiQuery(path, signal => api.request(path, { signal, toast: false }), !!round.reportId)
+  const snapshot = acceptanceView(view, query.data)
+  return <SnapshotOverview view={snapshot}>
+    {view.hasActualGeometry && <p>Diện tích trang trại thực tế {areaInHectares(view.farmAreaM2)}</p>}
+    {!snapshot.wiring && <p role="status">{query.loading ? 'Đang tải cấu hình của lượt nghiệm thu…'
+      : 'Chưa có cấu hình đấu nối đầy đủ. Chỉ hiển thị dữ liệu đã lưu cho lượt này.'}</p>}
+  </SnapshotOverview>
 }
 
 function AcceptanceMap({ view }) {

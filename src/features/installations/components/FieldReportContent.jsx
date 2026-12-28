@@ -1,3 +1,5 @@
+import SnapshotOverview from './SnapshotOverview'
+import { reportView } from '../utils/installationReadings'
 import { displayVietnameseTime as time } from '../../../shared/utils/display'
 import EvidenceImages from '../../../shared/components/EvidenceImages'
 import { VerificationTable } from '../../consultations/components/SurveyVerification'
@@ -24,7 +26,7 @@ export function ReportVersionList({ rows, trips, action }) {
 }
 
 export function FieldReportContent({ data, serverTime, area = 'all' }) {
-  const catalog = useInstallationHardware(!!(data.wiring?.length && data.devices?.some(d => d.sensorBoardCode)))
+  const catalog = useInstallationHardware(area !== 'devices' && !!(data.wiring?.length && data.devices?.some(d => d.sensorBoardCode)))
   const showArea = value => area === 'all' || area === value
   return <>
     {data.tests?.some(t => t.id === data.basisTestId && t.state === 'Simulated') &&
@@ -63,7 +65,8 @@ export function FieldReportContent({ data, serverTime, area = 'all' }) {
     </details>}</>}
     {showArea('progress') && <TripProgress trip={data.trip} serverTime={serverTime} archived />}
     {showArea('devices') && <>
-    {data.surveyGeometry && <InstallationBoundarySummary survey={data.surveyGeometry} geometry={data.actualGeometry} devices={data.devices} />}
+    {area === 'devices' && <SnapshotOverview view={reportView(data)} />}
+    {data.surveyGeometry && <InstallationBoundarySummary showMap={area !== 'devices'} survey={data.surveyGeometry} geometry={data.actualGeometry} devices={data.devices} />}
     {data.verification && <><h3>Xác minh thông tin khảo sát</h3><VerificationTable verification={data.verification} /></>}
     <DeviceGroups {...data} />
     <h3>Dự phòng chưa sử dụng khi lập báo cáo</h3>

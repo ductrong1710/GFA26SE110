@@ -362,7 +362,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       {view.sampleBasis && !view.samplePreviewId && view.canCreateSample &&
         <p className="test-config-changed" role="status">Cấu hình đã thay đổi. Vui lòng tạo lại dữ liệu mẫu.{' '}
           <button type="button" className={primary} onClick={() => goToWork('tests')}>Mở kiểm thử</button></p>}
-      <InstallationPlacementMap view={view} selectedZone={selectedZone} installedOnly onZoneSelect={setSelectedZone} />
+      <FieldOverview view={view} path={path} selectedZone={selectedZone} onZoneSelect={setSelectedZone} />
       {edit && view.canCreateSample && <div className="app-ui-actions">
         <strong>Development</strong>
         {view.sampleBasis && view.canComplete
@@ -518,6 +518,14 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
     {dialog && !['boundary', 'verification', 'finish-return'].includes(dialog.type) && <FieldDialog key={dialog.type + ':' + (dialog.data?.serialId ?? '')} {...{ dialog, view, pending, error, change }}
       close={() => setDialog(null)} />}
   </>
+}
+
+function FieldOverview({ view, path, ...scope }) {
+  const needsPins = view.requiresActualBoundary && view.draft?.wiring == null && !view.wiring?.length &&
+    view.devices.some(device => device.sensorGatewayId != null && device.setupId != null)
+  const connections = useApiQuery(path + '/connections:' + view.revision,
+    signal => api.request(path + '/connections', { signal, toast: false }), needsPins)
+  return <InstallationPlacementMap view={view} connections={connections.data} installedOnly {...scope} />
 }
 
 function ReportReadiness({ view, goToWork }) {

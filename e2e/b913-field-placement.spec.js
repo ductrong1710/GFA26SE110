@@ -27,7 +27,7 @@ const trip = { id: 1, number: 1, departedAt: timestamp, arrivedAt: timestamp, in
 const jobUrl = '/app/installation-jobs/41'
 const placementUrl = serialId => jobUrl + '/devices/' + serialId + '/placement'
 
-async function setup(page, testInfo, width) {
+async function setup(page, testInfo, width, actor = user) {
   const pageErrors = []
   page.on('pageerror', error => pageErrors.push(error.message))
   await page.setViewportSize({ width, height: 900 })
@@ -57,7 +57,7 @@ async function setup(page, testInfo, width) {
     configurations: [],
   }
   await page.addInitScript(value => localStorage.setItem('smartfarm.api.session',
-    JSON.stringify({ user: value, accessToken: 'fixture', refreshToken: 'fixture' })), user)
+    JSON.stringify({ user: value, accessToken: 'fixture', refreshToken: 'fixture' })), actor)
   await page.route(/^https:\/\/(?:services\.arcgisonline\.com|tile\.openstreetmap\.org)\//, route => route.abort())
   await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
     const url = new URL(route.request().url())
@@ -96,9 +96,9 @@ async function setup(page, testInfo, width) {
     }
     const hardware = { drivers: [{ code: 'SOIL_MOISTURE', label: 'Cảm biến độ ẩm đất', signal: 'ANALOG' }],
       boards: [{ code: 'NODEMCU_V2_ESP12E', label: 'NodeMCU', pins: [{ code: 'A0', label: 'A0 · Analog', signal: 'ANALOG' },
-        { code: 'GPIO4', label: 'D2 · GPIO4', signal: 'DIGITAL' }] }] }
+        { code: 'GPIO4', label: 'D2 · GPIO4', signal: 'DIGITAL' }, { code: 'GPIO5', label: 'D1 · GPIO5', signal: 'DIGITAL' }] }] }
     const data = url.pathname === '/api/installations/hardware-catalog' ? hardware
-      : url.pathname === '/api/auth/me' ? user : url.pathname.endsWith('/field-work') ? view
+      : url.pathname === '/api/auth/me' ? actor : url.pathname.endsWith('/field-work') ? view
       : /\/field-work\/sensor-configurations\/\d+$/.test(url.pathname) ? { history: [] }
       : url.pathname.endsWith('/field-work/connections') ? { ...topology, revision: view.revision } : url.pathname === '/api/installation-jobs/41' ? job : []
     return route.fulfill({ json: { success: true, data } })
@@ -254,7 +254,7 @@ for (const width of [390, 768, 1440]) {
       await actual.press('Enter')
       await expect(mapCard.locator('.leaflet-popup-content')).toContainText('SKU S-01')
       await expect(mapCard.locator('.leaflet-popup-content')).toContainText('Serial S-101')
-      await expect(mapCard.getByRole('region', { name: 'Dữ liệu thiết bị đã lắp', exact: true })).toContainText('Chưa có dữ liệu cảm biến.')
+      await expect(mapCard.getByRole('region', { name: 'Dữ liệu thiết bị đã lắp', exact: true })).toContainText('Chưa có số đo')
       await focus.selectOption('11')
       // Overview retains all markers. Only the inspector and equipment list follow the selected zone.
       const south = mapCard.getByRole('region', { name: 'Thiết bị tại Zone B' })
@@ -376,5 +376,131 @@ for (const width of [390, 768, 1440]) {
     await expect(placement.getByRole('textbox', { name: 'Ghi chú', exact: true })).toHaveValue('')
     await expect(placement.getByText(/GPS gốc:/)).toHaveCount(0)
     expect(submissions).toEqual([])
+  })
+}
+
+for (const screen of ['technician', 'report', 'acceptance']) {
+  test('Sensor overview and history for ' + screen, async ({ page }, info) => {
+    const actor = screen === 'technician' ? user : { id: 1, fullName: 'Admin thử nghiệm', roles: ['FarmAdministrator'] }
+    const { view, pageErrors } = await setup(page, info, 1440, actor)
+    // Keep the browser suite offline while exercising Leaflet's real polygon and marker layers.
+    await page.route(url => ['services.arcgisonline.com', 'tile.openstreetmap.org'].includes(url.hostname), route =>
+      route.fulfill({ contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#edf2ed"/></svg>' }))
+    const errors = []
+    page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()) })
+    const readings = [
+      { measurementCode: 'air_temperature', channelCode: 'temp', unit: '°C', value: 26.5, measuredAt: timestamp },
+      { measurementCode: 'air_humidity', channelCode: 'hum', unit: '%', value: 64, measuredAt: timestamp },
+    ]
+    view.devices = []
+    view.wiring = []
+    view.samplePreviewId = 1
+    for (const [i, count] of [2, 1, 5, 10].entries()) {
+      const zoneId = i < 2 ? 10 : 11
+      const latitude = 10.7015 + i % 2 * 0.0013
+      const longitude = i < 2 ? 106.8015 : 106.8055
+      const gatewaySerialId = 100 + i
+      view.devices.push({ ...rows[3], zoneId, serialId: gatewaySerialId, serial: 'SG-' + gatewaySerialId,
+        sensorBoardCode: 'NODEMCU_V2_ESP12E', latitude, longitude, positionConfirmed: true, readings: [], measurements: [] })
+      for (let j = 0; j < count; j++) {
+        const serialId = 200 + 10 * i + j
+        view.devices.push({ ...rows[2], serialId, zoneId, name: 'DHT11', serial: 'PILOT-DHT11-' + serialId,
+          positionConfirmed: true, latitude: latitude + (j % 2 ? 0.00043 : -0.00043), longitude: longitude + (1 + Math.floor(j / 2)) * 0.00055,
+          measurements: readings.map(r => r.measurementCode), readings, latestReadings: readings.map(r => ({ ...r, simulated: true })) })
+        view.wiring.push({ gatewaySerialId, sensorSerialId: serialId, pin: 'GPIO' + (4 + j) })
+      }
+    }
+    const report = { id: 9, revision: 4, status: 'APPROVED', complete: true, createdAt: timestamp, tripId: 1 }
+    const round = { id: 8, reportRevision: 4, reportId: 9, outcome: 'Accepted', serialIds: [] }
+    await page.route('**/api/**', route => {
+      const path = new URL(route.request().url()).pathname
+      const data = path === '/api/admin/installation-reports/41/9' ? report
+        : path === '/api/installation-jobs/41/field-work/reports/9' ? { ...view, report, trip, images: [], arrivalImages: [] }
+        : path === '/api/installation-acceptances/41' ? { ...view, round, history: [{ ...round, id: 10 }, round],
+          devices: view.devices.map(d => ({ ...d, latest: [], checkedReadings: d.readings })), installationImages: [], complaintImages: [] }
+        : undefined
+      return data ? route.fulfill({ json: { success: true, data } }) : route.fallback()
+    })
+    await page.goto(screen === 'technician' ? jobUrl + '?work=devices' : screen === 'report'
+      ? '/app/installation-reports/41/9?view=devices' : '/app/installation-acceptances/41?round=8')
+    const card = page.locator('.installation-overview')
+    const list = card.locator('.sensor-panel')
+    const scope = card.getByLabel('Phạm vi hiển thị')
+    await expect(list.locator('summary')).toHaveCount(4, { timeout: 12000 })
+    await expect(list.locator('article')).toHaveCount(18)
+    await expect(list).toContainText('D2 · GPIO4')
+    await expect(list.locator('.sample-label')).toHaveCount(screen === 'technician' ? 18 : 0)
+    await expect(card.locator('.boundary-map')).toBeVisible()
+    const height = async locator => (await locator.boundingBox()).height
+    expect(await height(list)).toBe(await height(card.locator('.boundary-map')))
+    await card.locator('.installation-measured-outline').nth(1).dispatchEvent('click')
+    await expect(scope).toHaveValue('10')
+    await scope.selectOption('11')
+    await expect(list.locator('article')).toHaveCount(15)
+    await scope.selectOption('10')
+    await expect(list.locator('article')).toHaveCount(3)
+    await card.screenshot({ animations: 'disabled', path: info.outputPath(screen + '.png') })
+    await list.locator('.sensor-focus').first().click()
+    await expect(card.locator('.leaflet-popup-content')).toContainText('PILOT-DHT11-200')
+    await list.locator('.sensor-history').first().click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText('1 điểm đo')
+    await expect(dialog.locator('.recharts-line-dot')).toHaveCount(1)
+    if (screen === 'technician') await dialog.screenshot({ path: info.outputPath('history.png') })
+    await dialog.locator('input[type=date]').fill('2026-12-03')
+    await dialog.getByRole('button', { name: 'Áp dụng', exact: true }).click()
+    await expect(dialog).toContainText('Chưa có lịch sử đo')
+    await dialog.locator('input[type=time]').first().fill('18:00')
+    await dialog.locator('input[type=time]').last().fill('08:00')
+    await expect(dialog.getByRole('button', { name: 'Áp dụng', exact: true })).toBeDisabled()
+    await dialog.locator('select').selectOption({ index: 1 })
+    for (const name of ['Theo tháng', 'Khoảng thời gian']) {
+      await dialog.getByText(name, { exact: true }).click()
+      await dialog.getByRole('button', { name: 'Áp dụng', exact: true }).click()
+      await expect(dialog).toContainText('64 %')
+    }
+    await page.keyboard.press('Escape')
+    const marker = card.getByRole('button', { name: /Thực tế .*PILOT-DHT11-239/ })
+    await marker.press('Enter')
+    await expect(scope).toHaveValue('11')
+    await scope.selectOption('')
+    await list.locator('summary').last().click()
+    await marker.press('Enter')
+    await expect(scope).toHaveValue('')
+    await expect(list.locator('article[data-active="true"]')).toBeInViewport()
+    expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+    for (const width of [768, 390]) {
+      await page.setViewportSize({ width, height: 850 })
+      await expect.poll(() => card.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      await list.locator('.sensor-history').first().click()
+      await expect(dialog).toContainText('1 điểm đo')
+      expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      await page.keyboard.press('Escape')
+      expect((await list.boundingBox()).y).toBeGreaterThan((await card.locator('.boundary-map').boundingBox()).y)
+    }
+    if (screen === 'technician') {
+      view.inventorySample = true
+      view.sampleBasis = true
+      view.wiring = []
+      view.devices = [{ ...rows[2], measurements: ['air_temperature', 'air_humidity', 'lux'], readings: [
+        ...readings, { measurementCode: 'lux', name: 'Ánh sáng', value: 120, unit: 'lx', measuredAt: timestamp },
+      ] }]
+      await page.reload()
+      await expect(list).toContainText('120 lx')
+      await expect(list).toContainText('Dữ liệu giả lập')
+      await expect(list).not.toContainText('GPIO')
+      await expect(card.getByRole('button', { name: /^Thực tế ·/ })).toHaveCount(0)
+      await list.locator('.sensor-history').click()
+      await expect(dialog).toContainText('1 điểm đo')
+      await page.keyboard.press('Escape')
+      view.samplePreviewId = null
+      await page.reload()
+      await expect(list).toContainText('Chưa có số đo')
+      await list.locator('.sensor-history').click()
+      await expect(dialog).toContainText('Chưa có lịch sử đo')
+    }
+    expect(pageErrors).toEqual([])
+    expect(errors).toEqual([])
   })
 }

@@ -103,6 +103,7 @@ export function InstallationReportAdminDetailPage() {
       actions={<Link className={button} to={'/app/installation-jobs/' + jobId}>Xem công việc lắp đặt</Link>} />
     <ApiState vietnamese {...meta} />
     {meta.data && (legacy ? <>
+      <p role="status">Báo cáo cũ chưa có bản chụp vị trí và số đo thiết bị.</p>
       <ApiState vietnamese {...job} />
       {job.data && <InstallationReports key={reportId} job={job.data} reportId={reportId} canReview
         onUpdated={job.replaceData} reportLink={id => withQuery(reportPath(jobId, id), params)} />}
@@ -122,7 +123,7 @@ function FieldReportDetail({ path, jobId, reportId, params }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const row = detail.data
+  const row = String(detail.data?.report?.id) === reportId ? detail.data : null
   const current = view.data
   const canReview = current?.canReview && current.status === 'REPORT_SUBMITTED' &&
     current.reports[0]?.id === row?.report.id && row?.report.status === 'PENDING'

@@ -9,7 +9,7 @@ import '../../../shared/styles/boundary-map.css'
 import CurrentLocationControl from '../../../shared/components/CurrentLocationControl'
 import { validateLatitude, validateLongitude } from '../../../shared/utils/geo'
 
-export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDetails = {}, mission, selectedZoneId, onSelect, acceptance = false, reference, placement, locationEditor, activePointId, onPointSelect, livePointDetails, recenterToFarm = false, showZonePicker = true, lockToBounds = false }) {
+export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDetails = {}, mission, selectedZoneId, onSelect, acceptance = false, reference, placement, locationEditor, activePointId, pointFocusRequest, onPointSelect, livePointDetails, recenterToFarm = false, showZonePicker = true, lockToBounds = false }) {
   const container = useRef(null)
   const mapRef = useRef(null)
   const mapBoundsRef = useRef(null)
@@ -256,7 +256,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
   }, [livePointDetails, placement, onPointSelect])
   useEffect(() => {
     if (activePointId != null) pointLayers.current.get(activePointId)?.openPopup()
-  }, [activePointId, placement])
+  }, [activePointId, pointFocusRequest, placement])
   return <div className={placement ? 'installation-placement-map' : undefined}>
     {!acceptance && !recenterToFarm && <CurrentLocationControl mapRef={mapRef} />}
     <div className="boundary-map" ref={container} aria-label={placement ? 'Bản đồ đối chiếu vị trí lắp đặt' : acceptance ? 'Bản đồ vị trí thiết bị đã lắp đặt' : 'Bản đồ địa lý của nông trại'} />
