@@ -579,6 +579,15 @@ it('saves a scoped sample only after confirmation and refreshes the report witho
   expect(screen.queryByText('Kiểm thử đạt')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Chuyển sang báo cáo' }))
   expect(report).toHaveBeenCalledTimes(1)
+  rerender(<InstallationTests jobId={42} revision={9} canWork canCreateSample field={{ samplePreviewId: 5,
+    devices: [{ setupId: 7, latestReadings: [{ channelCode: 'soil', measurementCode: 'soil_moisture',
+      value: 0, unit: '%', measuredAt: sample.preparedAt }] }] }} />)
+  expect(screen.getByText('0 %')).toBeTruthy()
+  expect(screen.getByText(/Dữ liệu thật ·/)).toBeTruthy()
+  rerender(<InstallationTests jobId={42} revision={10} canWork canCreateSample field={{ samplePreviewId: null }} />)
+  expect(screen.queryByText('50 %')).toBeNull()
+  expect(screen.getByText(/Vui lòng tạo lại dữ liệu mẫu/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Tạo dữ liệu mẫu' })).toBeTruthy()
 })
 
 const groundPath = '/api/installation-jobs/42/field-work/ground-tests'

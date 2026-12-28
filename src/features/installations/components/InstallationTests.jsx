@@ -5,7 +5,7 @@ import { displayVietnameseTime } from '../../../shared/utils/display'
 import ApiState from '../../../shared/components/ApiState'
 import { SectionCard } from '../../../shared/ui'
 import { setupWriteTimeout } from '../constants/fieldWork.js'
-import { measurementLabels } from '../api/installationHardware'
+import { measurementLabels, pinLabel, useInstallationHardware } from '../api/installationHardware'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import Icon from '../../../shared/components/Icon'
 import { shortIdentifier } from '../../../shared/utils/deviceIdentifier.js'
@@ -41,7 +41,9 @@ const stateLabel = attempt => attempt.state === 'Synchronized'
   ? passedCount(attempt) === sensorCount(attempt) && sensorCount(attempt) > 0 ? 'Kiểm thử đạt' : 'Kiểm thử chưa đạt'
   : attempt.state === 'Syncing' ? attempt.deadlineAt ? 'Đang đồng bộ' : 'Đang chờ kết nối' : states[attempt.state]
 
-function SampleReadings({ attempt, rows }) {
+function SampleReadings({ attempt, rows, devices = [] }) {
+  const catalog = useInstallationHardware(attempt.snapshot.configurations.some(item => !!item.configuration.sensorBoardCode ||
+    devices.some(d => d.serialId === item.configuration.sensorGatewaySerialId && d.sensorBoardCode)))
   return attempt.snapshot.zones.map(zone => {
     const groups = attempt.snapshot.configurations.filter(item => item.configuration.zoneId === zone.id)
     if (!groups.length) return null
@@ -49,20 +51,21 @@ function SampleReadings({ attempt, rows }) {
       <header><h3>{zone.name}</h3><span>Dữ liệu giả lập</span></header>
       {groups.map(item => {
         const gateway = item.configuration
-        const devices = rows.filter(row => row.item === item)
-        const gatewayName = devices[0]?.metadata[0]?.gatewayName || gateway.nodeCode || gateway.sensorGatewaySku
+        const board = gateway.sensorBoardCode ?? devices.find(d => d.serialId === gateway.sensorGatewaySerialId)?.sensorBoardCode
+        const gatewayRows = rows.filter(row => row.item === item)
+        const gatewayName = gatewayRows[0]?.metadata[0]?.gatewayName || gateway.nodeCode || gateway.sensorGatewaySku
         return <div className="sample-gateway" key={item.id}>
           <div className="sample-gateway-title">
             <strong><Icon name="sensor" size={18} />{gatewayName || 'Gateway'}</strong>
             <code>{gateway.sensorGatewaySerial}</code>
           </div>
-          <ul className="sample-sensors">{devices.map(({ sensor, entry, name, metadata }) =>
+          <ul className="sample-sensors">{gatewayRows.map(({ sensor, entry, name, metadata }) =>
             <li key={sensor.setupId}>
               <div className="sample-sensor-info">
                 <h4>{name || sensor.driverCode}</h4>
                 <div className="sample-sensor-meta">
                   <code>Số sê-ri · {sensor.serial}</code>
-                  <span>Chân kết nối · {sensor.signalPin || sensor.channels.find(channel => channel.pin)?.pin || 'Chưa cấu hình'}</span>
+                  <span>Chân kết nối · {pinLabel(catalog.data?.boards, board, sensor.signalPin || sensor.channels.find(channel => channel.pin)?.pin) || 'Chưa cấu hình'}</span>
                 </div>
                 <div className="sample-sensor-meta">
                   <span className={entry?.status === 'Passed' ? 'sample-received' : 'sample-pending'}>
@@ -74,12 +77,16 @@ function SampleReadings({ attempt, rows }) {
               <dl className="sample-measures">
               {sensor.channels.map(channel => {
                 const code = channel.measurementCode
+                const live = devices.find(d => d.setupId === sensor.setupId && d.serialId === sensor.serialId)
+                  ?.latestReadings?.find(r => r.channelCode === channel.channelCode && r.measurementCode === code && r.value != null)
                 const id = entry?.target.measurements.find(m => m.measurementCode === code)?.channelId
                 const reading = entry?.observations.find(r => r.channelId === id && r.isValid !== false)
                 const unit = metadata.find(m => m.id === id)?.unit || (code === 'air_temperature' ? '°C' : '%')
                 return <div key={channel.channelCode} data-measure={code}>
                   <dt>{measurementLabels[code] ?? code}</dt>
-                  <dd>{reading ? reading.value.toLocaleString('vi-VN') + ' ' + unit : 'Chưa có số đo'}</dd>
+                  <dd>{live ? live.value.toLocaleString('vi-VN') + ' ' + (live.unit ?? unit)
+                    : reading ? reading.value.toLocaleString('vi-VN') + ' ' + unit : 'Chưa có số đo'}</dd>
+                  {live && !live.simulated && <dd><small>Dữ liệu thật · {displayVietnameseTime(live.measuredAt)}</small></dd>}
                 </div>
               })}
               </dl>
@@ -90,7 +97,7 @@ function SampleReadings({ attempt, rows }) {
   })
 }
 
-export default function InstallationTests({ activeTab = true, jobId, revision, canWork, canCreateSample, onSampleSaved, requiresMount, farmName, farmBoundary, activeSensors, onRemediate, onReport }) {
+export default function InstallationTests({ activeTab = true, jobId, revision, canWork, canCreateSample, onSampleSaved, requiresMount, farmName, farmBoundary, activeSensors, onRemediate, onReport, field }) {
   const path = '/api/installation-jobs/' + jobId + '/field-work/tests'
   // An unmounted Pi cannot start a flight. Keep checking existing attempts and resume on mounting.
   const query = useApiQuery(path, signal => api.request(path, { signal, toast: false, ...(canCreateSample && { timeout: setupWriteTimeout }) }), true, 3000,
@@ -109,6 +116,7 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
   const latest = attempt?.id === attempts[0]?.id
   const result = attempt?.results
   const simulated = attempt?.state === 'Simulated'
+  const stale = simulated && latest && (field ? field.samplePreviewId !== attempt.id : attempt.resultCurrent === false)
   const passed = result?.filter(item => item.status === 'Passed').length ?? 0
   const total = attempt ? sensorCount(attempt) : 0
   const deadline = attempt?.deadlineAt
@@ -140,7 +148,7 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
     !query.error && (!attempt || ['Prepared', 'Syncing'].includes(attempt.state))
 
   const sampleAvailable = !sandbox && canCreateSample && canWork && latest && Array.isArray(query.data) &&
-    !query.error && (!attempt || attempt.fromCurrentTrip === false || (attempt.state === 'Simulated' && attempt.resultCurrent === false))
+    !query.error && (!attempt || attempt.fromCurrentTrip === false || stale)
 
   async function createSamples() {
     if (!(mockAvailable || (sampleAvailable && confirmSample)) || submitting.current) return
@@ -305,9 +313,10 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
       {deadline && <div className="installation-test-timing"><strong role="timer">{duration(remaining)}</strong>
         <span>Thời gian còn lại{maximum != null && ' · Tối đa ' + duration(maximum)}</span></div>}
       {['RetryAvailable', 'SyncFailed'].includes(attempt.state) && <p>Kiểm tra kết nối Internet.</p>}
-      {allPassed && latest && attempt.resultCurrent !== false &&
+      {allPassed && latest && !stale && attempt.resultCurrent !== false &&
         <button type="button" className="app-ui-button app-ui-button--primary" onClick={onReport}>Chuyển sang báo cáo</button>}
-      {['Synchronized', 'Simulated'].includes(attempt.state) && latest && attempt.resultCurrent === false &&
+      {stale && <p className="test-config-changed">Cấu hình đã thay đổi. Vui lòng tạo lại dữ liệu mẫu.</p>}
+      {attempt.state === 'Synchronized' && latest && attempt.resultCurrent === false &&
         <p className="test-config-changed">Đã có thay đổi sau lần thử. Kiểm thử lại toàn nông trại để xác nhận cấu hình hiện tại.</p>}
       </div>
       <div className="installation-test-metrics">
@@ -315,14 +324,14 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
         <progress aria-label="Tiến độ nhận dữ liệu" value={received} max={total || 1} /></>}
       {!result && (deadline || attempt.retriesUsed > 0 || ['RetryAvailable', 'SyncFailed'].includes(attempt.state)) &&
         <p>Đã dùng {attempt.retriesUsed}/3 lượt đồng bộ lại · Còn {3 - attempt.retriesUsed} lượt</p>}
-      {result && <><p className="installation-test-count"><strong>{passed}/{total}</strong> {simulated ? 'cảm biến nhận dữ liệu mẫu' : 'đạt'}{!allPassed && <span className="installation-test-needs-check"> · {total - passed} chưa đạt</span>}</p>
+      {result && !stale && <><p className="installation-test-count"><strong>{passed}/{total}</strong> {simulated ? 'cảm biến nhận dữ liệu mẫu' : 'đạt'}{!allPassed && <span className="installation-test-needs-check"> · {total - passed} chưa đạt</span>}</p>
         <progress aria-label={simulated ? 'Tỷ lệ cảm biến nhận dữ liệu mẫu' : 'Tỷ lệ cảm biến đạt'} value={passed} max={total || 1} /></>}
       {!failed.length && controls}
       </div>
       </div>
       {failed.length > 0 && <section><h3>Thiết bị cần kiểm tra</h3>
         <ul className="installation-test-sensors">{failed.map(row => deviceRow(row, true))}</ul></section>}
-      {simulated ? <SampleReadings attempt={attempt} rows={rows} /> :
+      {simulated ? !stale && <SampleReadings attempt={attempt} rows={rows} devices={latest ? field?.devices : undefined} /> :
       attempt.snapshot.zones.map(zone => <details className="installation-test-zone" key={attempt.id + ':' + zone.id}>
         <summary>{zone.name}{result && ' · ' + rows.filter(row => row.zone?.id === zone.id && row.entry?.status === 'Passed').length
           + '/' + rows.filter(row => row.zone?.id === zone.id).length + ' đạt'}</summary>

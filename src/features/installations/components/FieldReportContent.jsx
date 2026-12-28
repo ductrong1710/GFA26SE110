@@ -4,6 +4,7 @@ import { VerificationTable } from '../../consultations/components/SurveyVerifica
 import { InstallationBoundarySummary } from './InstallationBoundaries'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
 import { measurementLabels } from '../api/installationHardware'
+import { pinLabel, useInstallationHardware } from '../api/installationHardware'
 import { reportStatus } from '../constants/fieldWork.js'
 import { TripProgress } from './TripProgress.jsx'
 import { DeviceGroups, SpareSummary } from './InstallationDeviceGroups.jsx'
@@ -22,6 +23,7 @@ export function ReportVersionList({ rows, trips, action }) {
 }
 
 export function FieldReportContent({ data, serverTime, area = 'all' }) {
+  const catalog = useInstallationHardware(!!(data.wiring?.length && data.devices?.some(d => d.sensorBoardCode)))
   const showArea = value => area === 'all' || area === value
   return <>
     {data.tests?.some(t => t.id === data.basisTestId && t.state === 'Simulated') &&
@@ -36,7 +38,7 @@ export function FieldReportContent({ data, serverTime, area = 'all' }) {
       const gateway = data.devices.find(device => device.serialId === row.gatewaySerialId)
       const zone = data.zones.find(item => item.id === gateway?.zoneId)
       return <li key={row.sensorSerialId}>{zone?.name ?? 'Zone'} · {sensor?.name ?? 'Cảm biến'} ({sensor?.serial ?? row.sensorSerialId})
-        {' → '}{row.pin} · Gateway {gateway?.serial ?? row.gatewaySerialId}</li>
+        {' → '}{pinLabel(catalog.data?.boards, gateway?.sensorBoardCode, row.pin)} · Gateway {gateway?.serial ?? row.gatewaySerialId}</li>
     })}</ul></>}
     {data.cropActions?.length > 0 && <ul>{data.cropActions.map(action => <li key={action.setupId}>
       Thiết bị #{action.setupId} · {action.note}

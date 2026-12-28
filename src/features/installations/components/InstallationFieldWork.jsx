@@ -360,6 +360,9 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       {zoneSetup && <Link className={primary} to={jobLink + '/devices/placement' + (zoneQuery ? '?' + zoneQuery : '')}>
         Xác nhận vị trí lắp đặt thiết bị
       </Link>}</>}>
+      {view.sampleBasis && !view.samplePreviewId && view.canCreateSample &&
+        <p className="test-config-changed" role="status">Cấu hình đã thay đổi. Vui lòng tạo lại dữ liệu mẫu.{' '}
+          <button type="button" className={primary} onClick={() => goToWork('tests')}>Mở kiểm thử</button></p>}
       <InstallationPlacementMap view={view} selectedZone={selectedZone} installedOnly onZoneSelect={setSelectedZone} />
       {zoneSetup && trip.installationStartedAt && <AutomaticSetupStatus view={view} jobId={job.id}
         selectedZone={selectedZone} pending={pending} onTests={() => goToWork('tests')}
@@ -403,7 +406,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
         canPrepare={edit && view.status === 'IN_PROGRESS' && !view.farmLinked}
         onDevices={() => goToWork('devices')} />}
       <InstallationTests activeTab={show('tests')} jobId={job.id} revision={view.revision} requiresMount={view.canLinkFarm && !view.farmLinked}
-        canCreateSample={view.canCreateSample} onSampleSaved={query.reload}
+        canCreateSample={view.canCreateSample} onSampleSaved={query.reload} field={view}
         canWork={edit} farmName={view.surveyGeometry?.farmName ?? job.farmName} farmBoundary={view.farmBoundary}
         activeSensors={new Set(view.devices.filter(device => device.positionConfirmed).map(device => device.serialId))}
         onReport={() => goToWork('reports')}

@@ -2,13 +2,14 @@ import { farmColor, sensorColor, sensorType, zoneColor } from '../../../shared/u
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { hasPosition, positionStatus } from '../utils/installationPlacement'
 import { displayVietnameseTime as time } from '../../../shared/utils/display'
-import { measurementLabels } from '../api/installationHardware'
+import { measurementLabels, pinLabel, useInstallationHardware } from '../api/installationHardware'
 import FarmZoneMap from '../../farms/components/FarmZoneMap'
 import PlacementDeviceSelect from './PlacementDeviceSelect'
 
 const measurementName = reading => measurementLabels[reading.measurementCode] ?? reading.name ?? reading.measurementCode
 const readingValue = reading => reading.value == null ? 'Chưa có số đo'
-  : new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 }).format(reading.value) + (reading.unit ? ' ' + reading.unit : '')
+  : new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 }).format(reading.value) + (reading.unit ? ' ' + reading.unit : '') +
+    (reading.simulated ? ' · Dữ liệu giả lập' : '')
 const sensorReadings = device => device.latestReadings?.length ? device.latestReadings : device.readings ?? []
 
 function ZoneDevices({ zone, devices, wiring, activeSerial, onSelect }) {
@@ -126,8 +127,11 @@ export default function InstallationPlacementMap({ view, selectedZone, onZoneSel
   const mapped = installedOnly ? points : []
   const installed = mapped.filter(inView)
   const activeDevice = installed.find(device => device.serialId === activeSerial)
-  const wiring = view.draft?.wiring ?? view.wiring ?? []
   const bySerial = new Map(devices.map(device => [device.serialId, device]))
+  const links = view.draft?.wiring ?? view.wiring ?? []
+  const catalog = useInstallationHardware(links.some(row => !!bySerial.get(row.gatewaySerialId)?.sensorBoardCode))
+  const wiring = links.map(row => ({ ...row,
+    pin: pinLabel(catalog.data?.boards, bySerial.get(row.gatewaySerialId)?.sensorBoardCode, row.pin) }))
   const wired = device => wiring.filter(row => row.sensorSerialId === device.serialId || row.gatewaySerialId === device.serialId)
     .map(row => row.sensorSerialId === device.serialId
       ? 'Gateway ' + (bySerial.get(row.gatewaySerialId)?.serial ?? row.gatewaySerialId) + ' · ' + row.pin
