@@ -98,7 +98,7 @@ export default function AppTopbar({ menuButtonRef, drawerOpen, onOpenMenu }) {
         </section>}
       </div>
       <div className="app-popover-anchor app-account-anchor">
-        <button ref={accountRef} type="button" className="app-account-button" aria-label={`Tài khoản ${user.fullName}, ${activeRoleLabel}`} aria-expanded={popover === 'account'} aria-controls="app-account-panel"
+        <button ref={accountRef} type="button" className="app-account-button" title="Tài khoản · Đổi mật khẩu · Đăng xuất" aria-label={`Tài khoản ${user.fullName}, ${activeRoleLabel}`} aria-expanded={popover === 'account'} aria-controls="app-account-panel"
           onClick={() => setPopover(popover === 'account' ? null : 'account')}>
           <span className="app-avatar" aria-hidden="true">{initials}</span>
           <span className="app-user-copy"><strong>{user.fullName}</strong><small>{activeRoleLabel}</small></span>
@@ -107,7 +107,7 @@ export default function AppTopbar({ menuButtonRef, drawerOpen, onOpenMenu }) {
         {popover === 'account' && <section id="app-account-panel" className="app-popover app-account-panel" aria-label="Tài khoản của bạn">
           <p className="app-popover-label">Tài khoản của bạn</p><strong>{user.fullName}</strong><p>{user.email}</p><p>{activeRoleLabel}</p>
           {canAny([P.SETTINGS_MANAGE]) && <Link to="/app/settings" onClick={() => setPopover(null)}>Nội dung trang chủ</Link>}
-          <Link to="/doi-mat-khau">Đổi mật khẩu</Link>
+          <Link to="/doi-mat-khau"><AppIcon name="lock" size={17} />Đổi mật khẩu</Link>
           <button type="button" onClick={handleLogout}><AppIcon name="logout" size={17} />Đăng xuất</button>
         </section>}
       </div>

@@ -1,11 +1,33 @@
 .acceptance-content {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 18px;
-  margin-top: 12px;
+  padding: clamp(14px, 2vw, 24px);
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
+.acceptance-content > * + * {
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid var(--ui-border);
+}
+.acceptance-content > .app-ui-section-card,
+.acceptance-content > #acceptance-map > .app-ui-section-card {
+  --ui-card-padding: 0px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.acceptance-content > .app-ui-section-card:not(:first-child) {
+  border-top: 1px solid var(--ui-border);
+}
+.acceptance-content > .app-ui-section-card > .app-ui-card-header,
+.acceptance-content > #acceptance-map > .app-ui-section-card > .app-ui-card-header {
+  align-items: center;
+  margin-bottom: 14px;
+  gap: 8px;
+}
+.acceptance-content > :first-child > .app-ui-card-header { flex-wrap: nowrap; }
 .acceptance-content #acceptance-map { isolation: isolate; }
 .acceptance-content :is(.acceptance-totals, .acceptance-meta, .acceptance-shared, .acceptance-values) {
   display: grid;

@@ -62,11 +62,11 @@ export default function InstallationAcceptancePage({ adminList = false }) {
     <PageHeader title={'Nghiệm thu nhiệm vụ #' + jobId} breadcrumbs={admin ? [{ to: listTarget, label: 'Nghiệm thu' }] : [
       { to: '/app/installation-jobs', label: 'Công việc lắp đặt' },
       { to: '/app/installation-jobs/' + jobId, label: 'Nhiệm vụ #' + jobId },
-    ]} actions={round && <StatusBadge status={round.outcome} label={outcome[round.outcome]} />} />
+    ]} />
     <ApiState vietnamese {...query} />
     {notice && <p role="status">{notice}</p>}
-    {view && <div className="acceptance-content">
-      <SectionCard title="Kết quả lắp đặt">
+    {view && <div className="app-ui app-ui-section-card acceptance-content">
+      <SectionCard title="Kết quả lắp đặt" actions={<StatusBadge status={round.outcome} label={outcome[round.outcome]} />}>
         <p><strong>{view.farmName}</strong> · {view.zones.length} khu vực</p>
         <dl className="acceptance-totals">
           <div><dt>Lắp đặt</dt><dd><strong>{view.devices.length}/{view.requirements.reduce((sum, row) => sum + row.quantity, 0)} thiết bị đã lắp</strong></dd></div>
