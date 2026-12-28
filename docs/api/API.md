@@ -1863,7 +1863,11 @@ Example of a scanned receipt for an existing SKU (generate a fresh requestId per
 
 When both quantity and serials are absent or null, use exactly one explicit deviceCode. Batch remains optional for legacy and list inputs. Legacy, list and Excel imports update matching counters without rewriting serials. Previews never allocate numbers. Device JSON retains the original batchCode.
 
-Without requestId, a successful repeat of an automatic import creates a new receipt and new codes. Check receiving history after an unknown outcome when the original key is unavailable. Excel's identical-byte replay behavior remains unchanged.
+Without requestId, a successful repeat of an automatic import creates a new receipt and new codes. Check receiving history after an unknown outcome when the original key is unavailable.
+
+Excel `GET /imports/template` includes three visible sheets and a hidden `_Kho` snapshot. The computed name in `Nhap_Kho!H` is for display only. The API accepts localized roles and existing role codes. Quantity workbooks without the lookup sheet or name column remain supported.
+
+`POST /imports/excel/preview` returns `warnings` and, when needed, `confirmationKey`. After explicit review, send the same file and that key as multipart fields to `POST /imports/excel`. A missing or stale acknowledgment of duplicate rows or matching previous receipt quantities returns 409. Replaying an identical file without a key returns existing receipts. Replaying an acknowledged request with the same key also returns its receipts. For an intentional new receipt, preview again and acknowledge the new warning.
 - Submit/approve báo cáo khảo sát kiểm tra chân theo SKU hiện tại, từng Zone và các điểm đã gán cho gateway. Bản nháp chấp nhận dữ liệu còn thiếu khả năng kết nối.
 - PUT `/field-work/connections/sensor-gateways/{serialId}` nhận mỗi cảm biến với `serialId`, `signalPin` và `channels`. `signalPin` bắt buộc cho SKU có driver, các kênh của một serial chia sẻ chân này. Khi driver hoặc board của SKU thay đổi, GET phía KTV trả `requiresReview` và bỏ ACK hiệu lực khỏi bản đọc. GET phía thiết bị chỉ trả phiên bản có hiệu lực. Phiên bản mới cần ACK mới từ từng gateway.
 

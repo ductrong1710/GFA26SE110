@@ -75,7 +75,8 @@ public interface IInventoryRepository
     Task<StockCategory[]> CategoriesAsync(CancellationToken ct);
     Task<StockCategory> SaveCategoryAsync(int? id, SaveCategoryRequest request, CancellationToken ct);
     Task<PagedResult<StockBatch>> BatchesAsync(int? productId, PageQuery page, CancellationToken ct);
-    Task<InventoryWorkbookPreview> PreviewWorkbookAsync(InventoryWorkbookInput workbook, CancellationToken ct);
-    Task<InventoryWorkbookResult> ImportWorkbookAsync(InventoryWorkbookInput workbook, int actorId, string sourceFile, string workbookHash, CancellationToken ct);
+    Task<WorkbookCatalog> WorkbookCatalogAsync(CancellationToken ct);
+    Task<InventoryWorkbookPreview> PreviewWorkbookAsync(InventoryWorkbookInput workbook, string workbookHash, CancellationToken ct);
+    Task<InventoryWorkbookResult> ImportWorkbookAsync(InventoryWorkbookInput workbook, int actorId, string sourceFile, string workbookHash, string? confirmationKey, CancellationToken ct);
     Task ChangeStatusAsync(int id, StockStatusRequest request, int actorId, CancellationToken ct);
 }

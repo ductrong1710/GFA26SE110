@@ -12,26 +12,78 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class InventoryRepository
 {
-    public async Task<InventoryWorkbookPreview> PreviewWorkbookAsync(InventoryWorkbookInput workbook, CancellationToken ct)
+    public async Task<WorkbookCatalog> WorkbookCatalogAsync(CancellationToken ct) => new(
+        await db.Set<InventoryCategory>().Where(c => c.Code != "").OrderBy(c => c.Code).Select(c => c.Code).ToArrayAsync(ct),
+        await db.Set<InventoryDeviceType>().Where(p => p.Active && p.Sku != null && p.Sku != "")
+            .OrderBy(p => p.Sku).Select(p => new WorkbookSku(p.Sku!, p.Title)).ToArrayAsync(ct));
+
+    private static string Digest(string value) => Convert.ToHexString(
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
+
+    private async Task<InventoryWorkbookPreview> ReviewAsync(InventoryWorkbookInput workbook, WorkbookRecords records,
+        string workbookHash, CancellationToken ct)
+    {
+        var preview = ValidateWorkbook(workbook, records);
+        if (preview.Issues.Length != 0) return preview;
+
+        // Receipts persist one device per unit, so compare totals per SKU/lot/date/price.
+        var ids = records.Products.Values.Select(p => p.Id).ToArray();
+        var dates = workbook.Serials.Select(r => r.ImportDate!.Value).Distinct().ToArray();
+        var history = await (from d in db.Set<InventoryDevice>()
+                             join receipt in db.Set<StockImport>() on d.StockImportId equals receipt.Id
+                             where ids.Contains(d.ProductId) && dates.Contains(d.ImportDate)
+                             group d by new { receipt.Id, receipt.Code, d.ProductId, d.BatchCode, d.ImportDate, d.PurchasePrice } into g
+                             select new { g.Key, Quantity = g.Count() }).ToArrayAsync(ct);
+        var warnings = new List<string>();
+        var matches = new SortedSet<int>();
+        foreach (var group in workbook.Serials.GroupBy(r => new { r.Sku, r.BatchCode, r.ImportDate, r.PurchasePrice }))
+        {
+            foreach (var duplicate in group.GroupBy(r => r.Quantity).Where(g => g.Count() > 1))
+                warnings.Add($"Dòng {string.Join(", ", duplicate.Select(r => r.Row))} trùng SKU {group.Key.Sku}, lô, ngày, đơn giá và số lượng.");
+            if (!records.Products.TryGetValue(group.Key.Sku, out var product)) continue;
+            var total = group.Sum(r => r.Quantity);
+            foreach (var prior in history.Where(h => h.Key.ProductId == product.Id && h.Key.ImportDate == group.Key.ImportDate &&
+                h.Key.PurchasePrice == group.Key.PurchasePrice && string.Equals(h.Key.BatchCode?.Trim(), group.Key.BatchCode, StringComparison.OrdinalIgnoreCase)))
+            {
+                var rows = group.Where(r => prior.Quantity == total || r.Quantity == prior.Quantity).Select(r => r.Row).ToArray();
+                if (rows.Length == 0) continue;
+                matches.Add(prior.Key.Id);
+                warnings.Add($"Dòng {string.Join(", ", rows)} giống phiếu {prior.Key.Code ?? prior.Key.Id.ToString()} ({group.Key.Sku}, lô {group.Key.BatchCode}, {prior.Quantity} thiết bị).");
+            }
+        }
+        return warnings.Count == 0 ? preview : preview with
+        {
+            Warnings = warnings.ToArray(),
+            ConfirmationKey = Digest(workbookHash + ":" + string.Join(",", matches))
+        };
+    }
+
+    public async Task<InventoryWorkbookPreview> PreviewWorkbookAsync(InventoryWorkbookInput workbook, string workbookHash, CancellationToken ct)
     {
         var records = await LoadWorkbookRecordsAsync(workbook, false, ct);
-        return ValidateWorkbook(workbook, records);
+        return await ReviewAsync(workbook, records, workbookHash, ct);
     }
 
     public async Task<InventoryWorkbookResult> ImportWorkbookAsync(InventoryWorkbookInput workbook, int actorId,
-        string sourceFile, string workbookHash, CancellationToken ct)
+        string sourceFile, string workbookHash, string? confirmationKey, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await InventorySerialAllocator.LockImportsAsync(db, ct);
         await LockFirmwareCatalogAsync(ct);
-        var existingReceipts = await db.Set<StockImport>().AsNoTracking().Where(x => x.WorkbookHash == workbookHash)
+        // A retry of the same acknowledged preview must return the same receipts.
+        var requestHash = confirmationKey is null ? workbookHash : Digest(workbookHash + ":" + confirmationKey);
+        var existingReceipts = await db.Set<StockImport>().AsNoTracking().Where(x => x.WorkbookHash == workbookHash &&
+            (confirmationKey == null || x.RequestHash == requestHash))
             .OrderBy(x => x.Id).Select(x => new WorkbookReceiptResult(x.Id, x.Code!, x.Devices.Count)).ToArrayAsync(ct);
         if (existingReceipts.Length > 0) return new(existingReceipts, true);
 
         var records = await LoadWorkbookRecordsAsync(workbook, true, ct);
-        var preview = ValidateWorkbook(workbook, records);
+        var preview = await ReviewAsync(workbook, records, workbookHash, ct);
         if (preview.Issues.FirstOrDefault() is { } first)
             throw new ValidationException($"{first.Sheet}, dòng {first.Row}, {first.Column}: {first.Message}");
+
+        if (preview.ConfirmationKey != confirmationKey)
+            throw new ConflictException("Có dữ liệu trùng hoặc phiếu nhập vừa thay đổi. Hãy kiểm tra lại tệp và xác nhận cảnh báo.");
 
         foreach (var row in workbook.Categories)
         {
@@ -67,11 +119,11 @@ public sealed partial class InventoryRepository
         var receipts = workbook.Serials.Select(x => x.ImportDate!.Value).Distinct().ToDictionary(date => date, date =>
         {
             var digest = System.Security.Cryptography.SHA256.HashData(
-                System.Text.Encoding.UTF8.GetBytes($"{workbookHash}:{date.DayNumber}"));
+                System.Text.Encoding.UTF8.GetBytes($"{requestHash}:{date.DayNumber}"));
             return new StockImport
             {
                 Code = NewReceiptCode(), WorkbookHash = workbookHash, ActorId = actorId, CreatedAt = now,
-                SourceFile = sourceFile, RequestId = new Guid(digest.AsSpan(0, 16)), RequestHash = workbookHash
+                SourceFile = sourceFile, RequestId = new Guid(digest.AsSpan(0, 16)), RequestHash = requestHash
             };
         });
         try

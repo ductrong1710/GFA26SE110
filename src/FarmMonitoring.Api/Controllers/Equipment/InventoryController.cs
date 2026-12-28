@@ -108,7 +108,7 @@ public sealed class InventoryController(IInventoryRepository inventory, ICurrent
     }
 
     [HttpGet("imports/template")]
-    public IActionResult Template() => File(InventoryThreeSheetWorkbook.Template(),
+    public async Task<IActionResult> Template(CancellationToken ct) => File(InventoryThreeSheetWorkbook.Template(await inventory.WorkbookCatalogAsync(ct)),
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "NhapKho.xlsx");
 
     [HttpPost("imports/excel/preview")]
@@ -116,18 +116,21 @@ public sealed class InventoryController(IInventoryRepository inventory, ICurrent
     public async Task<ApiResponse<InventoryWorkbookPreview>> PreviewExcel(IFormFile file, CancellationToken ct)
     {
         using var stream = await ReadExcelAsync(file, ct);
-        return ApiResponse<InventoryWorkbookPreview>.Ok(await inventory.PreviewWorkbookAsync(InventoryThreeSheetWorkbook.Read(stream), ct));
+        return ApiResponse<InventoryWorkbookPreview>.Ok(await inventory.PreviewWorkbookAsync(InventoryThreeSheetWorkbook.Read(stream), WorkbookHash(stream), ct));
     }
 
     [HttpPost("imports/excel")]
     [RequestSizeLimit(2 * 1024 * 1024)]
-    public async Task<ApiResponse<InventoryWorkbookResult>> ConfirmExcel(IFormFile file, CancellationToken ct)
+    public async Task<ApiResponse<InventoryWorkbookResult>> ConfirmExcel(IFormFile file, [FromForm] string? confirmationKey, CancellationToken ct)
     {
         using var stream = await ReadExcelAsync(file, ct);
-        var hash = Convert.ToHexString(SHA256.HashData(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))));
+        var hash = WorkbookHash(stream);
         return ApiResponse<InventoryWorkbookResult>.Ok(await inventory.ImportWorkbookAsync(InventoryThreeSheetWorkbook.Read(stream),
-            current.UserId!.Value, Path.GetFileName(file.FileName), hash, ct));
+            current.UserId!.Value, Path.GetFileName(file.FileName), hash, confirmationKey, ct));
     }
+
+    private static string WorkbookHash(MemoryStream stream) =>
+        Convert.ToHexString(SHA256.HashData(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))));
 
     private static async Task<MemoryStream> ReadExcelAsync(IFormFile file, CancellationToken ct)
     {

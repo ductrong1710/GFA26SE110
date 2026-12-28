@@ -11,6 +11,8 @@ public static class InventoryWorkbookLayout
     public const int MaxRows = 500;
 }
 
+public sealed record WorkbookCatalog(string[] Categories, WorkbookSku[] Products);
+public sealed record WorkbookSku(string Code, string Title);
 public sealed record WorkbookCategory(int Row, string Code, string Name);
 public sealed record WorkbookProduct(int Row, string Sku, string CategoryCode, string Title, EvidenceImageData? Image,
     string? Description, string? DriverCode, string[]? Measurements, string? TechnicalSpecifications,
@@ -35,6 +37,8 @@ public sealed record InventoryWorkbookPreview(WorkbookCategoryPreview[] Categori
     WorkbookSerialPreview[] Serials, WorkbookIssue[] Issues, int TotalDevices, int ValidDevices, decimal TotalPurchaseValue)
 {
     public string TotalPurchaseVnd => TotalPurchaseValue.ToString("0");
+    public string[] Warnings { get; init; } = [];
+    public string? ConfirmationKey { get; init; }
 }
 public sealed record WorkbookReceiptResult(int Id, string Code, int Quantity);
 public sealed record InventoryWorkbookResult(WorkbookReceiptResult[] Receipts, bool AlreadyImported);
