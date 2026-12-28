@@ -529,3 +529,32 @@ test('Technician starts the return trip while a submitted report awaits review',
   await expect(page.getByRole('dialog')).toContainText('Chuyến này không có thiết bị cần đối soát.')
   expect(pageErrors).toEqual([])
 })
+
+for (const width of [390, 768, 1440]) {
+  test('Installation report uses the shared evidence picker at ' + width, async ({ page }, info) => {
+    const { view, pageErrors } = await setup(page, info, width)
+    view.canComplete = true
+    await page.goto(jobUrl + '?work=reports')
+    await page.getByRole('button', { name: 'Lập báo cáo hoàn thành' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Báo cáo lắp đặt' })
+    const submit = dialog.getByRole('button', { name: 'Gửi báo cáo' })
+    await expect(submit).toBeDisabled()
+    await expect(dialog).toContainText('Cần ít nhất 1 ảnh minh chứng để gửi báo cáo.')
+    await expect(dialog).not.toContainText('xác nhận đến nơi')
+    const input = dialog.getByLabel('Chọn ảnh minh chứng')
+    await input.setInputFiles({ name: 'invalid.txt', mimeType: 'text/plain', buffer: Buffer.from('text') })
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    await expect(submit).toBeDisabled()
+    const photo = { name: 'installation.png', mimeType: 'image/png', buffer: await dialog.locator('header').first().screenshot() }
+    await input.setInputFiles(photo)
+    await expect(submit).toBeEnabled()
+    await dialog.getByLabel('Thay ảnh').setInputFiles({ ...photo, name: 'replacement.png' })
+    await expect(dialog.getByText('replacement.png')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Xóa', exact: true }).click()
+    await expect(submit).toBeDisabled()
+    await expect(dialog.locator('.evidence-upload__count')).toContainText('0 / 5')
+    expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await dialog.screenshot({ path: info.outputPath('report-picker-' + width + '.png') })
+    expect(pageErrors).toEqual([])
+  })
+}

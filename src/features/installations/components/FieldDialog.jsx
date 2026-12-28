@@ -101,7 +101,8 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
   const setAction = (setupId, field, value) => setCropActions(current => ({
     ...current, [setupId]: { ...current[setupId], [field]: value },
   }))
-  const reportBody = () => ({ complete: view.canComplete, notes, reason, images,
+  const reportBody = () => ({ complete: view.canComplete, notes, reason,
+    images: images.map(({ contentType, dataBase64 }) => ({ contentType, dataBase64 })),
     proposedReturnVisitAt: date && Number.isFinite(+parseVietnamDateTime(date)) ? parseVietnamDateTime(date).toISOString() : null,
     cropActions: requirements.filter(item => cropActions[item.setupId]?.note?.trim()).map(item => {
       const entry = cropActions[item.setupId]
@@ -146,7 +147,7 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
   </ManagementDialog>
   const positionMap = type === 'setup' && !mountedGateway && <SensorLocationMap vietnamese {...point}
     device={data} zone={zone} farm={{ boundary: view.farmBoundary }} onChange={setPoint} onLocation={captureGps} disabled={pending} />
-  const form = <form className={type === 'arrive' ? 'management-form installation-arrival' : 'management-form'} onSubmit={submit}>
+  const form = <form className={type === 'arrive' ? 'management-form installation-arrival' : type === 'report' ? 'management-form installation-report' : 'management-form'} onSubmit={submit}>
       {sensorFault ? <p><strong>{data.name}</strong> · {data.serial} · {zone?.name}</p> :
         data?.serial && <p>{data.name} · {data.sku} · Số sê-ri {data.serial}{isFarm ? ' · Dùng chung cấp nông trại' : zone && ' · ' + zone.name}</p>}
       {type === 'setup' && <>
@@ -218,7 +219,8 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
         <textarea maxLength={type === 'report' ? 4000 : 2000} required
           value={reason} onChange={e => setReason(e.target.value)} />
       </label>}
-      {!directFault && ['arrive', 'fault', 'report'].includes(type) && <EvidenceImages vietnamese dropzone={type === 'arrive'}
+      {!directFault && ['arrive', 'fault', 'report'].includes(type) && <EvidenceImages vietnamese dropzone={type === 'arrive' || type === 'report'}
+        allowDownload={type === 'report'} uploadHint={type === 'report' ? 'Cần ít nhất 1 ảnh minh chứng để gửi báo cáo.' : undefined}
         uploadIcon={type === 'arrive' ? <ArrivalUploadIcon /> : undefined} images={images} onChange={setImages} onBusyChange={setReadingImages} />}
       {error && <p role="alert">{error}</p>}
       <div className={type === 'arrive' ? 'site-work-progress__dialog-actions' : 'app-ui-actions'}>
