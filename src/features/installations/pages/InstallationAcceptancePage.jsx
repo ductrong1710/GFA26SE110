@@ -263,12 +263,11 @@ function AcceptanceDialog({ dialog, view, path, close, finish }) {
   return <ManagementDialog title={title} closeLabel="Đóng" onClose={busy ? () => {} : close} closeDisabled={busy}>
     <form className={confirming ? 'management-form acceptance-confirm' : 'management-form'} onSubmit={submit}>
       {confirming && <>
-        {view.sampleBasis && <p>Nếu còn tiền thuê phải trả, hệ thống sẽ tạo liên kết PayOS sau khi nghiệm thu. Bạn tự thực hiện thanh toán qua liên kết này.</p>}
+        {view.sampleBasis && <p id="acceptance-sample-note">Báo cáo dùng dữ liệu mẫu nên chưa thể kích hoạt quyền vận hành. Nếu còn tiền thuê, liên kết PayOS được tạo sau nghiệm thu có thể thu tiền thật.</p>}
         <label className="management-check acceptance-consent">
-          <input type="checkbox" required checked={agree} onChange={e => setAgree(e.target.checked)} />
-          <span>{view.sampleBasis
-            ? 'Tôi đồng ý nghiệm thu báo cáo dùng dữ liệu mẫu. Tôi hiểu PayOS có thể thu tiền thật và kết quả mẫu không cấp quyền vận hành.'
-            : consent}</span>
+          <input type="checkbox" required checked={agree} aria-describedby={view.sampleBasis ? 'acceptance-sample-note' : undefined}
+            onChange={e => setAgree(e.target.checked)} />
+          <span>{consent}</span>
         </label>
       </>}
       {resolving && <label>Hướng xử lý<select required value={mode} onChange={e => setMode(e.target.value)}>
