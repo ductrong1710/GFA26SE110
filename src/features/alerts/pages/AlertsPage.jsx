@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useOutletContext } from 'react-router-dom'
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../../app/providers/AuthContext'
 import { useManagement } from '../../../app/providers/ManagementContext'
 import { PERMISSIONS } from '../../../app/config/permissions'
@@ -64,13 +64,20 @@ function AlertsWorkspace() {
   const { farmWorkspace } = useOutletContext()
   const [today] = useState(() => localDate(new Date().toISOString()))
   const [filters, setFilters] = useState(emptyFilters)
-  const [selectedId, setSelectedId] = useState(null)
+  const [params, setParams] = useSearchParams()
+  const selectedId = /^[1-9]\d*$/.test(params.get('alertId')) ? Number(params.get('alertId')) : null
+  function setSelectedId(id) {
+    const next = new URLSearchParams(params)
+    if (id) next.set('alertId', id)
+    else next.delete('alertId')
+    setParams(next, { replace: true })
+  }
   const query = useApiQuery(`alerts:${JSON.stringify(filters)}`, signal => listAll('/api/alerts', { severity: filters.severity || undefined, alertType: filters.type || undefined, status: filters.status || undefined, farmId: filters.farm || undefined, zoneId: filters.zone || undefined, from: filters.date ? `${filters.date}T00:00:00+07:00` : undefined, to: filters.date ? `${filters.date}T23:59:59+07:00` : undefined }, signal))
   const detailQuery = useApiQuery(`alert:${selectedId}`, signal => api.get(`/api/alerts/${selectedId}`, {}, signal), Boolean(selectedId))
   const decorate = raw => { const a = alertView(raw); return { ...a, deviceName: a.sensorNodeId ? `Cảm biến #${a.sensorNodeId}` : a.gatewayId ? `Bộ thu dữ liệu #${a.gatewayId}` : a.uavId ? `Thiết bị bay #${a.uavId}` : 'Chưa liên kết thiết bị', mission: a.missionId ? { id: a.missionId, code: `#${a.missionId}` } : null } }
   const records = (query.data ?? []).map(decorate)
   const rows = records
-  const selected = detailQuery.data ? decorate(detailQuery.data) : null
+  const selected = selectedId && detailQuery.data?.id === selectedId ? decorate(detailQuery.data) : null
   const summary = [['Đang mở', records.filter(({ status }) => status === 'OPEN').length], ['Nghiêm trọng', records.filter(({ severity, status }) => severity === 'CRITICAL' && status !== 'CLOSED').length], ['Đã ghi nhận', records.filter(({ status }) => status === 'ACKNOWLEDGED').length], ['Đã đóng hôm nay', records.filter(({ status, closedAt }) => status === 'CLOSED' && localDate(closedAt) === today).length]]
   const select = (field, label, choices) => <label>{label}<select aria-label={label} value={filters[field]} onChange={(event) => setFilters({ ...filters, [field]: event.target.value, ...(field === 'farm' ? { zone: '' } : {}) })}><option value="">Tất cả {label.toLowerCase()}</option>{choices.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
   return <div className="app-ui management-page">

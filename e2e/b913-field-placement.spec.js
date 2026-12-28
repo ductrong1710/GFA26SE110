@@ -510,6 +510,36 @@ for (const screen of ['technician', 'report', 'acceptance']) {
   })
 }
 
+test('Admin notifications open the matching report and gateway alert', async ({ page }, info) => {
+  const { view, pageErrors } = await setup(page, info, 1440, { id: 1, fullName: 'Admin', roles: ['FarmAdministrator'] })
+  const report = { id: 9, revision: 1, status: 'PENDING', complete: true, createdAt: timestamp, tripId: 1 }
+  view.reports = [{ ...report, id: 10, createdAt: '2026-12-06T08:00:00Z' }, report]
+  const items = [
+    { id: 1, subject: 'Có báo cáo lắp đặt cần xử lý', message: 'Nhiệm vụ #41 sử dụng dữ liệu mẫu.', createdAt: timestamp, status: 'READ' },
+    { id: 2, subject: 'GATEWAY_OFFLINE', message: 'Mất kết nối tại trại', alertId: 3, createdAt: timestamp, status: 'READ' },
+  ]
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname
+    const data = path === '/api/notifications' ? { items, unreadCount: 0 }
+      : path === '/api/admin/installation-reports/41/9' ? report
+      : path === '/api/installation-jobs/41/field-work/reports/9' ? { ...view, report, trip, images: [], arrivalImages: [] }
+      : path === '/api/alerts/3' ? { id: 3, alertType: 'GATEWAY_OFFLINE', gatewayId: 7, severity: 'WARNING', status: 'OPEN', openedAt: timestamp, history: [] }
+      : null
+    return data ? route.fulfill({ json: { success: true, data } }) : route.fallback()
+  })
+  await page.goto('/app/installation-reports')
+  await page.getByRole('button', { name: /^Thông báo/ }).first().click()
+  await page.getByRole('link', { name: /Có báo cáo lắp đặt cần xử lý/ }).click()
+  await expect(page).toHaveURL(/installation-reports\/41\/9$/)
+  await page.screenshot({ path: info.outputPath('notice-report.png') })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/app/notifications')
+  await page.getByRole('link', { name: /Mất kết nối tại trại/ }).click()
+  await expect(page.getByRole('dialog')).toContainText('Bộ thu dữ liệu #7')
+  await page.screenshot({ path: info.outputPath('notice-alert.png') })
+  expect(pageErrors).toEqual([])
+})
+
 test('Installation test history separates sample readings from flight results', async ({ page }, info) => {
   const { view, pageErrors } = await setup(page, info, 1440)
   view.samplePreviewId = 2
@@ -566,6 +596,33 @@ test('Technician starts the return trip while a submitted report awaits review',
   await page.reload()
   await page.getByRole('button', { name: 'Xác nhận đã về trụ sở' }).first().click()
   await expect(page.getByRole('dialog')).toContainText('Chuyến này không có thiết bị cần đối soát.')
+  view.stockRetainedAtFarm = 7
+  view.stockReturns = [
+    { serialId: 10, name: 'Cảm biến DHT11 – nhiệt độ và độ ẩm', serial: 'PILOT-DHT11-01-123-0003', condition: 'good' },
+    { serialId: 11, name: 'Sensor Gateway – NodeMCU ESP8266 ESP-12E', serial: 'PILOT-SENSOR-GW-01-123-0002', condition: 'good', requiresMissingReason: true },
+  ]
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 760 })
+    await page.reload()
+    await page.getByRole('button', { name: 'Xác nhận đã về trụ sở' }).first().click()
+    const dialog = page.getByRole('dialog')
+    const submit = dialog.getByRole('button', { name: 'Xác nhận về và hoàn trả' })
+    await expect(submit).toBeDisabled()
+    await expect(submit).toBeInViewport()
+    await dialog.getByRole('button', { name: 'Đánh dấu 2 thiết bị còn tốt' }).click()
+    await expect(submit).toBeEnabled()
+    await dialog.getByRole('radio', { name: 'Bị hỏng' }).first().check()
+    await expect(submit).toBeDisabled()
+    await dialog.getByLabel('Nguyên nhân hỏng').fill('Hỏng đầu nối')
+    await dialog.getByRole('radio', { name: 'Chưa thu hồi' }).last().check()
+    await expect(submit).toBeDisabled()
+    await dialog.getByLabel('Lý do chưa thu hồi hoặc thất lạc').fill('Đang tìm thiết bị')
+    await expect(submit).toBeEnabled()
+    await dialog.getByRole('radio', { name: 'Còn tốt' }).last().check()
+    await expect(submit).toBeInViewport()
+    expect(await dialog.locator('.stock-return__body').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await dialog.screenshot({ path: info.outputPath('stock-' + width + '.png') })
+  }
   expect(pageErrors).toEqual([])
 })
 

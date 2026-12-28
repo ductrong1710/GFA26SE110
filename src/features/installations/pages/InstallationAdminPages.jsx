@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
 import { displayVietnameseTime as time } from '../../../shared/utils/display'
@@ -56,6 +56,12 @@ function AdminInstallationList({ title, endpoint, groups, placeholder, columns, 
 }
 
 export function InstallationReportsAdminPage() {
+  const [params] = useSearchParams()
+  const jobId = params.get('search')
+  const sentAt = params.get('sentAt')
+  // Field reports and their notifications share the same server timestamp, including microseconds.
+  if (sentAt && /^[1-9]\d*$/.test(jobId) && Number(jobId) <= 2147483647)
+    return <ReportNotification key={jobId} jobId={jobId} sentAt={sentAt} />
   return <AdminInstallationList title="Báo cáo lắp đặt" endpoint={reportApi} groups={reports} sortKey="createdAt"
     placeholder="Mã báo cáo, công việc, khách hàng, trang trại hoặc KTV" columns={params => [
       { key: 'id', header: 'Mã báo cáo', render: id => '#' + id },
@@ -70,6 +76,14 @@ export function InstallationReportsAdminPage() {
       { key: 'action', header: 'Thao tác', render: (_, row) =>
         <Link className={button} to={withQuery(reportPath(row.jobId, row.id), params)}>Xem chi tiết</Link> },
     ]} />
+}
+
+function ReportNotification({ jobId, sentAt }) {
+  const path = '/api/installation-jobs/' + jobId + '/field-work'
+  const query = useApiQuery(path, signal => api.request(path, { signal, toast: false }))
+  if (query.loading) return <ApiState {...query} />
+  const matches = query.data?.reports?.filter(row => row.createdAt === sentAt)
+  return <Navigate replace to={matches?.length === 1 ? reportPath(jobId, matches[0].id) : reportList + '?search=' + jobId} />
 }
 
 export function InstallationAcceptanceAdminListPage() {

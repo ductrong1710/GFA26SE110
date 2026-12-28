@@ -65,11 +65,11 @@ try {
       await page.goto(frontend + jobPath)
       await page.getByRole('button', { name: 'Xác nhận đã về trụ sở', exact: true }).click()
       const dialog = page.getByRole('dialog')
-      await expect(dialog.getByText('Giữ tại Farm', { exact: true })).toBeVisible()
+      await expect(dialog.getByText('Giữ tại trại', { exact: true })).toBeVisible()
       await expect(dialog.getByRole('button', { name: 'Xác nhận về và hoàn trả' })).toBeDisabled()
-      for (const select of await dialog.locator('select').all()) {
-        const options = await select.locator('option').evaluateAll(items => items.map(option => option.value))
-        await select.selectOption(options.includes('good') ? 'good' : 'damaged')
+      for (const group of await dialog.getByRole('radiogroup').all()) {
+        const good = group.getByRole('radio', { name: 'Còn tốt' })
+        await (await good.count() ? good : group.getByRole('radio', { name: 'Bị hỏng' })).check()
       }
       for (const reason of await dialog.getByLabel('Nguyên nhân hỏng').all()) await reason.fill('Damaged connector')
       await page.screenshot({ path: join(output, 'technician-stock-return-' + width + '.png') })
