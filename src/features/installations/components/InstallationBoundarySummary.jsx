@@ -12,7 +12,7 @@ function difference(recorded, measured) {
     (recorded > 0 ? ' (' + (delta / recorded).toLocaleString('vi-VN', { style: 'percent', maximumFractionDigits: 2 }) + ')' : '')
 }
 
-function BoundaryMeasurements({ rows, farmReadOnly }) {
+function BoundaryMeasurements({ rows, farmReadOnly, technicianLabel }) {
   const [selected, setSelected] = useState('farm')
   const { key, recorded, reference, shape } = rows.find(row => row.key === selected) ?? rows[0]
   const official = key === 'farm' && farmReadOnly
@@ -29,13 +29,13 @@ function BoundaryMeasurements({ rows, farmReadOnly }) {
       </>}
     </dl>
     {shape?.method && <p className="bm-meta">{methods[shape.method]}{shape.confirmedAt && ' · ' + new Date(shape.confirmedAt).toLocaleString('vi-VN')}
-      {shape.confirmedBy != null && ' · KTV #' + shape.confirmedBy}</p>}
+      {shape.confirmedBy != null && ' · ' + technicianLabel(shape.confirmedBy)}</p>}
     {shape?.boundary ? <PointComparison key={key} reference={reference} shape={shape} expanded />
       : <p>{official ? methods.OFFICIAL : 'Chưa có tọa độ thực tế để đối chiếu.'}</p>}
   </div>
 }
 
-export function InstallationBoundarySummary({ survey, geometry, devices = [], showMap = true }) {
+export function InstallationBoundarySummary({ survey, geometry, devices = [], showMap = true, technicianLabel = id => 'KTV #' + id }) {
   const [showReference, setShowReference] = useState(true)
   const [showActual, setShowActual] = useState(true)
   const actual = geometry?.zones ?? []
@@ -61,12 +61,12 @@ export function InstallationBoundarySummary({ survey, geometry, devices = [], sh
       onChange={event => setShowActual(event.target.checked)} /> Ranh giới thực tế KTV (nét liền)</label>
     {(map.farm.boundary || map.zones.some(zone => zone.boundary) || map.nodes.length ||
       map.reference && (map.reference.boundary || map.reference.zones.some(zone => zone.boundary))) && <FarmZoneMap {...map} acceptance />}</>}
-    {!showMap ? <BoundaryMeasurements rows={rows} farmReadOnly={survey.farmReadOnly} /> :
+    {!showMap ? <BoundaryMeasurements rows={rows} farmReadOnly={survey.farmReadOnly} technicianLabel={technicianLabel} /> :
     <ul>{rows.map(({ name, recorded, shape, reference, key }) => <li key={key}>
       <strong>{name}</strong> · Khảo sát {area(recorded)} · Thực tế {area(shape?.areaM2)}
       {recorded != null && shape?.areaM2 != null && <> · Chênh lệch {difference(recorded, shape.areaM2)}</>}
       {shape?.method && <p>{methods[shape.method]}{shape.confirmedAt && ' · ' + new Date(shape.confirmedAt).toLocaleString('vi-VN')}
-        {shape.confirmedBy != null && ' · KTV #' + shape.confirmedBy}</p>}
+        {shape.confirmedBy != null && ' · ' + technicianLabel(shape.confirmedBy)}</p>}
       {shape?.boundary && <PointComparison reference={reference} shape={shape} />}
     </li>)}</ul>}
     {geometry?.discrepancy && <p>Sai lệch thực tế: {geometry.discrepancy}</p>}

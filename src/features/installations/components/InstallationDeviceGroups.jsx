@@ -29,7 +29,7 @@ function DeviceStatus({ device, sample }) {
     : <StatusBadge status="PENDING" label="Cảm biến đang chờ dữ liệu" />
 }
 
-export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSetup, onFault, remoteSetupSerialIds, requiresActualBoundary,
+export function DeviceGroups({ zones, requirements, devices, farmBoundary, technicianLabel, onSetup, onFault, remoteSetupSerialIds, requiresActualBoundary,
   actualGeometry, boundaryProgress, sampleBasis, tests, basisTestId,
   selectedZone, showDeviceMaps = true, canPlaceLocally = false, showFarmAcrossZones = false, hideFarm = false, farmSetupSerials = [] }) {
   const farm = hideFarm ? [] : requirements.some(line => line.equipmentScope === 'FARM') ||
@@ -74,7 +74,7 @@ export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSet
             <DeviceStatus device={row} sample={sample} />
           </div> }] : []),
         ...(isFarm ? [{ key: 'details', header: 'Chi tiết', render: (_, row) =>
-          <FarmDeviceDetails key={row.serialId} device={row} {...{ farmBoundary, showDeviceMaps }} /> }] : []),
+          <FarmDeviceDetails key={row.serialId} device={row} {...{ farmBoundary, showDeviceMaps, technicianLabel }} /> }] : []),
         ...(onFault || (!isFarm && onSetup) || (isFarm && onSetup && rows.some(device => farmSetupSerials.includes(device.serial))) ? [{ key: 'actions', header: 'Thao tác', render: (_, row) => <div className="app-ui-actions">
           {!isFarm && onSetup && (canPlaceLocally || onFault || remoteSetupSerialIds?.includes(row.serialId)) &&
             <button className={button} type="button" disabled={!zone.boundary}
@@ -89,7 +89,7 @@ export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSet
   })
 }
 
-function FarmDeviceDetails({ device, farmBoundary, showDeviceMaps }) {
+function FarmDeviceDetails({ device, farmBoundary, showDeviceMaps, technicianLabel }) {
   const [open, setOpen] = useState(false)
   return <>
     <button type="button" className={button} aria-haspopup="dialog" onClick={() => setOpen(true)}>Xem thông tin thiết bị</button>
@@ -104,7 +104,7 @@ function FarmDeviceDetails({ device, farmBoundary, showDeviceMaps }) {
           </dl>
           {showDeviceMaps && hasPosition(device) && <SensorLocationMap device={device} vietnamese disabled
             latitude={device.latitude} longitude={device.longitude} farm={{ boundary: farmBoundary }} />}
-          <PlacementDetails device={device} />
+          <PlacementDetails device={device} technicianLabel={technicianLabel} />
           {device.readings?.map(reading => <p key={reading.channelCode}>{reading.name} · {reading.channelCode} · {reading.value ?? 'Chờ dữ liệu'}
             {reading.value != null && ' ' + (reading.unit ?? '') + ' · ' + time(reading.measuredAt)}</p>)}
           {device.notes && <p><strong>Ghi chú</strong> {device.notes}</p>}
@@ -113,12 +113,12 @@ function FarmDeviceDetails({ device, farmBoundary, showDeviceMaps }) {
   </>
 }
 
-function PlacementDetails({ device }) {
+function PlacementDetails({ device, technicianLabel = id => 'KTV #' + id }) {
   const coordinates = point => point.latitude.toFixed(7) + ', ' + point.longitude.toFixed(7)
   return <>
     {device.rawGpsLatitude != null && <p>GPS gốc {coordinates({ latitude: device.rawGpsLatitude, longitude: device.rawGpsLongitude })}</p>}
     {device.positionAdjustmentReason && <p>Lý do điều chỉnh {device.positionAdjustmentReason}</p>}
-    {device.confirmedAt && <p>Xác nhận {time(device.confirmedAt)}{device.confirmedByUserId != null && ' · KTV #' + device.confirmedByUserId}</p>}
+    {device.confirmedAt && <p>Xác nhận {time(device.confirmedAt)}{device.confirmedByUserId != null && ' · ' + technicianLabel(device.confirmedByUserId)}</p>}
   </>
 }
 

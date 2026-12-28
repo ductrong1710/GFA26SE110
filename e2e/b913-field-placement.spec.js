@@ -512,6 +512,7 @@ for (const screen of ['technician', 'report', 'acceptance']) {
 
 test('Admin compares report wiring and archived readings without expanding rows', async ({ page }, info) => {
   const { view, pageErrors } = await setup(page, info, 1440, { id: 1, fullName: 'Admin', roles: ['FarmAdministrator'] })
+  await page.route('**/api/farms?*', route => route.fulfill({ json: { success: true, data: [], pagination: { totalPages: 1 } } }))
   const report = { id: 9, revision: 1, status: 'PENDING', complete: true, createdAt: timestamp, tripId: 1, technicianId: 8 }
   const gateway = { ...rows[3], sensorBoardCode: 'NODEMCU_V2_ESP12E', serial: 'PILOT-SENSOR-GW-01-123-0001' }
   const sensor = { ...rows[2], setupId: 8, zoneId: 11, serial: 'PILOT-DHT11-01-123-0002', name: 'Cảm biến DHT11 – nhiệt độ và độ ẩm' }
@@ -524,7 +525,7 @@ test('Admin compares report wiring and archived readings without expanding rows'
   view.reports = [report]
   view.canReview = true
   view.status = 'REPORT_SUBMITTED'
-  await page.route('**/api/admin/installation-reports/41/9', route => route.fulfill({ json: { success: true, data: report } }))
+  await page.route('**/api/admin/installation-reports/41/9', route => route.fulfill({ json: { success: true, data: { ...report, technicianName: 'Nguyễn Văn An' } } }))
   await page.route('**/field-work/reports/9', route => route.fulfill({ json: { success: true, data: {
     ...view, report, trip, farmName: 'Farm A', images: [], arrivalImages: [], tests, basisTestId: 2,
     devices: [sensor, gateway], wiring: [{ sensorSerialId: 3, gatewaySerialId: 4, pin: 'GPIO4' }],
@@ -533,6 +534,12 @@ test('Admin compares report wiring and archived readings without expanding rows'
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/app/installation-reports/41/9?view=reports')
     await expect(page.getByText('D2 · GPIO4')).toBeVisible()
+    const card = page.locator('.admin-installation-report')
+    await expect(card.getByText('Nguyễn Văn An')).toBeVisible()
+    await expect(card).not.toContainText('KTV #8')
+    await expect(card.getByText('Lịch sử phiên bản')).toBeVisible()
+    await expect(page.getByText(/Không thể hoàn tất yêu cầu/)).toHaveCount(0)
+    await page.screenshot({ path: info.outputPath('report-card-' + width + '.png') })
     await expect(page.getByRole('button', { name: 'Duyệt kỹ thuật' })).toBeEnabled()
     await page.locator('.field-report').screenshot({ path: info.outputPath('wiring-' + width + '.png') })
     await page.getByRole('button', { name: 'Kết quả kiểm thử' }).click()

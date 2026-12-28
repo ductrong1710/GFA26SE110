@@ -1,3 +1,28 @@
+.admin-installation-report > .app-ui-card-body { overflow-wrap: anywhere; }
+.admin-installation-report .app-ui-page-header { align-items: center; }
+.admin-report-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 32px;
+  margin: 14px 0;
+}
+.admin-report-heading > div:first-child { margin-right: auto; }
+.admin-report-heading h2 { font-weight: 700; font-size: 20px; }
+.admin-report-heading p { color: #53695e; font-size: 14px; }
+.admin-installation-report .installation-work-nav {
+  border-bottom: 1px solid var(--ui-border);
+  padding-bottom: 16px;
+  margin: 18px 0;
+}
+.admin-report-history { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--ui-border); }
+.admin-report-history h2 { font-size: 16px; font-weight: 700; margin-bottom: 12px; }
+.admin-report-history li { padding-right: 20px; }
+@media (max-width: 680px) {
+  .admin-installation-report > .app-ui-card-body { padding: 14px; }
+  .admin-report-heading > div:first-child { width: 100%; }
+  .admin-installation-report .installation-work-nav { display: grid; grid-template-columns: 1fr 1fr; }
+}
 .field-report-warning {
   padding: 11px 15px;
   margin-bottom: 16px;

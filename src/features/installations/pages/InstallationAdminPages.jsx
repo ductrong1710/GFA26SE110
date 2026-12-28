@@ -111,21 +111,21 @@ export function InstallationReportAdminDetailPage() {
   const jobPath = '/api/installation-jobs/' + jobId
   const legacy = meta.data?.tripId == null
   const job = useApiQuery(jobPath, signal => api.request(jobPath, { signal }), Boolean(meta.data) && legacy)
-  return <>
+  return <SectionCard className="admin-installation-report">
     <PageHeader title={'Báo cáo lắp đặt #' + reportId}
       breadcrumbs={[{ to: withQuery(reportList, params), label: 'Báo cáo lắp đặt' }]}
-      actions={<Link className={button} to={'/app/installation-jobs/' + jobId}>Xem công việc lắp đặt</Link>} />
+      actions={legacy && <Link className={button} to={'/app/installation-jobs/' + jobId}>Xem công việc lắp đặt</Link>} />
     <ApiState vietnamese {...meta} />
     {meta.data && (legacy ? <>
       <p role="status">Báo cáo cũ chưa có bản chụp vị trí và số đo thiết bị.</p>
       <ApiState vietnamese {...job} />
       {job.data && <InstallationReports key={reportId} job={job.data} reportId={reportId} canReview
         onUpdated={job.replaceData} reportLink={id => withQuery(reportPath(jobId, id), params)} />}
-    </> : <FieldReportDetail key={reportId} path={jobPath + '/field-work'} {...{ jobId, reportId, params }} />)}
-  </>
+    </> : <FieldReportDetail key={reportId} path={jobPath + '/field-work'} technicianName={meta.data.technicianName?.trim()} {...{ jobId, reportId, params }} />)}
+  </SectionCard>
 }
 
-function FieldReportDetail({ path, jobId, reportId, params }) {
+function FieldReportDetail({ path, jobId, reportId, params, technicianName }) {
   const [reportParams, setReportParams] = useSearchParams()
   const sections = [['progress', 'Tiến độ'], ['devices', 'Thiết bị'], ['tests', 'Kết quả kiểm thử'], ['reports', 'Báo cáo']]
   const area = sections.some(([key]) => key === reportParams.get('view')) ? reportParams.get('view') : 'reports'
@@ -166,8 +166,12 @@ function FieldReportDetail({ path, jobId, reportId, params }) {
     <ApiState vietnamese {...view} /><ApiState vietnamese {...detail} />
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert">{error}</p>}
-    {row && <><p><strong>Nhiệm vụ #{jobId} · {row.farmName || 'Trang trại'} · Phiên bản {row.report.revision}</strong>
-      {' · '}{reports[row.report.status]}{row.report.technicianId && ' · KTV #' + row.report.technicianId}</p>
+    {row && <><div className="admin-report-heading">
+      <div><h2>{row.farmName || 'Trang trại'}</h2><p>Nhiệm vụ #{jobId} · Phiên bản {row.report.revision}</p></div>
+      <div><p>Kỹ thuật viên</p><strong>{technicianName || 'Chưa có tên'}</strong></div>
+      <StatusBadge status={row.report.status} label={reports[row.report.status]} />
+      <Link className={button} to={'/app/installation-jobs/' + jobId}>Xem công việc lắp đặt</Link>
+    </div>
     <nav className="app-ui installation-work-nav" aria-label="Nội dung báo cáo">
       {sections.map(([key, text]) => <button type="button" key={key} className={button}
         aria-current={key === area ? 'page' : undefined} onClick={() => setReportParams(previous => {
@@ -175,8 +179,8 @@ function FieldReportDetail({ path, jobId, reportId, params }) {
           next.set('view', key)
           return next
         })}>{text}</button>)}
-    </nav><SectionCard title={(sections.find(([key]) => key === area)?.[1] ?? 'Báo cáo') + ' · Phiên bản ' + row.report.revision}>
-      <FieldReportContent data={row} serverTime={current?.serverTime ?? row.report.createdAt} area={area} />
+    </nav><section aria-label={sections.find(([key]) => key === area)?.[1]}>
+      <FieldReportContent data={row} technicianName={technicianName} serverTime={current?.serverTime ?? row.report.createdAt} area={area} />
       {area === 'progress' && current?.trips.find(trip => trip.id === row.trip.id)?.returnedAt &&
         <p>Đã xác nhận về trụ sở {time(current.trips.find(trip => trip.id === row.trip.id).returnedAt)}</p>}
       {area === 'reports' && canReview && (decision ? <form className="management-form" onSubmit={review}>
@@ -192,9 +196,9 @@ function FieldReportDetail({ path, jobId, reportId, params }) {
           onClick={() => start(true)}>{row.report.complete ? 'Duyệt kỹ thuật' : 'Xác nhận và xử lý bổ sung'}</button>
         <button className={button} type="button" onClick={() => start(false)}>Yêu cầu chỉnh sửa</button>
       </div>)}
-    </SectionCard></>}
-    {current?.reports.length > 0 && <SectionCard title="Lịch sử phiên bản"><ReportVersionList rows={current.reports}
+    </section></>}
+    {current?.reports.length > 0 && <section className="admin-report-history"><h2>Lịch sử phiên bản</h2><ReportVersionList rows={current.reports}
       action={record => String(record.id) === reportId ? <span aria-current="page">Đang xem</span> :
-        <Link className={button} to={withQuery(reportPath(jobId, record.id), params)}>Xem phiên bản</Link>} /></SectionCard>}
+        <Link className={button} to={withQuery(reportPath(jobId, record.id), params)}>Xem phiên bản</Link>} /></section>}
   </>
 }

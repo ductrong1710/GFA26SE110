@@ -26,7 +26,8 @@ export function ReportVersionList({ rows, trips, action }) {
   </ul>
 }
 
-export function FieldReportContent({ data, serverTime, area = 'all' }) {
+export function FieldReportContent({ data, serverTime, area = 'all', technicianName }) {
+  const technicianLabel = id => technicianName && id === data.report.technicianId ? technicianName : 'KTV #' + id
   const catalog = useInstallationHardware(area !== 'devices' && !!(data.wiring?.length && data.devices?.some(d => d.sensorBoardCode)))
   const showArea = value => area === 'all' || area === value
   return <>
@@ -37,7 +38,7 @@ export function FieldReportContent({ data, serverTime, area = 'all' }) {
       {data.farmName && <div><dt>Nông trại</dt><dd>{data.farmName}</dd></div>}
       <div><dt>Kết quả lắp đặt</dt><dd>{data.report.complete ? 'Lắp đặt hoàn thành' : 'Lắp đặt chưa hoàn thành'}</dd></div>
       <div><dt>Trạng thái duyệt</dt><dd>{reportStatus[data.report.status]}</dd></div>
-      <div><dt>Thời điểm gửi{data.report.technicianId && ' · KTV #' + data.report.technicianId}</dt><dd>{time(data.report.createdAt)}</dd></div>
+      <div><dt>Thời điểm gửi{area === 'all' && data.report.technicianId && ' · ' + technicianLabel(data.report.technicianId)}</dt><dd>{time(data.report.createdAt)}</dd></div>
     </dl>
     {data.report.notes && <p><strong>Ghi chú của KTV</strong><br />{data.report.notes}</p>}
     {data.wiring?.length > 0 && <section><h3>Chân nối thực tế ({data.wiring.length})</h3>
@@ -81,9 +82,9 @@ export function FieldReportContent({ data, serverTime, area = 'all' }) {
     {showArea('progress') && <TripProgress trip={data.trip} serverTime={serverTime} archived />}
     {showArea('devices') && <>
     {area === 'devices' && <SnapshotOverview view={reportView(data)} />}
-    {data.surveyGeometry && <InstallationBoundarySummary showMap={area !== 'devices'} survey={data.surveyGeometry} geometry={data.actualGeometry} devices={data.devices} />}
+    {data.surveyGeometry && <InstallationBoundarySummary technicianLabel={technicianLabel} showMap={area !== 'devices'} survey={data.surveyGeometry} geometry={data.actualGeometry} devices={data.devices} />}
     {data.verification && <><h3>Xác minh thông tin khảo sát</h3><VerificationTable verification={data.verification} /></>}
-    <DeviceGroups {...data} />
+    <DeviceGroups {...data} technicianLabel={technicianLabel} />
     <h3>Dự phòng chưa sử dụng khi lập báo cáo</h3>
     <SpareSummary devices={data.devices} />
     <FaultList faults={data.faults} />
