@@ -11,6 +11,7 @@ import Icon from '../../../shared/components/Icon'
 import { shortIdentifier } from '../../../shared/utils/deviceIdentifier.js'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
 import { SensorResultMap } from './SensorResultMap.jsx'
+import './SampleReadings.css'
 
 export { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
 export { shortIdentifier, displaySerial } from '../../../shared/utils/deviceIdentifier.js'
@@ -44,31 +45,44 @@ function SampleReadings({ attempt, rows }) {
   return attempt.snapshot.zones.map(zone => {
     const groups = attempt.snapshot.configurations.filter(item => item.configuration.zoneId === zone.id)
     if (!groups.length) return null
-    return <section className="installation-test-zone" key={zone.id}>
-      <h3>{zone.name} · Dữ liệu giả lập</h3>
+    return <section className="sample-zone" key={zone.id}>
+      <header><h3>{zone.name}</h3><span>Dữ liệu giả lập</span></header>
       {groups.map(item => {
         const gateway = item.configuration
         const devices = rows.filter(row => row.item === item)
         const gatewayName = devices[0]?.metadata[0]?.gatewayName || gateway.nodeCode || gateway.sensorGatewaySku
-        return <div key={item.id}>
-          <p><strong>{gatewayName || 'Gateway'}</strong> · {gateway.sensorGatewaySerial}</p>
-          <ul className="installation-test-sensors">{devices.map(({ sensor, entry, name, metadata }) =>
+        return <div className="sample-gateway" key={item.id}>
+          <div className="sample-gateway-title">
+            <strong><Icon name="sensor" size={18} />{gatewayName || 'Gateway'}</strong>
+            <code>{gateway.sensorGatewaySerial}</code>
+          </div>
+          <ul className="sample-sensors">{devices.map(({ sensor, entry, name, metadata }) =>
             <li key={sensor.setupId}>
-              <div className="installation-test-device-heading">
-                <strong>{name || sensor.driverCode}</strong>
-                <span>{entry?.status === 'Passed' ? 'Đã nhận dữ liệu mẫu' : labels[entry?.status] ?? 'Chưa nhận dữ liệu'}</span>
+              <div className="sample-sensor-info">
+                <h4>{name || sensor.driverCode}</h4>
+                <div className="sample-sensor-meta">
+                  <code>Số sê-ri · {sensor.serial}</code>
+                  <span>Chân kết nối · {sensor.signalPin || sensor.channels.find(channel => channel.pin)?.pin || 'Chưa cấu hình'}</span>
+                </div>
+                <div className="sample-sensor-meta">
+                  <span className={entry?.status === 'Passed' ? 'sample-received' : 'sample-pending'}>
+                    {entry?.status === 'Passed' ? 'Đã nhận dữ liệu mẫu' : labels[entry?.status] ?? 'Chưa nhận dữ liệu'}
+                  </span>
+                  <span>Ghi nhận · {displayVietnameseTime(entry?.observations[0]?.measuredAt ?? attempt.preparedAt)}</span>
+                </div>
               </div>
-              <p>Số sê-ri · {sensor.serial}</p>
-              <p>Chân kết nối · {sensor.signalPin || sensor.channels.find(channel => channel.pin)?.pin || 'Chưa cấu hình'}</p>
+              <dl className="sample-measures">
               {sensor.channels.map(channel => {
                 const code = channel.measurementCode
                 const id = entry?.target.measurements.find(m => m.measurementCode === code)?.channelId
                 const reading = entry?.observations.find(r => r.channelId === id && r.isValid !== false)
                 const unit = metadata.find(m => m.id === id)?.unit || (code === 'air_temperature' ? '°C' : '%')
-                return <p key={channel.channelCode}>{measurementLabels[code] ?? code} · <strong>
-                  {reading ? reading.value.toLocaleString('vi-VN') + ' ' + unit : 'Chưa có số đo'}</strong></p>
+                return <div key={channel.channelCode} data-measure={code}>
+                  <dt>{measurementLabels[code] ?? code}</dt>
+                  <dd>{reading ? reading.value.toLocaleString('vi-VN') + ' ' + unit : 'Chưa có số đo'}</dd>
+                </div>
               })}
-              <p>Ghi nhận · {displayVietnameseTime(entry?.observations[0]?.measuredAt ?? attempt.preparedAt)}</p>
+              </dl>
             </li>)}</ul>
         </div>
       })}
@@ -94,6 +108,7 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
   const attempt = attempts.find(item => String(item.id) === selected) ?? attempts[0]
   const latest = attempt?.id === attempts[0]?.id
   const result = attempt?.results
+  const simulated = attempt?.state === 'Simulated'
   const passed = result?.filter(item => item.status === 'Passed').length ?? 0
   const total = attempt ? sensorCount(attempt) : 0
   const deadline = attempt?.deadlineAt
@@ -267,9 +282,9 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
       <p className="installation-test-attempt">Lần {attempt.number} · {attempt.snapshot.farmName}
         {' · '}{displayVietnameseTime(attempt.flightStartedAt ?? attempt.preparedAt)}{!latest && ' · Đang xem lịch sử'}</p>
       {attempt.snapshot.isPartial && <p>Lần thử một phần chỉ xác nhận các thiết bị đã cấu hình. Cần kiểm thử toàn nông trại trước khi báo cáo hoàn thành.</p>}
-      <div className="installation-test-overview">
+      <div className={simulated ? 'installation-test-overview sample-overview' : 'installation-test-overview'}>
       <div className="installation-test-status-column">
-      <h3 className="installation-test-status" role="status">{(allPassed || waiting) && <Icon name={allPassed ? 'check' : 'sensor'} size={20} />}
+      <h3 className="installation-test-status" role="status">{(allPassed || waiting || simulated) && <Icon name={allPassed && !simulated ? 'check' : 'sensor'} size={20} />}
         {waiting && attempt.retriesUsed === 0 ? 'Đang chờ kết nối' : status}</h3>
       {waiting && attempt.retriesUsed === 0 && <p>Kiểm tra Wi-Fi hoặc hotspot của Raspberry Pi.</p>}
       {deadline && <div className="installation-test-timing"><strong role="timer">{duration(remaining)}</strong>
@@ -278,21 +293,21 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
       {allPassed && latest && attempt.resultCurrent !== false &&
         <button type="button" className="app-ui-button app-ui-button--primary" onClick={onReport}>Chuyển sang báo cáo</button>}
       {['Synchronized', 'Simulated'].includes(attempt.state) && latest && attempt.resultCurrent === false &&
-        <p>Đã có thay đổi sau lần thử. Kiểm thử lại toàn nông trại để xác nhận cấu hình hiện tại.</p>}
+        <p className="test-config-changed">Đã có thay đổi sau lần thử. Kiểm thử lại toàn nông trại để xác nhận cấu hình hiện tại.</p>}
       </div>
       <div className="installation-test-metrics">
       {attempt.state === 'Syncing' && <><p>Đã nhận dữ liệu từ <strong>{received}/{total}</strong> cảm biến.</p>
         <progress aria-label="Tiến độ nhận dữ liệu" value={received} max={total || 1} /></>}
       {!result && (deadline || attempt.retriesUsed > 0 || ['RetryAvailable', 'SyncFailed'].includes(attempt.state)) &&
         <p>Đã dùng {attempt.retriesUsed}/3 lượt đồng bộ lại · Còn {3 - attempt.retriesUsed} lượt</p>}
-      {result && <><p className="installation-test-count"><strong>{passed}/{total}</strong> đạt{!allPassed && <span className="installation-test-needs-check"> · {total - passed} chưa đạt</span>}</p>
-        <progress aria-label="Tỷ lệ cảm biến đạt" value={passed} max={total || 1} /></>}
+      {result && <><p className="installation-test-count"><strong>{passed}/{total}</strong> {simulated ? 'cảm biến nhận dữ liệu mẫu' : 'đạt'}{!allPassed && <span className="installation-test-needs-check"> · {total - passed} chưa đạt</span>}</p>
+        <progress aria-label={simulated ? 'Tỷ lệ cảm biến nhận dữ liệu mẫu' : 'Tỷ lệ cảm biến đạt'} value={passed} max={total || 1} /></>}
       {!failed.length && controls}
       </div>
       </div>
       {failed.length > 0 && <section><h3>Thiết bị cần kiểm tra</h3>
         <ul className="installation-test-sensors">{failed.map(row => deviceRow(row, true))}</ul></section>}
-      {attempt.state === 'Simulated' ? <SampleReadings attempt={attempt} rows={rows} /> :
+      {simulated ? <SampleReadings attempt={attempt} rows={rows} /> :
       attempt.snapshot.zones.map(zone => <details className="installation-test-zone" key={attempt.id + ':' + zone.id}>
         <summary>{zone.name}{result && ' · ' + rows.filter(row => row.zone?.id === zone.id && row.entry?.status === 'Passed').length
           + '/' + rows.filter(row => row.zone?.id === zone.id).length + ' đạt'}</summary>

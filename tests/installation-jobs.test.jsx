@@ -563,6 +563,8 @@ it('saves a scoped sample only after confirmation and refreshes the report witho
   fireEvent.click(open)
   fireEvent.click(screen.getByRole('button', { name: 'Tạo và lưu vào công việc' }))
   await screen.findByText(/Dữ liệu mẫu · Không phải kết quả kiểm thử thật/)
+  expect(screen.getByRole('progressbar', { name: 'Tỷ lệ cảm biến nhận dữ liệu mẫu' })).toBeTruthy()
+  expect(screen.getByText('Đã nhận dữ liệu mẫu')).toBeTruthy()
   expect(screen.getByText('50 %')).toBeTruthy()
   expect(screen.getByText(/Độ ẩm đất/)).toBeTruthy()
   expect(screen.getByText(/Chân kết nối · A0/)).toBeTruthy()
