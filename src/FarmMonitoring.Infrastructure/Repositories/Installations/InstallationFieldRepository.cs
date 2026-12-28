@@ -296,6 +296,16 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
         var required = layout.Survey is not null && (scope.Job.Status == InstallationJobStatus.REWORK ||
             latestReport?.Approved != true || latestReport.FieldComplete != true || stored?.ActualGeometry is not null);
         var actual = draft?.Geometry ?? stored?.ActualGeometry;
+        // Admin sees progress only. Keep draft geometry out of report review and readiness checks.
+        FieldBoundaryProgress? boundaryProgress = null;
+        if (required && scope.Admin && !scope.Technician && trips.LastOrDefault() is { } currentTrip &&
+            scope.Job.Status is InstallationJobStatus.IN_PROGRESS or InstallationJobStatus.REWORK)
+        {
+            var json = await Trips.AsNoTracking().Where(t => t.JobId == jobId && t.Id == currentTrip.Id)
+                .Select(t => t.ReportDraftJson).SingleOrDefaultAsync(ct);
+            if (Draft(json)?.Geometry is { } geometry && geometry.FarmId == layout.Survey!.FarmId)
+                boundaryProgress = FieldBoundaryProgress.From(geometry, layout.Zones.Select(z => z.Id).ToArray());
+        }
         if (required) layout = WithActualGeometry(layout, actual);
         var devices = await DevicesAsync(scope, layout, ct);
         var faults = await FaultViewsAsync(jobId, ct, layout);
@@ -360,7 +370,7 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             layout.Crop is null ? null : CropRequirements(layout.Crop), cropReturns, canReturnAfterExpiry, stored?.Shortages,
             draft?.Report.Wiring ?? stored?.Wiring, await WarehousePendingAsync(jobId, ct), summary, draft?.SetupIssues,
             CanLinkFarm(scope, layout), scope.Pair is not null, CanCreateSample(scope),
-            attempt?.State == InstallationTestState.Simulated);
+            attempt?.State == InstallationTestState.Simulated, boundaryProgress);
     }
 
     private bool CanConfigureFarm(Scope scope) =>

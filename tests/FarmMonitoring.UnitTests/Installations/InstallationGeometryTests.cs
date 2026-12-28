@@ -27,6 +27,10 @@ public sealed class InstallationGeometryTests
             Zones = [new(20, Manual(First)), new(21, Manual(Box(106.01, 10, .01)))]
         }, Survey, null, 2, Now);
         Assert.True(result.ReadyFor([20, 21]));
+        var progress = FieldBoundaryProgress.From(result, [20, 21]);
+        Assert.True(progress.Complete);
+        Assert.Equal(new[] { 20, 21 }, progress.ConfirmedZoneIds);
+        Assert.False(FieldBoundaryProgress.From(result, [20, 21, 22]).Complete);
     }
 
     [Fact]
@@ -37,6 +41,9 @@ public sealed class InstallationGeometryTests
         var result = InstallationGeometryValidation.Prepare(new(7, partial, []), Survey, null, 2, Now);
         Assert.Single(result.Farm!.Points!);
         Assert.Null(result.Farm.ConfirmedBy);
+        var progress = FieldBoundaryProgress.From(result, [20, 21]);
+        Assert.False(progress.Complete);
+        Assert.Empty(progress.ConfirmedZoneIds);
         Assert.False(result.CompleteFor([20, 21]));
     }
 

@@ -57,7 +57,16 @@ public sealed record FieldWorkView(int Revision, string Status, bool CanWork, bo
     FieldStockReturnCandidate[]? CropWarehouseReturns = null, bool CanReturnFromException = false,
     FieldShortage[]? SupplementScope = null, FieldWiring[]? Wiring = null, FieldStockReturnCandidate[]? WarehousePending = null,
     FieldStockSummary? StockSummary = null, Dictionary<int, string>? SetupIssues = null, bool CanLinkFarm = false,
-    bool FarmLinked = false, bool CanCreateSample = false, bool SampleBasis = false);
+    bool FarmLinked = false, bool CanCreateSample = false, bool SampleBasis = false,
+    FieldBoundaryProgress? BoundaryProgress = null);
+
+public sealed record FieldBoundaryProgress(bool Complete, int[] ConfirmedZoneIds)
+{
+    public static FieldBoundaryProgress From(InstallationGeometry geometry, int[] zoneIds) =>
+        new(geometry.CompleteFor(zoneIds), geometry.Zones
+            .Where(z => zoneIds.Contains(z.ZoneId) && z.Shape is { ConfirmedOnSite: true, Boundary: not null })
+            .Select(z => z.ZoneId).ToArray());
+}
 public sealed record FieldReportDetail(FieldReportView Report, FieldTripView Trip, IReadOnlyList<FieldZone> Zones,
     IReadOnlyList<FieldRequirement> Requirements, IReadOnlyList<FieldDevice> Devices, IReadOnlyList<FieldFaultView> Faults,
     EvidenceImageData[] Images, EvidenceImageData[] ArrivalImages, BoundaryPolygon? FarmBoundary = null,

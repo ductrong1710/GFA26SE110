@@ -1617,6 +1617,8 @@ Kiểm tra căn cứ cấp chính và duyệt dự phòng nếu có trước. Kh
 
 #### Bước 15 · Đi đến Farm và lắp đặt
 
+Trong lúc lắp đặt hoặc sửa lại, Admin có thể xem tiến độ xác nhận ranh giới đã lưu của chuyến mới nhất. Trường `boundaryProgress` trong API thực địa chỉ gồm `complete` và `confirmedZoneIds`. Việc xác nhận đủ ranh giới không thay thế duyệt báo cáo. Tọa độ và nội dung nháp của KTV vẫn được giữ riêng. Khi không có tiến độ nháp, giao diện dùng ranh giới trong báo cáo đã gửi.
+
 **Bối cảnh, đối tượng và điều kiện bắt đầu.** Có lịch, người phụ trách và serial hợp lệ.
 
 ##### Thông tin đầu vào
