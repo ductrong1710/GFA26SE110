@@ -141,6 +141,26 @@ it.each([['stock', 1], ['intake', 0]])('opens the %s notification step on an adv
   expect(steps[2].getAttribute('aria-current')).toBe('step')
 })
 
+it('opens only the selected Farm device in a dialog and restores focus when closed', () => {
+  const devices = ['UAV', 'Gateway'].map((name, index) => ({
+    name, equipmentScope: 'FARM', zoneId: null, lineId: index + 1, serialId: index + 1,
+    sku: 'SKU-' + index, serial: 'SN-' + index, hardwareCode: 'IoT-' + index, quantity: 1,
+  }))
+  render(<DeviceGroups zones={[]} devices={devices} requirements={devices} />)
+  const buttons = screen.getAllByRole('button', { name: 'Xem thông tin thiết bị' })
+  for (const [index, button] of buttons.entries()) {
+    button.focus()
+    fireEvent.click(button)
+    const dialog = within(screen.getByRole('dialog', { name: 'Thông tin thiết bị' }))
+    expect(dialog.getByText(devices[index].serial)).toBeTruthy()
+    expect(dialog.getByText(devices[index].hardwareCode)).toBeTruthy()
+    expect(dialog.queryByText(devices[1 - index].serial)).toBeNull()
+    fireEvent.click(dialog.getByRole('button', { name: 'Đóng hộp thoại' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(button)
+  }
+})
+
 it('separates sensor readings from gateway checks and uses only confirmed actual zone shapes', () => {
   const rows = ['SENSOR_GATEWAY', 'SENSOR'].map((deploymentRole, i) => ({
     deploymentRole, lineId: i + 1, serialId: i + 10, zoneId: 3, name: deploymentRole, sku: 'TEST-' + i,

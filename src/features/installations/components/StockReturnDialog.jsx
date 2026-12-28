@@ -1,3 +1,4 @@
+import './InstallationDeviceSummary.css'
 import { useState } from 'react'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
@@ -61,10 +62,17 @@ export function WarehouseReturns({ view, pending, change, error }) {
   if (!totals) return null
   const items = rows.filter(row => selected.includes(row.serialId))
   const good = rows.filter(row => row.condition === 'good')
-  return <section>
-    <h3>Đối soát thiết bị</h3>
-    <p>Đã nhận {totals.received} · Đã lắp {totals.installed} · Dự phòng đã dùng {totals.spareUsed} · Dự phòng chưa dùng {totals.spareUnused}</p>
-    <p>Hỏng {totals.damaged} · Chưa thu hồi hoặc thất lạc {totals.missing} · Cần hoàn trả {totals.pending}</p>
+  return <section className="installation-stock-summary">
+    <h3 className="installation-stock-heading">Đối soát thiết bị</h3>
+    <dl className="installation-stock-totals">
+      <div><dt>Đã nhận</dt><dd>{totals.received}</dd></div>
+      <div><dt>Đã lắp</dt><dd>{totals.installed}</dd></div>
+      <div><dt>Dự phòng đã dùng</dt><dd>{totals.spareUsed}</dd></div>
+      <div><dt>Dự phòng chưa dùng</dt><dd>{totals.spareUnused}</dd></div>
+      <div><dt>Hỏng</dt><dd>{totals.damaged}</dd></div>
+      <div><dt>Chưa thu hồi hoặc thất lạc</dt><dd>{totals.missing}</dd></div>
+      <div className={totals.pending > 0 ? 'pending' : ''}><dt>Cần hoàn trả</dt><dd>{totals.pending}</dd></div>
+    </dl>
     {rows.length > 0 && <fieldset disabled={pending}>
       <legend>Chờ kho xác nhận ({rows.length})</legend>
       {view.canReview && good.length > 0 && <button type="button" className={button}

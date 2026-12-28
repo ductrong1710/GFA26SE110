@@ -1,3 +1,7 @@
+import { useState } from 'react'
+import { createPortal } from 'react-dom'
+import ManagementDialog from '../../../shared/components/ManagementDialog'
+import './InstallationDeviceSummary.css'
 import { displayVietnameseTime as time } from '../../../shared/utils/display'
 import SensorLocationMap from '../../sensors/components/SensorLocationMap'
 import { DataTable, SectionCard, StatusBadge } from '../../../shared/ui'
@@ -42,13 +46,19 @@ export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSet
     const shape = actualGeometry?.zones?.find(item => item.zoneId === zone.id)?.shape
     const confirmedBoundary = shape ? shape.confirmedOnSite && shape.boundary : requiresActualBoundary && zone.boundary
     return <SectionCard key={zone.id ?? 'farm'} title={zone.name}>
-      {!isFarm && <p>Đã xác nhận vị trí {confirmed}/{expected}
-        {sensors.length > 0 && <> · Cảm biến nhận dữ liệu {sensors.filter(received).length}/{sensorCount || sensors.length}
-          {sample && ' · Dữ liệu giả lập'}</>}</p>}
-      <ul>{lines.map(line => <li key={line.lineId}>{line.quantity} × {line.name} · {line.sku}</li>)}</ul>
-      {!isFarm && (confirmedBoundary ? <p>Ranh giới đã xác nhận</p>
-        : (requiresActualBoundary || !zone.boundary || shape) && <p role="status">{requiresActualBoundary || shape
-          ? 'Cần lưu và xác nhận ranh giới thực tế của khu vực.' : 'Chưa có ranh giới khu vực.'}</p>)}
+      <div className="installation-device-summary">
+        {!isFarm && <div className="installation-zone-status">
+          <span>Đã xác nhận vị trí {confirmed}/{expected}</span>
+          {sensors.length > 0 && <span>Cảm biến nhận dữ liệu {sensors.filter(received).length}/{sensorCount || sensors.length}</span>}
+          {sensors.length > 0 && sample && <span className="sample">Dữ liệu giả lập</span>}
+          {confirmedBoundary ? <span className="confirmed">Ranh giới đã xác nhận</span>
+            : (requiresActualBoundary || !zone.boundary || shape) && <span role="status">{requiresActualBoundary || shape
+              ? 'Cần lưu và xác nhận ranh giới thực tế của khu vực.' : 'Chưa có ranh giới khu vực.'}</span>}
+        </div>}
+        {lines.length > 0 && <ul>{lines.map(line => <li key={line.lineId}>
+          <strong>{line.quantity} ×</strong><span>{line.name}</span><code>{line.sku}</code>
+        </li>)}</ul>}
+      </div>
       <DataTable vietnamese rows={rows.map(row => ({ ...row, id: row.serialId }))} columns={[
         { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' }, { key: 'serial', header: 'Số sê-ri' },
         ...(!isFarm ? [{ key: 'positionConfirmed', header: 'Vị trí lắp đặt', render: (value, row) => <>
@@ -56,15 +66,8 @@ export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSet
           {zone.boundary && hasPosition(row) && !isPointInsidePolygon(row, zone.boundary) && <p>Vị trí nằm ngoài ranh giới thực tế</p>}
           {row.positionConfirmed && (isSensor(row) || row.deploymentRole === 'SENSOR_GATEWAY') && <p>{deviceStatus(row, sample)}</p>}
         </> }] : []),
-        ...(isFarm ? [{ key: 'details', header: 'Chi tiết', render: (_, row) => <details><summary>Xem thông tin thiết bị</summary>
-          {row.hardwareCode && <p>Mã IoT {row.hardwareCode}</p>}
-          {showDeviceMaps && hasPosition(row) && <SensorLocationMap device={row} vietnamese disabled latitude={row.latitude} longitude={row.longitude}
-            zone={isFarm ? undefined : zone} farm={{ boundary: farmBoundary }} />}
-          <PlacementDetails device={row} />
-          {row.readings.map(reading => <p key={reading.channelCode}>{reading.name} · {reading.channelCode} · {reading.value ?? 'Chờ dữ liệu'}
-            {reading.value != null && ' ' + (reading.unit ?? '') + ' · ' + time(reading.measuredAt)}</p>)}
-          {row.notes && <p>{row.notes}</p>}
-        </details> }] : []),
+        ...(isFarm ? [{ key: 'details', header: 'Chi tiết', render: (_, row) =>
+          <FarmDeviceDetails key={row.serialId} device={row} {...{ farmBoundary, showDeviceMaps }} /> }] : []),
         ...(onFault || (!isFarm && onSetup) || (isFarm && onSetup && rows.some(device => farmSetupSerials.includes(device.serial))) ? [{ key: 'actions', header: 'Thao tác', render: (_, row) => <div className="app-ui-actions">
           {!isFarm && onSetup && (canPlaceLocally || onFault || remoteSetupSerialIds?.includes(row.serialId)) &&
             <button className={button} type="button" disabled={!zone.boundary}
@@ -77,6 +80,30 @@ export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSet
       ]} />
     </SectionCard>
   })
+}
+
+function FarmDeviceDetails({ device, farmBoundary, showDeviceMaps }) {
+  const [open, setOpen] = useState(false)
+  return <>
+    <button type="button" className={button} aria-haspopup="dialog" onClick={() => setOpen(true)}>Xem thông tin thiết bị</button>
+    {open && createPortal(
+      <ManagementDialog title="Thông tin thiết bị" description={device.name} className="farm-device-dialog" onClose={() => setOpen(false)}>
+        <div className="management-drawer-body">
+          <dl className="management-detail-grid">
+            <div><dt>SKU</dt><dd>{device.sku}</dd></div>
+            <div><dt>Số sê-ri</dt><dd>{device.serial}</dd></div>
+            {device.hardwareCode && <div><dt>Mã IoT</dt><dd>{device.hardwareCode}</dd></div>}
+            {hasPosition(device) && <div><dt>Tọa độ lắp đặt</dt><dd>{device.latitude}, {device.longitude}</dd></div>}
+          </dl>
+          {showDeviceMaps && hasPosition(device) && <SensorLocationMap device={device} vietnamese disabled
+            latitude={device.latitude} longitude={device.longitude} farm={{ boundary: farmBoundary }} />}
+          <PlacementDetails device={device} />
+          {device.readings?.map(reading => <p key={reading.channelCode}>{reading.name} · {reading.channelCode} · {reading.value ?? 'Chờ dữ liệu'}
+            {reading.value != null && ' ' + (reading.unit ?? '') + ' · ' + time(reading.measuredAt)}</p>)}
+          {device.notes && <p><strong>Ghi chú</strong> {device.notes}</p>}
+        </div>
+      </ManagementDialog>, document.body)}
+  </>
 }
 
 function PlacementDetails({ device }) {

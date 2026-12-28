@@ -448,7 +448,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
           path={path} onFault={device => open('fault', device)} />}
       </details>}
       <WarehouseReturns key={view.revision} {...{ view, pending, change, error }} />
-      <h3>Thiết bị dự phòng còn lại</h3>
+      <h3 className="installation-stock-heading">Thiết bị dự phòng còn lại</h3>
       {spares.length ? <DataTable vietnamese rows={spares.map(x => ({ ...x, id: x.serialId }))} columns={[
         { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' },
         { key: 'serial', header: 'Số sê-ri', render: serial => <DeviceIdentifier label="Số sê-ri" value={serial}
