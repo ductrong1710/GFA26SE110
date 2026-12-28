@@ -510,6 +510,33 @@ for (const screen of ['technician', 'report', 'acceptance']) {
   })
 }
 
+test('Installation test history separates sample readings from flight results', async ({ page }, info) => {
+  const { view, pageErrors } = await setup(page, info, 1440)
+  view.samplePreviewId = 2
+  const snapshot = { farmName: 'Farm A', zones: [], channels: [], configurations: [] }
+  const sample = { state: 'Simulated', preparedAt: timestamp, snapshot: { ...snapshot, sampleDevices: [] },
+    results: [1, 2, 3].map(() => ({ status: 'Passed' })) }
+  await page.route('**/field-work/tests', route => route.fulfill({ json: { success: true, data: [
+    { ...sample, id: 2, number: 2 }, { ...sample, id: 1, number: 1 },
+    { id: 3, number: 0, state: 'SyncFailed', preparedAt: timestamp, snapshot, retriesUsed: 3 },
+  ] } }))
+  await page.goto(jobUrl + '?work=tests')
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.getByRole('button', { name: 'Xem lịch sử kiểm thử' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText('Mới nhất')).toHaveCount(1)
+    await expect(dialog.getByText('3/3 lượt đồng bộ lại')).toBeVisible()
+    await expect(dialog.getByText('3/3 cảm biến có dữ liệu mẫu')).toHaveCount(2)
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await dialog.screenshot({ path: info.outputPath('history-' + width + '.png') })
+    await dialog.getByRole('button', { name: /Lần 1/ }).click()
+    await expect(page.getByText(/Đang xem lịch sử/).first()).toBeVisible()
+    await page.getByRole('button', { name: 'Về lần mới nhất' }).click()
+  }
+  expect(pageErrors).toEqual([])
+})
+
 test('Technician starts the return trip while a submitted report awaits review', async ({ page }, info) => {
   const { view, pageErrors } = await setup(page, info, 1440)
   view.status = 'REPORT_SUBMITTED'

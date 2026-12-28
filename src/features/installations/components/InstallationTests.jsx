@@ -342,14 +342,32 @@ export default function InstallationTests({ activeTab = true, jobId, revision, c
       </details>)}
       {failed.length > 0 && controls}
     </>}
-    {history && <ManagementDialog title="Lịch sử kiểm thử" closeLabel="Đóng" onClose={() => setHistory(false)}>
-      <ul className="installation-test-history-list">{attempts.map((item, index) => <li key={item.id}>
-        <button type="button" className="app-ui-button" onClick={() => { setSelected(index ? String(item.id) : ''); setHistory(false) }}>
-          Lần {item.number}{index === 0 && ' · Mới nhất'} · {stateLabel(item)}
-          {' · '}{item.results ? passedCount(item) + '/' + sensorCount(item) + ' đạt' : item.retriesUsed + '/3 lượt đồng bộ lại'}
-        </button>
-        <p>{displayVietnameseTime(item.flightStartedAt ?? item.preparedAt)}</p>
-      </li>)}</ul>
+    {history && <ManagementDialog title="Lịch sử kiểm thử" className="test-history" closeLabel="Đóng" onClose={() => setHistory(false)}>
+      <ul className="installation-test-history-list">{attempts.map((item, index) => {
+        const sample = item.state === 'Simulated'
+        const passed = passedCount(item)
+        const total = sensorCount(item)
+        const tone = sample ? 'sample' : item.state === 'Synchronized' && passed === total && total > 0 ? 'success' : 'pending'
+        return <li key={item.id}>
+          <button type="button" aria-current={item.id === attempt?.id ? 'true' : undefined}
+            onClick={() => { setSelected(index ? String(item.id) : ''); setHistory(false) }}>
+            <span className="test-history__heading">
+              <strong>Lần {item.number}</strong>
+              {index === 0 && <span>Mới nhất</span>}
+              <time>{displayVietnameseTime(item.flightStartedAt ?? item.preparedAt)}</time>
+            </span>
+            <span className="test-history__result">
+              <span data-tone={tone}>{sample ? 'Dữ liệu mẫu' : stateLabel(item)}</span>
+              {item.results ? <span><strong>{passed}/{total}</strong> {sample ? 'cảm biến có dữ liệu mẫu' : 'cảm biến đạt'}</span>
+                : <span>{item.retriesUsed}/3 lượt đồng bộ lại</span>}
+            </span>
+            <Icon name="chevron" size={18} />
+          </button>
+        </li>
+      })}</ul>
+      {attempts.some(item => item.state === 'Simulated') && <p className="test-history__note">
+        Dữ liệu mẫu không phải là kết quả kiểm thử thật.
+      </p>}
     </ManagementDialog>}
     {location && <SensorResultMap location={location} onClose={() => setLocation(null)} />}
   </SectionCard>

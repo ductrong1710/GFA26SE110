@@ -1,3 +1,38 @@
+.test-history .installation-test-history-list button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid #dce6e1;
+  border-radius: 12px;
+  color: #19382e;
+  background: white;
+  cursor: pointer;
+}
+.test-history button[aria-current="true"] { background: #f5faf7; border-color: #91bba8; }
+.test-history .installation-test-history-list button:is(:hover, :focus-visible) { border-color: #146748; background: #edf8f2; }
+.test-history__heading, .test-history__result { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.test-history__heading strong { font-size: 16px; }
+.test-history__heading time { margin-left: auto; color: #52665e; font-size: 13px; }
+.test-history__heading > span, .test-history [data-tone] {
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #106447;
+  background: #def2e7;
+}
+.test-history [data-tone="sample"] { color: #185782; background: #e4f2ff; }
+.test-history [data-tone="pending"] { color: #864408; background: #fff0d6; }
+.test-history__result { font-size: 14px; }
+.test-history .installation-test-history-list svg { grid-area: 1 / 2 / 3 / 3; color: #146748; }
+.test-history__note { margin: 0 16px 16px; color: #52665e; font-size: 13px; }
+@media (max-width: 480px) {
+  .test-history__heading time { flex-basis: 100%; }
+}
+
 .management-dialog.sample-confirm {
   width: min(580px, calc(100vw - 28px));
   overflow-wrap: anywhere;
