@@ -10,7 +10,6 @@
 .acceptance-confirm .acceptance-consent input { margin: 2px 0 0; cursor: pointer; }
 .acceptance-confirm .acceptance-consent:has(:checked) { border-color: #438764; }
 .acceptance-confirm > .app-ui-actions { justify-content: flex-end; }
-.acceptance-confirm textarea { resize: vertical; }
 .acceptance-content {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

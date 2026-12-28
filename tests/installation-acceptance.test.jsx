@@ -46,6 +46,8 @@ async function confirm() {
   fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận nghiệm thu' }))
   const dialog = within(await screen.findByRole('dialog'))
   const submit = dialog.getByRole('button', { name: 'Xác nhận nghiệm thu' })
+  expect(dialog.queryByRole('textbox')).toBeNull()
+  expect(dialog.getByText(/liên kết PayOS/)).toBeTruthy()
   expect(submit.disabled).toBe(true)
   fireEvent.click(dialog.getByRole('checkbox', {
     name: 'Tôi xác nhận đã kiểm tra kết quả lắp đặt thiết bị tại trang trại và đồng ý nghiệm thu kết quả lắp đặt.',

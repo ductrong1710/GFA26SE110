@@ -263,9 +263,9 @@ function AcceptanceDialog({ dialog, view, path, close, finish }) {
   return <ManagementDialog title={title} closeLabel="Đóng" onClose={busy ? () => {} : close} closeDisabled={busy}>
     <form className={confirming ? 'management-form acceptance-confirm' : 'management-form'} onSubmit={submit}>
       {confirming && <>
-        {view.sampleBasis && <p id="acceptance-sample-note">Báo cáo dùng dữ liệu mẫu nên chưa thể kích hoạt quyền vận hành. Nếu còn tiền thuê, liên kết PayOS được tạo sau nghiệm thu có thể thu tiền thật.</p>}
+        <p id="acceptance-payment-note">Sau khi nghiệm thu, bạn có thể thanh toán phần tiền thuê còn lại qua liên kết PayOS.</p>
         <label className="management-check acceptance-consent">
-          <input type="checkbox" required checked={agree} aria-describedby={view.sampleBasis ? 'acceptance-sample-note' : undefined}
+          <input type="checkbox" required checked={agree} aria-describedby="acceptance-payment-note"
             onChange={e => setAgree(e.target.checked)} />
           <span>{consent}</span>
         </label>
@@ -293,9 +293,9 @@ function AcceptanceDialog({ dialog, view, path, close, finish }) {
         <label><input type="checkbox" checked={other} onChange={e => setOther(e.target.checked)} /> Vấn đề khác liên quan đến lắp đặt</label>
         <EvidenceImages vietnamese images={images} onChange={setImages} onBusyChange={setReading} />
       </>}
-      <label>{confirming ? 'Ghi chú (không bắt buộc)' : resolving ? 'Nội dung cần kiểm tra' : 'Lý do chưa đồng ý nghiệm thu'}
-        <textarea required={!confirming} maxLength={2000} value={note} onChange={e => setNote(e.target.value)} />
-      </label>
+      {!confirming && <label>{resolving ? 'Nội dung cần kiểm tra' : 'Lý do chưa đồng ý nghiệm thu'}
+        <textarea required maxLength={2000} value={note} onChange={e => setNote(e.target.value)} />
+      </label>}
       {error && <p role="alert">{error}</p>}
       <div className="app-ui-actions">
         <button className={button} type="button" disabled={busy} onClick={close}>Hủy</button>
