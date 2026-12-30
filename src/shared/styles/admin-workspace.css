@@ -168,6 +168,11 @@
 .proposal-version-dialog .consultation-visit__facts dt { color: var(--ui-muted); font-size: 12px; }
 .proposal-version-dialog .consultation-visit__facts dd { margin: 5px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 
+.management-dialog.survey-version-dialog { width: min(960px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-wrap: anywhere; }
+.management-dialog.survey-version-dialog > header h2 { font-weight: 650; color: var(--ui-primary); font-size: clamp(17px, 2vw, 21px); }
+.survey-version-dialog > header p { margin-top: 4px; color: var(--ui-muted); }
+.survey-version-dialog > header button { flex-shrink: 0; }
+.survey-version-dialog > .survey-snapshot { padding: clamp(14px, 3vw, 24px); margin: 0; grid-template-columns: minmax(0, 1fr); }
 .survey-snapshot { display: grid; gap: 16px; margin-bottom: 20px; overflow-wrap: anywhere; }
 .survey-snapshot header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .survey-snapshot h3, .management-dialog.proposal-version-dialog h2 { font-weight: 650; color: var(--ui-primary); }

@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
+import ManagementDialog from '../../../shared/components/ManagementDialog'
 import ApiState from '../../../shared/components/ApiState'
 import EvidenceImages from '../../../shared/components/EvidenceImages'
 import { DataTable, SectionCard, TablePagination } from '../../../shared/ui'
@@ -29,6 +30,7 @@ function SurveyZoneSummary({ zone }) {
 export default function SurveyPanel({ consultationId, editable, onSaved, farmZones = [] }) {
   const [page, setPage] = useState(1)
   const [draft, setDraft] = useState(null)
+  const triggerRef = useRef(null)
   const [selected, setSelected] = useState(null)
   const [pending, setPending] = useState(false)
   const [readingImages, setReadingImages] = useState(false)
@@ -67,6 +69,30 @@ export default function SurveyPanel({ consultationId, editable, onSaved, farmZon
     zones: draft.zones.map((zone, i) => i === index ? { ...zone, [name]: event.target.value } : zone) }) })
   const surveyedNames = new Set(selected?.zones.map(zone => zone.name.trim().toLowerCase()))
   const otherZones = selected ? farmZones.filter(zone => !surveyedNames.has(zone.name.trim().toLowerCase())) : []
+  const detail = selected && <section className="survey-snapshot" aria-label="Chi tiết khảo sát">
+    {editable && <header>
+      <h3>Phiên bản {selected.revision}: {selected.farmName}</h3>
+      <button type="button" className="app-ui-button" onClick={() => setSelected(null)}>Thu gọn</button>
+    </header>}
+    <dl>
+      <div><dt>Vị trí</dt><dd>{/^https?:\/\//i.test(selected.farmLocation)
+        ? <a href={selected.farmLocation} target="_blank" rel="noreferrer">Xem vị trí ↗</a>
+        : selected.farmLocation || 'Chưa ghi nhận'}</dd></div>
+      <div><dt>Diện tích</dt><dd>{selected.farmArea == null ? 'Chưa rõ' : selected.farmArea + ' ha'}</dd></div>
+      <div><dt>Nhu cầu theo dõi</dt><dd>{selected.monitoringNeeds}</dd></div>
+      <div><dt>Mô tả và ghi chú nông trại</dt><dd>{selected.notes || 'Chưa ghi nhận'}</dd></div>
+    </dl>
+    <h3>Khu vực trong phiên bản này ({selected.zones.length})</h3>
+    {!selected.zones.length && <p>Chưa ghi nhận khu vực trong phiên bản này.</p>}
+    <ul className="consultation-survey__zone-list">{selected.zones.map((zone, index) =>
+      <SurveyZoneSummary key={zone.id ?? index} zone={zone} />)}</ul>
+    {otherZones.length > 0 && <aside className="survey-other-zones">
+      <h4>Khu vực hiện tại chưa có tên trong phiên bản này ({otherZones.length})</h4>
+      <ul>{otherZones.map(zone => <li key={zone.id}>{zone.name}</li>)}</ul>
+    </aside>}
+    {selected.images?.length > 0 && <h3>Ảnh khảo sát ({selected.images.length})</h3>}
+    <EvidenceImages vietnamese images={selected.images} />
+  </section>
   return <SectionCard className="consultation-survey" title="Khảo sát nông trại" description="Các phiên bản khảo sát lưu lại những quan sát trước đó.">
     <ApiState vietnamese {...query} />
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
@@ -103,33 +129,16 @@ export default function SurveyPanel({ consultationId, editable, onSaved, farmZon
           <button type="button" onClick={() => { setDraft(null); setError('') }}>Hủy bản nháp</button></div>
       </fieldset>
     </form>}
-    {selected && <section className="survey-snapshot" aria-label="Chi tiết khảo sát">
-      <header>
-        <h3>Phiên bản {selected.revision}: {selected.farmName}</h3>
-        <button type="button" className="app-ui-button" onClick={() => setSelected(null)}>Thu gọn</button>
-      </header>
-      <dl>
-        <div><dt>Vị trí</dt><dd>{/^https?:\/\//i.test(selected.farmLocation)
-          ? <a href={selected.farmLocation} target="_blank" rel="noreferrer">Xem vị trí ↗</a>
-          : selected.farmLocation || 'Chưa ghi nhận'}</dd></div>
-        <div><dt>Diện tích</dt><dd>{selected.farmArea == null ? 'Chưa rõ' : selected.farmArea + ' ha'}</dd></div>
-        <div><dt>Nhu cầu theo dõi</dt><dd>{selected.monitoringNeeds}</dd></div>
-        <div><dt>Mô tả và ghi chú nông trại</dt><dd>{selected.notes || 'Chưa ghi nhận'}</dd></div>
-      </dl>
-      <h3>Khu vực trong phiên bản này ({selected.zones.length})</h3>
-      {!selected.zones.length && <p>Chưa ghi nhận khu vực trong phiên bản này.</p>}
-      <ul className="consultation-survey__zone-list">{selected.zones.map((zone, index) =>
-        <SurveyZoneSummary key={zone.id ?? index} zone={zone} />)}</ul>
-      {otherZones.length > 0 && <aside className="survey-other-zones">
-        <h4>Khu vực hiện tại chưa có tên trong phiên bản này ({otherZones.length})</h4>
-        <ul>{otherZones.map(zone => <li key={zone.id}>{zone.name}</li>)}</ul>
-      </aside>}
-      {selected.images?.length > 0 && <h3>Ảnh khảo sát ({selected.images.length})</h3>}
-      <EvidenceImages vietnamese images={selected.images} />
-    </section>}
+    {editable ? detail : selected && <ManagementDialog className="survey-version-dialog"
+      title={`Chi tiết khảo sát · Phiên bản ${selected.revision}`}
+      description={[selected.farmName, selected.createdAt && displayTime(selected.createdAt)].filter(Boolean).join(' · ')}
+      fallbackFocusRef={triggerRef} onClose={() => setSelected(null)}>
+      {detail}
+    </ManagementDialog>}
     {(!query.error || query.data) && <DataTable vietnamese caption="Các phiên bản khảo sát" loading={query.loading} rows={query.data?.items ?? []} columns={[
       { key: 'revision', header: 'Phiên bản' }, { key: 'farmName', header: 'Nông trại' }, { key: 'createdAt', header: 'Ngày ghi nhận', render: displayTime },
-      { key: 'action', header: 'Thao tác', render: (_, row) => <button className="app-ui-button" disabled={pending || readingImages} onClick={() => open(row.id)}>Xem phiên bản {row.revision}</button> },
+      { key: 'action', header: 'Thao tác', render: (_, row) => <button className="app-ui-button" aria-haspopup={editable ? undefined : "dialog"}
+        disabled={pending || readingImages} onClick={event => { triggerRef.current = event.currentTarget; open(row.id) }}>Xem phiên bản {row.revision}</button> },
     ]} footer={(query.data?.pagination?.totalItems ?? 0) > 0 && <TablePagination page={page} totalPages={query.data?.pagination?.totalPages} pageSize={query.data?.pagination?.pageSize} totalItems={query.data?.pagination?.totalItems} onPageChange={setPage} disabled={query.loading} label="Phân trang các phiên bản khảo sát" />} />}
   </SectionCard>
 }
