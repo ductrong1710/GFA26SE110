@@ -1442,3 +1442,9 @@ Thay thế yêu cầu ACK ESP trực tiếp cho kiểm thử bay lắp mới MF0
 ### BE-01 — Liên kết lịch sử hợp đồng
 
 Chỉ ghi nhận mẫu đã sử dụng khi một tài liệu duy nhất còn hiệu lực có PDF khớp SHA-256 và liên kết tới đúng khoản cọc đã xác minh của phương án. Không suy ra phiên bản theo ngày tạo hoặc cấu hình hiện hành. Chỉ gắn chính sách cho mẫu khi mọi tài liệu dùng mẫu đều đủ bằng chứng và các khoản cọc cùng tham chiếu một chính sách. NULL biểu thị chưa xác minh. Không tính lại tiền, thay tài liệu hay thay đổi quyết định giữ cọc.
+
+### BE-02 — Dữ liệu trong mẫu Word
+
+Mẫu lấy thông tin doanh nghiệp và điều khoản từ phiên bản mới nhất, tỷ lệ từ chính sách hiện hành. Mỗi trường có đúng một tag. Năm trường doanh nghiệp là sf_company, sf_address, sf_tax_id, sf_representative và sf_contact. Chỉ sf_deposit_rate cung cấp tỷ lệ từ 0,01% đến 100%, bắt buộc dấu phần trăm, tối đa hai chữ số thập phân. Không lấy số liệu từ sf_terms.
+
+Nội dung sf_terms giữ thứ tự đoạn và văn bản, quy về xuống dòng LF khi đọc. Áp dụng lại quy tắc kiểm tra thông tin doanh nghiệp, ReadForPublication và HasForfeiture. Nếu phiên bản hiện tại có quy định giữ cọc đã được nhận diện, từ chối nội dung mới làm mất nhận diện. Không đổi chính sách hủy hoặc hoàn tiền.

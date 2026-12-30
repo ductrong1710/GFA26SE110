@@ -253,7 +253,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
     private Task<int> LockTermsAsync(CancellationToken ct) =>
         db.Database.ExecuteSqlRawAsync("LOCK TABLE rental_terms_versions IN SHARE ROW EXCLUSIVE MODE", ct);
 
-    private async Task<int> InsertTermsAsync(int user, TermsInput input, CancellationToken ct)
+    private (string TaxId, string Terms) ValidateTerms(TermsInput input)
     {
         var fields = new (string Key, string Label, string? Value, int MaxLength)[]
         {
@@ -283,6 +283,12 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         var terms = input.Terms.Trim();
         if (RentalTermsContent.ReadForPublication(terms, out var error) is null)
             throw new ValidationException([new ValidationFailure("terms", error!)]);
+        return (taxId!, terms);
+    }
+
+    private async Task<int> InsertTermsAsync(int user, TermsInput input, CancellationToken ct)
+    {
+        var (taxId, terms) = ValidateTerms(input);
         var version = new RentalTermsVersion
         {
             Company = input.Company.Trim(), Address = input.Address.Trim(), TaxId = taxId!,

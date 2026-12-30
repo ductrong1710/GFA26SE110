@@ -3738,3 +3738,11 @@ Khi nâng cấp từ TrimUnusedEntityFields, người vận hành kiểm tra l�
 BE-01 chỉ đối chiếu dữ liệu tại thời điểm chạy migration. Việc chốt đồng thời mẫu và chính sách cho khoản cọc mới còn PENDING. Trong thời gian chuyển tiếp, các đường ghi cũ có thể tạo bản ghi chưa có liên kết. Cần đối chiếu lại trước khi chuyển sang dùng các liên kết để phát hành tài liệu.
 
 TESTED trên PostgreSQL 18 cách ly bằng RentalVersionMigrationTests. Kiểm tra nâng và hạ schema, dữ liệu CropFlex, hồ sơ đã nghiệm thu và xác minh số dư nhưng chưa kích hoạt, PDF và chứng từ qua HTTP. Bỏ qua tài liệu bị thu hồi, sai hash hoặc còn thiếu. Chưa áp dụng migration lên Development.
+
+## BE-02 — Tạo và đọc mẫu Word
+
+IMPLEMENTED ở Backend. Admin cần có điều khoản và chính sách cọc hiện hành. Backend đọc cả hai trong một truy vấn, tạo DOCX trong bộ nhớ với sáu ô văn bản và một vùng điều khoản nhiều đoạn. Người soạn sửa trực tiếp trong từng vùng, giữ nguyên nhãn, nhập số Điều và số khoản bằng văn bản. Không cần bật thẻ Developer. Khi đọc, chỉ chấp nhận mẫu .docx tối đa 2 MiB, tối đa 128 mục ZIP và 12 MiB sau giải nén. Từ chối mẫu thiếu hoặc trùng tag, tài liệu hỏng, nội dung nhúng, đánh số tự động trong đoạn, thay đổi chưa duyệt và nội dung ngoài cấu trúc hỗ trợ. Không lưu tệp hoặc tạo phiên bản.
+
+PENDING cho bước tiếp theo. BE-03 cung cấp API xem trước. BE-04 xử lý phát hành đồng bộ. Trước đó, hai cấu hình hiện hành vẫn được quản lý độc lập.
+
+TESTED bằng RentalTemplateDocxTests trên PostgreSQL cách ly, với giao dịch chỉ đọc sau bước chuẩn bị dữ liệu. Đối chiếu đủ bảy trường, thay tỷ lệ, thay thông tin doanh nghiệp, thêm và bớt Điều, mất nhận diện giữ cọc, lỗi cấu trúc, tệp hỏng và giới hạn đầu vào. Mẫu kiểm chứng từ dữ liệu hiện hành đã mở bằng Microsoft Word 16.0 và đọc lại thành công sau khi sửa tỷ lệ trên bản sao.

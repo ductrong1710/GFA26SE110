@@ -2434,3 +2434,7 @@ GET device-setup bổ sung checks[].code = piManagedEsp (WAITING hoặc SUCCESS)
 The nullable links on RentalDeposit and RentalTermsVersion are internal persistence fields.
 GET /api/electronic-rentals/terms and the version detail keep their existing response shape.
 The manual write endpoints remain available. This migration adds no Word import endpoint.
+
+### BE-02 — Word template processing
+
+ElectronicRentalRepository.ExportTemplateAsync and ReadTemplateAsync are Admin-only backend methods. Neither creates an HTTP route, persists the DOCX, publishes a version or changes the existing manual endpoints. Preview and publication APIs remain pending.

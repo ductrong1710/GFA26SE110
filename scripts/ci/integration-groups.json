@@ -534,6 +534,15 @@
       "sourceCases": 9
     },
     {
+      "name": "FarmMonitoring.IntegrationTests.RentalTemplateDocxTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.RentalTemplateDocxTests"
+      ],
+      "weight": 140,
+      "sourceCases": 12
+    },
+    {
       "name": "FarmMonitoring.IntegrationTests.RentalVersionMigrationTests",
       "collection": "PostgreSQL Auth",
       "classes": [
