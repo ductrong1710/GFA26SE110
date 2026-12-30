@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { installedSensors } from '../src/features/farms/utils/sensorPositions.js'
+import { installedSensors, operationalView } from '../src/features/farms/utils/sensorPositions.js'
 
 const nodes = [{ id: 1, zoneId: 5, latitude: 10, longitude: 106 }]
 const installedSensor = { setupId: 25, latitude: 10.001, longitude: 106.002 }
@@ -23,4 +23,21 @@ test('missing, out-of-scope or invalid positions never fall back to gateway coor
     { ...channel, installedSensor: { ...installedSensor, latitude: null } },
     { ...channel, installedSensor: { ...installedSensor, longitude: 190 } },
   ]), [])
+})
+
+test('operational cards keep each sensor and its live channels separate from acceptance samples', () => {
+  const gateways = [{ ...nodes[0], name: 'Sensor Gateway', isActive: true, status: 'OFFLINE' }]
+  const channels = [channel, { ...channel, id: 12, installedSensor: { ...installedSensor, setupId: 26 } },
+    { id: 13, sensorNodeId: 1 }]
+  const catalog = { sensorNodes: gateways, sensorTypes: [], sensorChannels: channels }
+  const view = operationalView({}, [], catalog, installedSensors(gateways, channels), new Map([[12, { value: 0 }]]))
+  const [gateway, first, second, missing] = view.devices
+  assert.equal(gateway.deploymentRole, 'SENSOR_GATEWAY')
+  assert.equal(first.latestReadings[0].value, undefined)
+  assert.equal(second.latestReadings[0].value, 0)
+  assert.equal(second.latestReadings[0].id, 12)
+  assert.equal(missing.positionConfirmed, false)
+  assert.equal(missing.unlocatedChannels, true)
+  assert.equal(view.wiring[1].sensorSerialId, second.serialId)
+  assert.equal(view.wiring[1].gatewaySerialId, gateway.serialId)
 })

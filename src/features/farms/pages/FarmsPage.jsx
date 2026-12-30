@@ -1,7 +1,7 @@
 import { sensorType } from '../../../shared/utils/mapColors.js'
 import { positiveRouteNumber } from '../../../shared/utils/routeParams'
 import Breadcrumb from '../../../shared/components/Breadcrumb'
-import { hasPosition, installedSensors } from '../utils/sensorPositions'
+import { hasPosition, installedSensors, operationalView } from '../utils/sensorPositions'
 import FarmAccess from '../components/FarmAccess'
 import FarmSurveys from '../components/FarmSurveys'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -11,6 +11,7 @@ import { PERMISSIONS } from '../../../app/config/permissions'
 import { ROLES } from '../../../app/config/roles'
 import { PageHeader, PageTitle, SectionCard, EmptyState, StatusBadge, DataTable, TablePagination } from '../../../shared/ui'
 import ApiState from '../../../shared/components/ApiState'
+import FarmLiveOverview from '../components/FarmLiveOverview'
 import FarmZoneMap from '../components/FarmZoneMap'
 import { useAnalytics } from '../../monitoring/hooks/useAnalytics'
 import { ANALYTICS_DEFAULT_RANGE, selectAnalytics, formatMetric, readingThreshold } from '../../monitoring/api/analytics'
@@ -53,7 +54,8 @@ export default function FarmsPage() {
     setSearchParams(previous => {
       const next = new URLSearchParams(previous)
       next.set('farmId', String(farm.id))
-      next.set('zoneId', String(id))
+      if (id === '') next.delete('zoneId')
+      else next.set('zoneId', String(id))
       return next
     }, { replace: true, state: { preserveScroll: true } })
   }, [farm, setSearchParams])
@@ -122,7 +124,10 @@ export default function FarmsPage() {
         </div>
         {farm.boundaryReference && <p className="farm-boundary-note">Ranh giới khảo sát chỉ mang tính tham khảo, chưa được kích hoạt.</p>}
         {can(PERMISSIONS.INCIDENTS_CREATE) && farm.isActive && <Link to={'/app/device-incidents/new?farmId=' + farm.id}>Báo sự cố tại nông trại</Link>}
-        <div className="farm-monitoring-layout">
+        {administrator && farmNodes.length > 0 ? <FarmLiveOverview key={farm.id}
+          view={operationalView(farm, farmZones, analyticsQuery.data, sensors, latestByChannel)}
+          query={analyticsQuery} selectedZone={searchParams.has('zoneId') ? String(zone?.id ?? '') : ''}
+          onSelect={handleZoneSelect} /> : <div className="farm-monitoring-layout">
           <section className="farm-monitoring-panel" aria-label="Dữ liệu cảm biến theo Zone">
             <div className="farm-monitoring-panel__header"><div><h3>Zone và cảm biến</h3><p>Chọn một Zone để lọc thiết bị và số đo mới nhất.</p></div>
               <button type="button" className="app-ui-button" disabled={analyticsQuery.loading} onClick={analyticsQuery.reload}>Làm mới</button></div>
@@ -183,7 +188,7 @@ export default function FarmsPage() {
               nodeDetails={nodeDetails} recenterToFarm showZonePicker={false} monitoring onSelectNode={setActiveNodeId}
               activeNodeId={activeNodeId} pointFocusRequest={pointFocusRequest} focusZoneRequest={zoneFocusRequest} key={farm.id} />
           </section>
-        </div>
+        </div>}
       </SectionCard>
       {administrator && can(PERMISSIONS.INSTALLATIONS_REVIEW) && <SectionCard title="Báo cáo lắp đặt của KTV" description="Xem, đối chiếu và xử lý báo cáo kỹ thuật viên đã gửi cho nông trại này."
         actions={<Link className="app-ui-button" to={`/app/installation-reports?search=${encodeURIComponent(farm.name)}`}>Mở danh sách báo cáo</Link>}>
