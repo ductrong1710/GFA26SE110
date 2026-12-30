@@ -1,4 +1,7 @@
+import { sensorType } from '../../../shared/utils/mapColors.js'
 import { positiveRouteNumber } from '../../../shared/utils/routeParams'
+import Breadcrumb from '../../../shared/components/Breadcrumb'
+import { hasPosition, installedSensors } from '../utils/sensorPositions'
 import FarmAccess from '../components/FarmAccess'
 import FarmSurveys from '../components/FarmSurveys'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -6,7 +9,7 @@ import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../../app/providers/AuthContext'
 import { PERMISSIONS } from '../../../app/config/permissions'
 import { ROLES } from '../../../app/config/roles'
-import { PageHeader, SectionCard, EmptyState, StatusBadge, DataTable, TablePagination } from '../../../shared/ui'
+import { PageHeader, PageTitle, SectionCard, EmptyState, StatusBadge, DataTable, TablePagination } from '../../../shared/ui'
 import ApiState from '../../../shared/components/ApiState'
 import FarmZoneMap from '../components/FarmZoneMap'
 import { useAnalytics } from '../../monitoring/hooks/useAnalytics'
@@ -28,6 +31,7 @@ export default function FarmsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedFarmId = Number(searchParams.get('farmId'))
   const [activeNodeId, setActiveNodeId] = useState(null)
+  const [pointFocusRequest, setPointFocusRequest] = useState(0)
   const [zoneFocusRequest, setZoneFocusRequest] = useState(0)
   const { farms, zones } = farmWorkspace
   const selectedFarmId = searchParams.has('farmId') ? requestedFarmId : administrator ? null : currentFarm.id
@@ -39,6 +43,9 @@ export default function FarmsPage() {
   }, [searchParams, farm, currentFarm.id, selectFarm])
   const analyticsQuery = useAnalytics(farm?.id)
   const farmNodes = useMemo(() => analyticsQuery.data?.sensorNodes ?? [], [analyticsQuery.data?.sensorNodes])
+  const sensors = useMemo(() => installedSensors(farmNodes, analyticsQuery.data?.sensorChannels),
+    [farmNodes, analyticsQuery.data?.sensorChannels])
+  const points = useMemo(() => [...farmNodes, ...sensors], [farmNodes, sensors])
   const zoneNodes = useMemo(() => farmNodes.filter(({ zoneId }) => zoneId === zone?.id), [farmNodes, zone?.id])
   const handleZoneSelect = useCallback(id => {
     setActiveNodeId(null)
@@ -48,7 +55,7 @@ export default function FarmsPage() {
       next.set('farmId', String(farm.id))
       next.set('zoneId', String(id))
       return next
-    }, { replace: true })
+    }, { replace: true, state: { preserveScroll: true } })
   }, [farm, setSearchParams])
   useEffect(() => {
     if (activeNodeId == null) return
@@ -64,7 +71,15 @@ export default function FarmsPage() {
     ...(analyticsQuery.range ?? ANALYTICS_DEFAULT_RANGE), farmId: farm.id, zoneId: '', typeId: '',
   }) : null, [analyticsQuery.data, analyticsQuery.range, farmWorkspace, farm])
   const latestByChannel = useMemo(() => new Map((analytics?.latest ?? []).map(reading => [reading.sensorChannelId, reading])), [analytics?.latest])
-  const nodeDetails = useMemo(() => Object.fromEntries(farmNodes.map(node => [node.id, (analytics?.latest ?? []).filter(reading => reading.node.id === node.id)])), [farmNodes, analytics?.latest])
+  const nodeDetails = useMemo(() => Object.fromEntries(points.map(point => [point.id, point.channelIds
+    ? point.channelIds.map(id => latestByChannel.get(id)).filter(Boolean)
+    : (analytics?.latest ?? []).filter(reading => reading.node.id === point.id)])), [points, analytics?.latest, latestByChannel])
+  function focusPoint(id) {
+    setActiveNodeId(id)
+    setPointFocusRequest(value => value + 1)
+    if (window.matchMedia('(max-width: 1050px)').matches)
+      document.querySelector('.farm-monitoring-map')?.scrollIntoView({ block: 'start' })
+  }
   const pageSize = 8
   const totalPages = Math.max(1, Math.ceil(farms.length / pageSize))
   const page = Math.min(positiveRouteNumber(searchParams.get('page'), 1), totalPages)
@@ -86,8 +101,11 @@ export default function FarmsPage() {
       to={'/app/farms?farmId=' + item.id + (page > 1 ? '&page=' + page : '')} onClick={() => setActiveNodeId(null)}>Xem chi tiết</Link> },
   ]
   return <div className="app-ui farms-page">
-    <PageHeader eyebrow={farm ? 'CHI TIẾT NÔNG TRẠI' : 'DANH MỤC NÔNG TRẠI'} title={detail ? farm.name : list.label} breadcrumbs={detail ? [list] : undefined}
-      description={farm ? 'Thông tin ranh giới, khu vực canh tác và báo cáo của nông trại đã chọn.' : 'Tra cứu danh sách nông trại; chọn một dòng để xem bản đồ, khu vực và báo cáo.'} />
+    {farm ? <>
+      {detail && <Breadcrumb parents={[list]} current={farm.name} />}
+      <PageTitle className="app-ui-sr-only">{farm.name}</PageTitle>
+    </> : <PageHeader eyebrow="DANH MỤC NÔNG TRẠI" title={list.label}
+      description="Tra cứu danh sách nông trại; chọn một dòng để xem bản đồ, khu vực và báo cáo." />}
     {(!administrator || !farm) && <SectionCard title="Danh sách nông trại" description={`${farms.length} nông trại · ${zones.length} khu vực`}>
       <DataTable vietnamese caption="Danh sách nông trại" columns={farmColumns} rows={farms.slice((page - 1) * pageSize, page * pageSize)}
         footer={farms.length > 0 && <TablePagination page={page} totalPages={totalPages} pageSize={pageSize}
@@ -122,22 +140,29 @@ export default function FarmsPage() {
                   document.getElementById(`farm-zone-tab-${nextZone.id}`)?.focus()
                 }}>
                 <span><strong>{item.name}</strong><small>{item.areaHectares == null ? 'Chưa rõ diện tích' : `${item.areaHectares.toLocaleString('vi-VN', { maximumFractionDigits: 4 })} ha`}</small></span>
-                <span className="farm-zone-tabs__count">{farmNodes.filter(node => node.zoneId === item.id).length}</span>
+                <span className="farm-zone-tabs__count">{points.filter(node => node.zoneId === item.id).length}</span>
               </button>)}
               {!farmZones.length && <EmptyState title="Chưa có Zone" description="Các khu vực khảo sát và lắp đặt sẽ xuất hiện tại đây." />}
             </div>
             <ApiState vietnamese {...analyticsQuery} />
             {zone && <div className="farm-zone-reading-list" role="tabpanel" id={`farm-zone-panel-${zone.id}`} aria-labelledby={`farm-zone-tab-${zone.id}`} aria-label={`Cảm biến tại ${zone.name}`}>
-              <div className="farm-zone-reading-list__title"><div><h4>{zone.name} · {zoneNodes.length} thiết bị</h4><p>{zone.description || 'Thông tin cảm biến và số đo mới nhất'}</p></div>
+              <div className="farm-zone-reading-list__title"><div><h4>{zone.name} · {points.filter(point => point.zoneId === zone.id).length} thiết bị</h4><p>{zone.description || 'Thông tin cảm biến và số đo mới nhất'}</p></div>
                 <span>{zoneNodes.filter(({ isActive, status }) => isActive && status === 'ONLINE').length} trực tuyến</span></div>
               {can(PERMISSIONS.INCIDENTS_CREATE) && farm.isActive && <Link to={`/app/device-incidents/new?farmId=${farm.id}&zoneId=${zone.id}`}>Báo sự cố tại khu vực</Link>}
               {analytics && zoneNodes.length > 0 && zoneNodes.map(node => {
+                const attached = sensors.filter(sensor => sensor.gatewayId === node.id)
                 const channels = analyticsQuery.data?.sensorChannels.filter(channel => channel.sensorNodeId === node.id) ?? []
                 return <article id={`farm-sensor-card-${node.id}`} className={`farm-sensor-reading-card${node.id === activeNodeId ? ' is-focused' : ''}`} key={node.id}>
                   <header><div><strong>{node.name || node.deviceCode}</strong><small>{node.deviceCode}</small></div>
                     <div className="farm-sensor-reading-card__actions"><StatusBadge status={!node.isActive ? 'INFO' : node.status === 'ONLINE' ? 'SUCCESS' : node.status === 'OFFLINE' ? 'WARNING' : 'INFO'} label={!node.isActive ? 'Đã tắt' : node.status === 'ONLINE' ? 'Trực tuyến' : node.status === 'OFFLINE' ? 'Mất kết nối' : 'Chưa xác định'} />
-                      {node.latitude != null && node.longitude != null && Number.isFinite(Number(node.latitude)) && Number.isFinite(Number(node.longitude)) && <button type="button" className="farm-sensor-focus-button" onClick={() => setActiveNodeId(node.id)}>Xem trên bản đồ</button>}</div></header>
-                  {(node.latitude == null || node.longitude == null || !Number.isFinite(Number(node.latitude)) || !Number.isFinite(Number(node.longitude))) && <p className="farm-sensor-reading-card__empty">Chưa có vị trí lắp đặt được Admin duyệt.</p>}
+                      {hasPosition(node) && <button type="button" className="farm-sensor-focus-button" onClick={() => focusPoint(node.id)}>Xem trên bản đồ</button>}</div></header>
+                  {!hasPosition(node) && <p className="farm-sensor-reading-card__empty">Chưa có vị trí lắp đặt được Admin duyệt.</p>}
+                  {!attached.length && sensorType(node) === 'Sensor Gateway' && <p className="farm-sensor-reading-card__empty">Chưa có tọa độ riêng được duyệt cho cảm biến kết nối với bộ thu này.</p>}
+                  {attached.map(sensor => <div key={sensor.id} id={`farm-sensor-card-${sensor.id}`}
+                    className={`farm-installed-sensor${activeNodeId === sensor.id ? ' is-focused' : ''}`}>
+                    <div><strong>{sensor.name}</strong><small>{sensor.latitude}, {sensor.longitude}</small></div>
+                    <button type="button" className="farm-sensor-focus-button" onClick={() => focusPoint(sensor.id)}>Xem vị trí cảm biến</button>
+                  </div>)}
                   {channels.length ? channels.map(channel => {
                     const reading = latestByChannel.get(channel.id)
                     const type = analyticsQuery.data?.sensorTypes.find(item => item.id === channel.sensorTypeId)
@@ -154,9 +179,9 @@ export default function FarmsPage() {
           </section>
           <section className="farm-monitoring-map" aria-label="Bản đồ ranh giới và thiết bị nông trại">
             <div className="farm-monitoring-map__header"><div><h3>Bản đồ nông trại</h3><p>Ranh giới Farm, Zone và vị trí lắp thiết bị.</p></div><span>{farmZones.length} Zone</span></div>
-            <FarmZoneMap farm={farm} zones={farmZones} selectedZoneId={zone?.id} onSelect={handleZoneSelect} nodes={farmNodes}
+            <FarmZoneMap farm={farm} zones={farmZones} selectedZoneId={zone?.id} onSelect={handleZoneSelect} nodes={points}
               nodeDetails={nodeDetails} recenterToFarm showZonePicker={false} monitoring onSelectNode={setActiveNodeId}
-              activeNodeId={activeNodeId} focusZoneRequest={zoneFocusRequest} key={farm.id} />
+              activeNodeId={activeNodeId} pointFocusRequest={pointFocusRequest} focusZoneRequest={zoneFocusRequest} key={farm.id} />
           </section>
         </div>
       </SectionCard>

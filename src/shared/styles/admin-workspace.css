@@ -93,6 +93,14 @@
 .farm-monitoring-map__source { margin: 8px 0 0; color: var(--ui-muted); font-size: 11px; line-height: 1.4; }
 .farm-monitoring-map .boundary-map { height: clamp(650px, 75vh, 800px); border: 1px solid #dbe4de; border-radius: 10px; background: #edf2ed; }
 .farm-monitoring-map__leaflet { z-index: 0; }
+.farm-installed-sensor { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 10px; background: #eff5f1; border-radius: 8px; }
+.farm-installed-sensor strong, .farm-installed-sensor small { display: block; overflow-wrap: anywhere; }
+.farm-installed-sensor small { font-size: 12px; color: var(--ui-muted); }
+.farm-installed-sensor.is-focused { outline: 2px solid var(--ui-primary); }
+.farm-monitoring-map .farm-device-pin { display: grid; place-items: center; background: white; border: 2px solid var(--pin-ring, white); border-radius: 50%; box-shadow: 0 2px 6px #0007; }
+.farm-device-pin span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: 10px; font-weight: 800; color: white; text-shadow: 0 1px 3px #000a; }
+.farm-monitoring-map .farm-device-pin:is(.is-focused, :focus-visible) { outline: 3px solid white; box-shadow: 0 0 0 6px #155c43; }
+.farm-monitoring-map .farm-sensor-popup .leaflet-popup-content { max-width: min(300px, 60vw); overflow-wrap: anywhere; }
 .farm-monitoring-map__empty { position: absolute; inset: 50% auto auto 50%; z-index: 400; display: grid; gap: 5px; width: min(340px, calc(100% - 36px)); padding: 16px 18px; transform: translate(-50%, -50%); border: 1px solid #d9e6dd; border-radius: 12px; background: rgb(255 255 255 / 95%); box-shadow: 0 8px 24px rgb(20 44 32 / 12%); color: var(--ui-text); text-align: center; }
 .farm-monitoring-map__empty span { color: var(--ui-muted); font-size: 12px; line-height: 1.5; }
 .farm-monitoring-map__legend { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 17px; padding-top: 12px; max-height: 116px; overflow-y: auto; }
@@ -101,7 +109,7 @@
 .farm-map-legend__sensor { width: 10px !important; height: 10px !important; border: 2px solid #fff !important; border-radius: 50% !important; box-shadow: 0 0 0 1px #73857c; }
 .farm-monitoring-map .leaflet-tooltip.farm-zone-map-label { padding: 4px 8px; border: 1px solid #dce8df; border-radius: 999px; background: rgb(255 255 255 / 94%); color: #176346; font-size: 12px; font-weight: 700; box-shadow: 0 2px 8px rgb(0 0 0 / 15%); }
 .farm-monitoring-map .leaflet-tooltip.farm-zone-map-label::before { display: none; }
-.farm-monitoring-map .farm-map-sensor-card { display: grid; gap: 8px; min-width: 250px; color: #22352b; }
+.farm-monitoring-map .farm-map-sensor-card { display: grid; gap: 8px; min-width: 0; color: #22352b; }
 .farm-map-sensor-card__heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .farm-map-sensor-card__heading strong { max-width: 205px; font-size: 14px; }
 .farm-map-sensor-card__heading > span { flex: 0 0 auto; padding: 4px 8px; border-radius: 999px; background: #e8f5eb; color: #16743a; font-size: 10px; font-weight: 700; }
