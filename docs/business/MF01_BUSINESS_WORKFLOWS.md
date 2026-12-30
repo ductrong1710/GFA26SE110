@@ -3811,7 +3811,7 @@ Edge kết nối API thử và PostgreSQL tạm. rental-terms-postgres.spec.js k
 
 ## Vị trí cảm biến trên bản đồ nông trại
 
-Người có quyền xem kênh của thiết bị mở Nông trại và khu vực, chọn nông trại và Zone, rồi chọn Xem vị trí cảm biến. GW là bộ thu, CB là cảm biến. Các kênh cùng một lần lắp cảm biến dùng chung một điểm. Thao tác chỉ đọc, không đổi trạng thái thiết bị hay hợp đồng.
+Người có quyền xem kênh của thiết bị mở Nông trại và khu vực, chọn nông trại và Zone, rồi chọn Xem vị trí cảm biến. Bản đồ Admin dùng chấm vàng cho bộ thu và màu theo loại cho từng cảm biến. Vị trí bộ thu lấy từ lần lắp còn hiệu lực của gateway đã đăng ký trong cùng Zone, vì tọa độ nút đo có thể trùng một cảm biến. Các kênh cùng một lần lắp cảm biến dùng chung một điểm. Thao tác chỉ đọc, không đổi trạng thái thiết bị hay hợp đồng.
 
 Cảm biến phải có tọa độ, còn liên kết với kênh và thuộc cùng bộ thu và Zone. Công việc lắp đặt đã được duyệt hoặc thiết bị đã gắn với hợp đồng được kích hoạt. Admin cũng xem được vị trí sau nghiệm thu khi chờ xác nhận hợp đồng hoặc thanh toán số dư. Màn hình nông trại lấy số đo vận hành theo kênh trong 12 giờ gần nhất và tra cứu lịch sử theo thời gian, không dùng số đo mẫu nghiệm thu. Khi thiếu tọa độ hoặc liên kết đã được giải phóng, hệ thống không dùng vị trí bộ thu thay thế. Thiết bị mất kết nối vẫn có thể có vị trí đã ghi nhận.
 

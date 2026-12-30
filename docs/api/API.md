@@ -383,6 +383,8 @@ GET    /api/sensor-channels/{id}/threshold
 PUT    /api/sensor-channels/{id}/threshold
 ```
 
+GET `/api/sensor-nodes` includes an optional `installedGateway` with the registered gateway’s setup ID, name, serial and coordinates from its current installation in the same zone. Use it to map the physical gateway. The logical node coordinates may match a probe.
+
 Each item returned by GET `/api/sensor-nodes/{sensorNodeId}/channels` may include `installedSensor` with `setupId`, `name`, `serial`, `latitude` and `longitude`. Channels sharing a physical sensor share its setup ID. This read-only position requires a non-released sensor binding, setup and serial in the node's zone, coordinates, and either an approved installation job or an activated rental linked to the setup. Farm administrators can also see positions after acceptance while awaiting contract confirmation or rental balance. Treat a missing or null value as unavailable. Node coordinates remain the node's own position.
 
 ---

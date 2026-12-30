@@ -48,9 +48,26 @@ public sealed class SensorRepository(AppDbContext db, TimeProvider clock) : ISen
             .Select(x => new SensorTypeResponse(x.Id, x.Code, x.Name, x.Unit, x.Description)).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }
+    private IQueryable<InstallationDeviceSetup> LocatedSetups(bool isAdministrator) =>
+        db.Set<InstallationDeviceSetup>().Where(setup => setup.ReleasedAt == null && setup.StockSerial.ReleasedAt == null &&
+            setup.ZoneId != null && setup.Latitude != null && setup.Longitude != null &&
+            (db.Set<InstallationStockReport>().Any(report => report.Id == setup.StockSerial.ReportId &&
+                (report.Job.Status == InstallationJobStatus.APPROVED ||
+                 isAdministrator && (report.Job.Status == InstallationJobStatus.AWAITING_RENTAL_BALANCE ||
+                                     report.Job.Status == InstallationJobStatus.AWAITING_CONTRACT_CONFIRMATION))) ||
+             db.Set<RentalInstalledSerial>().Any(serial => serial.SetupId == setup.Id &&
+                db.Set<ElectronicRentalZone>().Any(zone => zone.Id == serial.RentalZoneId &&
+                    zone.ZoneId == setup.ZoneId && zone.Rental.ActivatedAt != null))));
+
     public async Task<PagedResult<SensorNodeResponse>> ListNodesAsync(SensorNodeQuery query, FarmAccessScope scope, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
+        // A logical node may carry the coordinates of one of its probes.
+        var gateways = from registration in db.GatewaySensorRegistrations
+                       join setup in LocatedSetups(scope.IsAdministrator) on registration.SensorGatewayId equals setup.GatewayId
+                       where registration.RevokedAt == null && registration.SensorGateway.GatewayType == "SENSOR_GATEWAY"
+                       select new { registration.SensorNodeId, setup.ZoneId, setup.Id, setup.StockSerial.Device.DeviceCode,
+                           registration.SensorGateway.Name, setup.Latitude, setup.Longitude };
         var pending = FarmAccessQuery.PendingExpansionZoneIds(db);
         var rows = db.SensorNodes.AsNoTracking().ForFarms(db, scope, x => x.Zone.FarmId).Where(x => !pending.Contains(x.ZoneId));
         if (!scope.IsAdministrator)
@@ -72,25 +89,19 @@ public sealed class SensorRepository(AppDbContext db, TimeProvider clock) : ISen
                 x.LocalX, x.LocalY, x.LastSeenAt, x.BatteryPercent, x.IsActive, x.CreatedAt, x.UpdatedAt, x.SerialNumber, x.Manufacturer, x.CommissionedAt, x.WarrantyUntil, x.WarrantyNotes, x.Zone.FarmId,
                 db.RentalDeviceAssignments.Where(r => r.SensorNodeId == x.Id && r.ReturnedAt == null && r.Contract.Status != RentalStatus.ENDED)
                     .Select(r => new EquipmentRental(r.Contract.FarmId, r.Contract.StartAt, r.Contract.EndAt,
-                        r.Contract.Status == RentalStatus.ACTIVE && r.Contract.EndAt <= now ? "EXPIRED" : r.Contract.Status.ToString())).FirstOrDefault())).ToArrayAsync(ct);
+                        r.Contract.Status == RentalStatus.ACTIVE && r.Contract.EndAt <= now ? "EXPIRED" : r.Contract.Status.ToString())).FirstOrDefault(),
+                gateways.Where(g => g.SensorNodeId == x.Id && g.ZoneId == x.ZoneId).OrderByDescending(g => g.Id)
+                    .Select(g => new InstalledSensorPosition(g.Id, g.Name, g.DeviceCode, g.Latitude!.Value, g.Longitude!.Value))
+                    .FirstOrDefault())).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }
     public async Task<PagedResult<SensorChannelResponse>> ListChannelsAsync(int nodeId, PageQuery query, bool isAdministrator, CancellationToken ct)
     {
         // A single physical sensor may supply several channels on the same gateway.
         var positions = from binding in db.Set<InstallationChannelBinding>()
-                        join setup in db.Set<InstallationDeviceSetup>() on binding.SetupId equals setup.Id
+                        join setup in LocatedSetups(isAdministrator) on binding.SetupId equals setup.Id
                         join product in db.Set<InventoryDeviceType>() on setup.StockSerial.Device.ProductId equals product.Id
-                        where binding.ReleasedAt == null && setup.ReleasedAt == null && setup.StockSerial.ReleasedAt == null &&
-                              setup.SensorNodeId == nodeId && setup.ZoneId != null && product.DeploymentRole == "SENSOR" &&
-                              setup.Latitude != null && setup.Longitude != null &&
-                              (db.Set<InstallationStockReport>().Any(report => report.Id == setup.StockSerial.ReportId &&
-                                  (report.Job.Status == InstallationJobStatus.APPROVED ||
-                                   isAdministrator && (report.Job.Status == InstallationJobStatus.AWAITING_RENTAL_BALANCE ||
-                                                       report.Job.Status == InstallationJobStatus.AWAITING_CONTRACT_CONFIRMATION))) ||
-                               db.Set<RentalInstalledSerial>().Any(serial => serial.SetupId == setup.Id &&
-                                  db.Set<ElectronicRentalZone>().Any(zone => zone.Id == serial.RentalZoneId &&
-                                      zone.ZoneId == setup.ZoneId && zone.Rental.ActivatedAt != null)))
+                        where binding.ReleasedAt == null && setup.SensorNodeId == nodeId && product.DeploymentRole == "SENSOR"
                         select new { binding.SensorChannelId, setup.ZoneId, setup.Id, product.Title, setup.StockSerial.Device.DeviceCode, setup.Latitude, setup.Longitude };
         var rows = db.SensorChannels.AsNoTracking().Where(x => x.SensorNodeId == nodeId && x.PendingRentalSupplementId == null && x.PendingCropConversionId == null);
         if (!string.IsNullOrWhiteSpace(query.Search))
