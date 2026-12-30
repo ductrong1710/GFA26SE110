@@ -1041,3 +1041,45 @@ Pi gửi riêng `sensor-presence` cho từng lô ESP đã xác thực gần đâ
 ## MF01 — Xác nhận ESP8266 qua Raspberry Pi khi kiểm thử bay
 
 IMPLEMENTED trong mã BE cho lắp mới qua Pi. Thay yêu cầu ACK ESP trực tiếp bằng kiểm tra ACK cụm của Pi và biên nhận APPLIED khớp thiết bị, firmware, phiên bản và hash khi đánh giá phiên bay và báo cáo. Không tự ghi SensorGatewayAcknowledgedAt. Dữ liệu mẫu không xác nhận bay. PENDING: nhóm Pi xác minh polling installation-tests và gửi events của phiên bay thật, thử cả phiên đúng và biên nhận sai hash. UNVERIFIED trên phần cứng.
+
+## MF02 — Lịch sử đo theo công việc, báo cáo và lượt nghiệm thu
+
+**FE đã triển khai** bản đồ, bộ lọc phạm vi, nhóm Gateway, thẻ cảm biến và biểu đồ theo đại lượng. Nguồn điểm nằm trong `installationReadings.js`. Hiện chỉ lọc các điểm đã tải. Một điểm không đại diện cho cả ngày. Thống kê tính trên các điểm trong khoảng đang xem.
+
+- KTV dùng `GET /api/installation-jobs/{jobId}/field-work`, ưu tiên latestReadings mà BE đã kiểm tra. Chỉ dùng mẫu khi có samplePreviewId hợp lệ. Với inventorySample, readings có thể có trước khi có setup, GPIO hoặc vị trí. Với mẫu cấu hình, BE chọn theo phiên bản đã lưu và trả cờ simulated từng kênh.
+- Admin xem `GET /api/installation-jobs/{jobId}/field-work/reports/{reportId}` dùng devices.readings và quan sát hợp lệ của basisTestId trong bản chụp. Báo cáo cũ thiếu bản chụp cần đánh dấu thiếu.
+- Admin xem `GET /api/installation-acceptances/{jobId}?roundId=…` đối chiếu round.reportId và reportRevision trước khi dùng cấu hình của báo cáo. Khi không khớp, chỉ dùng checkedReadings và hình học của lượt đó. Cần trả thêm vai trò thiết bị, setup, BoardProfile, wiring và nguồn từng kênh đã đóng băng theo lượt.
+- API giám sát `/api/sensor-channels/{id}/history` có phạm vi quyền riêng. FE chưa gọi API này cho công việc lắp đặt.
+
+**Trọng cần bổ sung ở BE**. Các đường dẫn sau là đề xuất, FE chưa gọi.
+
+| GET | Phạm vi kiểm tra trên server |
+| --- | --- |
+| `/api/installation-jobs/{jobId}/field-work/reading-history` | KTV có quyền xem công việc, đúng người được phân công, chuyến và cấu hình còn hiệu lực |
+| `/api/installation-jobs/{jobId}/field-work/reports/{reportId}/reading-history` | Admin có quyền xem báo cáo của công việc, đúng revision và thời điểm chốt |
+| `/api/installation-acceptances/{jobId}/rounds/{roundId}/reading-history` | Admin có quyền xem lượt, đúng job, báo cáo và phiên bản của lượt đó |
+
+Xác minh liên kết quyền và thiết bị trên server với mọi truy vấn. Lưu các khoảng hiệu lực [validFrom, validTo) của serialId, setupId, gatewaySerialId, signalPin, configurationId, phiên bản, channelId, channelCode, measurementCode và đơn vị. SensorNodeId có thể dùng chung. Khi thay thiết bị, Gateway hoặc GPIO phải tách chuỗi. Giới hạn thời gian theo snapshot, không ghép sang chuyến sau. Mẫu cấp phát dùng attemptId, serialId, lineId và kênh snapshot, cho phép setupId null. Tách riêng operational, test, simulated-configured và simulated-inventory. Giữ ràng buộc Development và quyền hiện tại. Không ghi mẫu vào sensor_readings.
+
+Nhận serialId, setupId nếu có, channelId, measurementCode, source, fromUtc, toUtc, cursor và limit. FE đổi ngày, tháng hoặc khoảng tùy chọn theo Asia/Ho_Chi_Minh sang UTC, lấy đầu khoảng và loại trừ cuối khoảng. Trả điểm hợp lệ theo thứ tự thời gian, khử trùng, trả mảng rỗng nếu không có. Khi phân trang cần thống kê toàn khoảng hoặc tải hết trước khi tính. Chỉ tải lúc mở popup hoặc áp dụng bộ lọc.
+
+Ví dụ response đề xuất cho một kênh kiểm thử
+
+```json
+{"success":true,"data":{"jobId":41,"reportId":9,"reportRevision":4,"roundId":8,
+"serialId":200,"setupId":17,"configurationId":24,"version":3,"gatewaySerialId":100,
+"channelId":73,"channelCode":"temp","measurementCode":"air_temperature","unit":"°C",
+"source":"test","attemptId":11,"points":[{"measuredAt":"2026-12-04T08:00:00Z","value":26.5}],"nextCursor":null}}
+```
+
+Khi có API, bổ sung bộ tải theo phạm vi vào lớp dữ liệu FE, hủy yêu cầu cũ khi đổi lượt, kênh hoặc khoảng thời gian. Giữ nguyên giao diện popup.
+
+### Luồng xem và bằng chứng
+
+1. IMPLEMENTED. KTV mở Thiết bị của công việc được phân công. Admin mở Thiết bị của báo cáo hoặc chi tiết lượt nghiệm thu được phép xem. Chọn toàn nông trại hoặc một khu vực. Chọn điểm cảm biến để mở nhóm và cuộn đến thẻ, chọn thẻ để xem điểm. Chỉ thay đổi trạng thái hiển thị.
+2. Nếu màn hình công việc hiện tại thiếu wiring và có thiết bị đã liên kết, FE dùng sensorGatewayId và gatewayId cùng khu vực. Khi yêu cầu ranh giới thực tế, FE đọc thêm GET `/api/installation-jobs/{jobId}/field-work/connections` theo revision. Chỉ hiển thị chân từ cấu hình khớp serial Gateway, serial cảm biến, Zone và setupId, bỏ qua phiên bản cần rà soát. Không lấy cấu hình hiện tại cho báo cáo cũ.
+3. Chọn Lịch sử đo, đại lượng, ngày và giờ, tháng hoặc khoảng tùy chọn rồi Áp dụng. Khoảng đảo chiều khóa nút và báo “Chọn khoảng thời gian hợp lệ.” Người xem sửa bộ lọc. Thiếu điểm thì hiện “Chưa có lịch sử đo trong khoảng đã áp dụng.” Thiếu vị trí thì giữ thẻ, không vẽ marker. Các thao tác này không lưu dữ liệu.
+4. TESTED. Edge với API local của công việc #2 trước và sau tải lại có hai Gateway, ba cảm biến giả lập, Zone B có D5 · GPIO14 và D1 · GPIO5. Kiểm thử FE trong `tests/installation-readings.test.jsx` đối chiếu cấu hình, nguồn, biên ngày và phiên bản. `tests/installation-admin.test.jsx` kiểm tra duyệt và xử lý phản ánh với API mô phỏng.
+5. DESIGNED / PENDING. Trọng bổ sung API lịch sử như trên và kiểm tra từ chối sai quyền, sai job, đổi chân, thay thiết bị cùng node, phiên bản cũ và khoảng trống. UNVERIFIED. Chưa có báo cáo và lượt nghiệm thu thật trên local để đối chiếu, chưa kiểm chứng phần cứng trực tiếp.
+
+**Bộ lọc lịch sử — IMPLEMENTED / TESTED trên Edge.** Khi khoảng đã áp dụng không có điểm, popup căn giữa thông báo “Chưa có lịch sử đo trong khoảng đã áp dụng.” Chọn “Tắt bộ lọc” để khôi phục đại lượng ban đầu, chế độ Theo ngày, ngày mặc định khi mở và toàn bộ khung giờ trong ngày. Thao tác áp dụng ngay trong popup, không gọi API ghi hoặc tạo điểm đo. Đã kiểm tra trên công việc #2 ở 1440, 768 và 390 px.
