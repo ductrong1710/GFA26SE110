@@ -121,6 +121,8 @@ internal static partial class RentalTemplateDocx
             if (control.Parent?.Name != W + "p" || control.Parent.Parent != body ||
                 TextOf(control.Parent, control).Trim() != label) throw Unsupported();
             values[tag] = TextOf(Content(control)).Trim();
+            if (values[tag].Contains(EmptyField, StringComparison.Ordinal))
+                throw new ValidationException($"Hãy thay {EmptyField} bằng {label.ToLowerInvariant()}.");
             if (values[tag].Contains('\n')) throw new ValidationException($"Trường {label} chỉ nhận một dòng.");
         }
         var termsControl = fields[TermsTag];

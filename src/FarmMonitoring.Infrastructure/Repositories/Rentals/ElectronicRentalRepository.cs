@@ -21,10 +21,20 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
     private bool IsDemonstration => documentSettings?.Value.Demonstration == true;
 
     public const string Consent = "Tôi xác nhận đã đọc, hiểu và đồng ý với toàn bộ nội dung và các điều khoản của hợp đồng thuê thiết bị.";
-    public sealed record CompanyInput(string Company, string Address, string? TaxId, string Representative, string Contact);
-    public sealed record TermsInput(string Company, string Address, string? TaxId, string Representative, string Contact, string Terms,
-        int? ExpectedVersion = null);
-    public sealed record TermsHistoryItem(int Id, int AuthorId, DateTimeOffset CreatedAt);
+    public sealed record TermsInput(string Company, string Address, string? TaxId, string Representative, string Contact, string Terms);
+    public sealed record TermsHistoryItem(int Id, int AuthorId, DateTimeOffset CreatedAt, int? RateBps);
+    public sealed record TermsDetail(int Id, int AuthorId, DateTimeOffset CreatedAt, string Company, string Address,
+        string TaxId, string Representative, string Contact, string Terms, int VideoPolicyVersion,
+        bool NonPaymentForfeiture, int? RateBps);
+
+    private IQueryable<TermsDetail> TermsDetails(int? version = null) =>
+        from t in db.Set<RentalTermsVersion>().AsNoTracking()
+        join policy in db.Set<RentalDepositPolicyVersion>() on t.DepositPolicyVersionId equals (int?)policy.Id into linked
+        from policy in linked.DefaultIfEmpty()
+        where version == null || t.Id == version
+        orderby t.Id descending
+        select new TermsDetail(t.Id, t.AuthorId, t.CreatedAt, t.Company, t.Address, t.TaxId, t.Representative,
+            t.Contact, t.Terms, t.VideoPolicyVersion, t.NonPaymentForfeiture, (int?)policy.RateBps);
     public sealed record Confirmation(int Version, string Sha256, bool Agreed);
     public sealed record SurveyZoneSnapshot(Guid Key, string? Crop, decimal? DeclaredAreaHa, double? PolygonAreaM2,
         FarmMonitoring.Application.Features.Farms.BoundaryPolygon? Boundary = null);
@@ -40,7 +50,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         bool CanPublish, bool CanConfirm, bool CanCheckout, DocumentInfo? Document, DateTimeOffset? BalanceVerifiedAt,
         DateTimeOffset? ActivatedAt, DateTimeOffset? WarrantyEndsAt, ZonePeriod[] ZonePeriods,
         DateTimeOffset? FarmEndsAt, RentalCancellation? Cancellation, bool CanCancel = false, string? PaymentStage = null,
-        bool TermsReviewRequired = false, bool SampleBasis = false);
+        bool TermsReviewRequired = false, bool SampleBasis = false, int? PinnedTermsVersionId = null);
     private sealed record Actor(int Id, string FullName, bool Admin);
 
     private async Task<Actor> ActorAsync(int id, CancellationToken ct)
@@ -100,6 +110,20 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
                     SurveyZoneId = z.SurveyZoneId, StartsAt = z.StartsAt, EndsAt = z.EndsAt, Months = z.Months, ZoneId = z.ZoneId
                 }).ToList()));
 
+    private sealed record PinnedTemplate(int RentalId, RentalTermsVersion Terms, int RateBps);
+
+    private IQueryable<PinnedTemplate> PinnedTemplates(int[] ids) =>
+        from rental in db.Set<ElectronicRental>().AsNoTracking()
+        join payment in db.Set<PayOsTransaction>() on rental.DepositTransactionId equals payment.Id
+        join deposit in db.Set<RentalDeposit>() on payment.RentalStockHoldId equals (int?)deposit.HoldId
+        join terms in db.Set<RentalTermsVersion>() on deposit.TermsVersionId equals (int?)terms.Id
+        join policy in db.Set<RentalDepositPolicyVersion>() on deposit.PolicyVersionId equals policy.Id
+        where ids.Contains(rental.Id) && payment.RentalProposalId == rental.ProposalId &&
+            terms.DepositPolicyVersionId == policy.Id && policy.RateBps == deposit.RateBps &&
+            deposit.RentalVnd == rental.RentalVnd && deposit.DepositVnd == rental.DepositVnd &&
+            deposit.CropFlexFeeVnd == rental.CropFlexVnd && deposit.RemainingVnd == rental.BalanceVnd
+        select new PinnedTemplate(rental.Id, terms, deposit.RateBps);
+
     public async Task<IReadOnlyList<View>> ListAsync(int user, CancellationToken ct)
     {
         var actor = await ActorAsync(user, ct);
@@ -108,9 +132,10 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         var jobs = await db.InstallationJobs.AsNoTracking().Where(x => requestIds.Contains(x.InstallationRequestId))
             .Select(x => new InstallationJob { Id = x.Id, InstallationRequestId = x.InstallationRequestId, Status = x.Status })
             .ToDictionaryAsync(x => x.InstallationRequestId, ct);
-        var terms = actor.Admin ? await CurrentTermsAsync(ct) : null;
+        var terms = actor.Admin ? await PinnedTemplates(rows.Where(row => row.Document == null)
+            .Select(row => row.Rental.Id).ToArray()).ToDictionaryAsync(t => t.RentalId, ct) : null;
         return rows.Select(row => ToView(row.Materialize(), actor,
-            row.Rental.RequestId is int key ? jobs.GetValueOrDefault(key) : null, terms)).ToArray();
+            row.Rental.RequestId is int key ? jobs.GetValueOrDefault(key) : null, terms?.GetValueOrDefault(row.Rental.Id)?.Terms)).ToArray();
     }
 
     public async Task<View> GetAsync(int user, int id, CancellationToken ct)
@@ -136,7 +161,8 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
                 Status = x.Status, PaymentLinkId = x.PaymentLinkId, ProviderCode = x.ProviderCode, ExpiresAt = x.ExpiresAt
             }).FirstOrDefaultAsync(ct);
         var now = clock.GetUtcNow();
-        var view = ToView(rental, actor, job, actor.Admin ? await CurrentTermsAsync(ct) : null);
+        var pinned = actor.Admin && Latest(rental) is null ? await PinnedTemplates([id]).SingleOrDefaultAsync(ct) : null;
+        var view = ToView(rental, actor, job, pinned?.Terms);
         return view with
         {
             SampleBasis = sample,
@@ -184,14 +210,11 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         return new { ContractId = rental?.Id, CanAssign = request.SurveyZoneLinksJson is null || ElectronicRentalFlow.IsSigned(rental) };
     }
 
-    public async Task<RentalTermsVersion?> TermsAsync(int user, CancellationToken ct)
+    public async Task<TermsDetail?> TermsAsync(int user, CancellationToken ct)
     {
         if (!(await ActorAsync(user, ct)).Admin) throw AccessDeniedException.OutsideScope();
-        return await CurrentTermsAsync(ct);
+        return await TermsDetails().FirstOrDefaultAsync(ct);
     }
-
-    private Task<RentalTermsVersion?> CurrentTermsAsync(CancellationToken ct) =>
-        db.Set<RentalTermsVersion>().AsNoTracking().OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
 
     public async Task<string> TermsTemplateAsync(int user, CancellationToken ct)
     {
@@ -199,46 +222,20 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         return await ReadTermsTemplateAsync(ct);
     }
 
-    public async Task<int> SaveTermsAsync(int user, TermsInput input, CancellationToken ct)
-    {
-        if (!(await ActorAsync(user, ct)).Admin) throw AccessDeniedException.OutsideScope();
-        if (input.ExpectedVersion is < 0)
-            throw new ValidationException([new ValidationFailure("expectedVersion", "Phiên bản điều khoản phải là số nguyên không âm.")]);
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockTermsAsync(ct);
-        if (input.ExpectedVersion is int expected && expected != ((await CurrentTermsAsync(ct))?.Id ?? 0))
-            throw new ConflictException("Phiên bản điều khoản hiện hành đã thay đổi. Vui lòng tải lại trước khi lưu.");
-        var id = await InsertTermsAsync(user, input, ct);
-        await transaction.CommitAsync(ct);
-        return id;
-    }
-
-    public async Task<int> InitializeTermsAsync(int user, CompanyInput? input, CancellationToken ct)
-    {
-        if (!(await ActorAsync(user, ct)).Admin) throw AccessDeniedException.OutsideScope();
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockTermsAsync(ct);
-        var current = await db.Set<RentalTermsVersion>().MaxAsync(x => (int?)x.Id, ct);
-        if (current is int currentId) return currentId;
-        if (input is null)
-            throw new ValidationException([new ValidationFailure("company", "Nhập thông tin bên cho thuê trước khi lưu điều khoản.")]);
-        var content = await ReadTermsTemplateAsync(ct);
-        var id = await InsertTermsAsync(user, new(input.Company, input.Address, input.TaxId, input.Representative, input.Contact, content), ct);
-        await transaction.CommitAsync(ct);
-        return id;
-    }
-
     public async Task<TermsHistoryItem[]> TermsHistoryAsync(int user, CancellationToken ct)
     {
         if (!(await ActorAsync(user, ct)).Admin) throw AccessDeniedException.OutsideScope();
-        return await db.Set<RentalTermsVersion>().AsNoTracking().OrderByDescending(x => x.Id)
-            .Select(x => new TermsHistoryItem(x.Id, x.AuthorId, x.CreatedAt)).ToArrayAsync(ct);
+        return await (from t in db.Set<RentalTermsVersion>().AsNoTracking()
+                      join p in db.Set<RentalDepositPolicyVersion>() on t.DepositPolicyVersionId equals (int?)p.Id into linked
+                      from p in linked.DefaultIfEmpty()
+                      orderby t.Id descending
+                      select new TermsHistoryItem(t.Id, t.AuthorId, t.CreatedAt, (int?)p.RateBps)).ToArrayAsync(ct);
     }
 
-    public async Task<RentalTermsVersion> TermsVersionAsync(int user, int version, CancellationToken ct)
+    public async Task<TermsDetail> TermsVersionAsync(int user, int version, CancellationToken ct)
     {
         if (!(await ActorAsync(user, ct)).Admin) throw AccessDeniedException.OutsideScope();
-        return await db.Set<RentalTermsVersion>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == version, ct)
+        return await TermsDetails(version).SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException("Không tìm thấy phiên bản điều khoản.");
     }
 
@@ -287,7 +284,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
     }
 
     private async Task<int> InsertTermsAsync(int user, TermsInput input, CancellationToken ct,
-        int? policyId = null, DateTimeOffset? publishedAt = null)
+        int policyId, DateTimeOffset publishedAt)
     {
         var (taxId, terms) = ValidateTerms(input);
         var version = new RentalTermsVersion
@@ -295,7 +292,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
             Company = input.Company.Trim(), Address = input.Address.Trim(), TaxId = taxId!,
             Representative = input.Representative.Trim(), Contact = input.Contact.Trim(), Terms = terms,
             VideoPolicyVersion = RentalTermsVersion.FirstWeekVideoPolicy, NonPaymentForfeiture = RentalTermsContent.HasForfeiture(terms),
-            AuthorId = user, CreatedAt = publishedAt ?? clock.GetUtcNow(), DepositPolicyVersionId = policyId
+            AuthorId = user, CreatedAt = publishedAt, DepositPolicyVersionId = policyId
         };
         db.Add(version);
         await db.SaveChangesAsync(ct);
@@ -314,7 +311,9 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         await ValidateDepositAsync(rental, ct);
         if (Profile(rental) is not { Status: "APPROVED" } approved)
             throw new ConflictException("Cần duyệt thông tin bên thuê trước khi phát hành hợp đồng.");
-        var terms = await CurrentTermsAsync(ct) ?? throw new ConflictException("Cần cấu hình thông tin doanh nghiệp và điều khoản.");
+        var pinned = await PinnedTemplates([id]).SingleOrDefaultAsync(ct)
+            ?? throw new ConflictException("Chưa xác minh được phiên bản điều khoản và chính sách tại thời điểm đặt cọc.");
+        var terms = pinned.Terms;
         var articles = RentalTermsContent.ReadForPublication(terms.Terms) ?? throw new ConflictException(RentalTermsContent.ReviewMessage);
         var snapshot = ReadSnapshot(rental);
         var owner = await db.Users.Where(x => x.Id == rental.Request.OwnerId && x.IsActive &&
@@ -326,12 +325,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
             string.IsNullOrWhiteSpace(owner.FullName) || string.IsNullOrWhiteSpace(owner.Email))
             throw new ConflictException("Thông tin bắt buộc của khách hàng hoặc trang trại còn thiếu.");
         var version = (rental.Documents.Select(row => row.Version).DefaultIfEmpty().Max()) + 1;
-        var rateBps = await (from payment in db.Set<PayOsTransaction>()
-                             join deposit in db.Set<RentalDeposit>() on payment.RentalStockHoldId equals (int?)deposit.HoldId
-                             where payment.Id == rental.DepositTransactionId && deposit.RentalVnd == rental.RentalVnd &&
-                                 deposit.DepositVnd == rental.DepositVnd && deposit.CropFlexFeeVnd == rental.CropFlexVnd &&
-                                 deposit.RemainingVnd == rental.BalanceVnd
-                             select (int?)deposit.RateBps).SingleOrDefaultAsync(ct);
+        var rateBps = pinned.RateBps;
         var (content, pdf) = RenderAgreement(rental, snapshot, terms, articles, approved.Details, version, rateBps,
             IsDemonstration);
         rental.Documents.Add(new RentalDocument { TermsVersionId = terms.Id, Version = version, Content = content,
@@ -420,7 +414,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
             : job is null ? "WAITING_INSTALLATION"
             : job.Status == InstallationJobStatus.AWAITING_CUSTOMER_ACCEPTANCE ? "WAITING_ACCEPTANCE"
             : job.Status == InstallationJobStatus.AWAITING_ACCEPTANCE_RESOLUTION ? "ACCEPTANCE_DISPUTED" : "INSTALLING";
-        var needsTermsReview = doc is null && terms is not null && RentalTermsContent.ReadForPublication(terms.Terms) is null;
+        var needsTermsReview = actor.Admin && doc is null && (terms is null || RentalTermsContent.ReadForPublication(terms.Terms) is null);
         return new(rental.Id, rental.ProposalId, rental.RequestId, job?.Id, rental.AcceptanceId, ReadSnapshot(rental),
             rental.RentalVnd, rental.DepositVnd, rental.CropFlexVnd, rental.BalanceVnd, status, actor.Admin,
             actor.Admin && doc is null && rental.RequestId.HasValue && terms is not null && !needsTermsReview && profileStatus == "APPROVED", !actor.Admin && doc is { AcceptedAt: null },
@@ -431,6 +425,6 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
                 Enumerable.Range(1, (x.Months - 1) / 3).Select(n => CalendarMonths(x.StartsAt, n * 3)).ToArray(), x.ZoneId)).ToArray(),
             farmEndsAt,
             actor.Admin && rental.CancellationJson is { } cancellation ? ReadCancellation(cancellation) : null,
-            TermsReviewRequired: needsTermsReview);
+            TermsReviewRequired: needsTermsReview, PinnedTermsVersionId: terms?.Id);
     }
 }

@@ -55,6 +55,12 @@ public sealed class RentalVersionMigrationTests
         var terms = (await client.GetFromJsonAsync<JsonElement>(root + "/terms")).GetProperty("data");
         Assert.Equal("Company 3", terms.GetProperty("company").GetString());
         Assert.False(terms.TryGetProperty("depositPolicyVersionId", out _));
+        Assert.Equal(3000, terms.GetProperty("rateBps").GetInt32());
+        var history = (await client.GetFromJsonAsync<JsonElement>(root + "/terms/history")).GetProperty("data");
+        Assert.Equal(new int?[] { 3000, null, 3000 }, history.EnumerateArray().Select(item =>
+            item.TryGetProperty("rateBps", out var rate) && rate.ValueKind == JsonValueKind.Number ? (int?)rate.GetInt32() : null));
+        var unknown = (await client.GetFromJsonAsync<JsonElement>(root + "/terms/2")).GetProperty("data");
+        Assert.False(unknown.TryGetProperty("rateBps", out var oldRate) && oldRate.ValueKind == JsonValueKind.Number);
         foreach (var rental in new[] { first, second })
         {
             var path = $"{root}/{rental.Id}";

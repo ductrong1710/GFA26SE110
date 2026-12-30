@@ -20,21 +20,34 @@ public sealed partial class ElectronicRentalRepository
 
     private sealed record CurrentTemplate(int TermsId, int PolicyId, RentalTemplateData Content);
 
-    // One SQL statement, including on databases that have not yet applied the version links.
-    // The manual settings still publish terms and the current deposit policy independently.
-    private async Task<CurrentTemplate> CurrentTemplateAsync(CancellationToken ct) =>
-        await (from t in db.Set<RentalTermsVersion>().AsNoTracking().OrderByDescending(t => t.Id).Take(1)
-               from p in db.Set<RentalDepositPolicyVersion>().AsNoTracking().OrderByDescending(p => p.Id).Take(1)
-               select new CurrentTemplate(t.Id, p.Id, new RentalTemplateData(t.Company, t.Address, t.TaxId, t.Representative, t.Contact,
-                   t.Terms, p.RateBps, t.NonPaymentForfeiture))).SingleOrDefaultAsync(ct)
-        ?? throw new ConflictException("Chưa có đủ điều khoản và chính sách đặt cọc hiện hành.");
+    private async Task<CurrentTemplate> CurrentTemplateAsync(CancellationToken ct)
+    {
+        var snapshot = await (from p in db.Set<RentalDepositPolicyVersion>().AsNoTracking().OrderByDescending(p => p.Id).Take(1)
+                              from t in db.Set<RentalTermsVersion>().AsNoTracking().OrderByDescending(t => t.Id).Take(1).DefaultIfEmpty()
+                              select new { PolicyId = p.Id, p.RateBps, Terms = t }).SingleOrDefaultAsync(ct)
+            ?? throw new ConflictException("Chưa có chính sách đặt cọc hiện hành.");
+        if (snapshot.Terms is { } saved)
+            return new(saved.Id, snapshot.PolicyId, new(saved.Company, saved.Address, saved.TaxId, saved.Representative,
+                saved.Contact, saved.Terms, snapshot.RateBps, saved.NonPaymentForfeiture));
+
+        // Zero denotes an empty database in the preview contract. Never persist a placeholder version.
+        var initial = RentalTemplateDocx.BusinessTerms((await ReadTermsTemplateAsync(ct)).Trim());
+        return new(0, snapshot.PolicyId, new("", "", "", "", "", initial, snapshot.RateBps,
+            RentalTermsContent.HasForfeiture(initial)));
+    }
 
     public async Task<byte[]> ExportTemplateAsync(int user, CancellationToken ct)
     {
         if (!(await ActorAsync(user, ct)).Admin) throw AccessDeniedException.OutsideScope();
-        var current = (await CurrentTemplateAsync(ct)).Content;
+        var snapshot = await CurrentTemplateAsync(ct);
+        var current = snapshot.Content;
         current = current with { Terms = RentalTemplateDocx.BusinessTerms(current.Terms) };
-        ValidateTemplate(current, current.NonPaymentForfeiture);
+        if (snapshot.TermsId != 0) ValidateTemplate(current, current.NonPaymentForfeiture);
+        else
+        {
+            const string field = RentalTemplateDocx.EmptyField;
+            current = current with { Company = field, Address = field, TaxId = field, Representative = field, Contact = field };
+        }
         return RentalTemplateDocx.Write(current);
     }
 
@@ -55,7 +68,7 @@ public sealed partial class ElectronicRentalRepository
         string? changeReason, CancellationToken ct)
     {
         if (!(await ActorAsync(user, ct)).Admin) throw AccessDeniedException.OutsideScope();
-        if (expectedTermsVersionId <= 0 || expectedDepositPolicyVersionId <= 0 ||
+        if (expectedTermsVersionId < 0 || expectedDepositPolicyVersionId <= 0 ||
             sourceSha256 is not { Length: 64 } || !sourceSha256.All(char.IsAsciiHexDigit))
             throw new ValidationException("Thiếu hoặc sai thông tin xác nhận. Hãy xem trước lại mẫu Word.");
 

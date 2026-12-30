@@ -53,15 +53,14 @@ public sealed class RentalDepositPolicyTests
         await AssertStatus(HttpStatusCode.Unauthorized, guest.PutAsJsonAsync(Path + "/current", next));
         using (var engineer = await Login(fixture, "engineer@example.com"))
             await AssertStatus(HttpStatusCode.Forbidden, engineer.PutAsJsonAsync(Path + "/current", next));
-        foreach (var invalid in new[] { next with { RateBps = 0 }, next with { RateBps = 10001 },
-                     next with { ExpectedVersion = 0 }, next with { ChangeReason = " " } })
-            await AssertStatus(HttpStatusCode.BadRequest, admin.PutAsJsonAsync(Path + "/current", invalid));
-
-        var updated = await Read<RentalDepositPolicy>(admin.PutAsJsonAsync(Path + "/current", next));
+        await AssertStatus(HttpStatusCode.Gone, admin.PutAsJsonAsync(Path + "/current", next));
+        await RentalTemplateFixture.SeedAsync(fixture);
+        await RentalTemplateFixture.ChangeRateAsync(admin, next.RateBps);
+        var updated = await Read<RentalDepositPolicy>(admin.GetAsync(Path + "/current"));
         Assert.Equal(2, updated.Id);
         Assert.Equal(4500, updated.RateBps);
         Assert.Equal(new[] { updated, seed }, await Read<RentalDepositPolicy[]>(admin.GetAsync(Path)));
-        await AssertStatus(HttpStatusCode.Conflict, admin.PutAsJsonAsync(Path + "/current", next));
+        await AssertStatus(HttpStatusCode.Gone, admin.PutAsJsonAsync(Path + "/current", next));
     }
 
     private static async Task<HttpClient> Login(ApiFactory fixture, string email)

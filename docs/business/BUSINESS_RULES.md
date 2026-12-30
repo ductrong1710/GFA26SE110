@@ -1468,3 +1468,17 @@ Admin gửi lại đúng tệp đã xem trước và hai ID đã đối chiếu.
 | Có đổi tỷ lệ, kể cả khi chỉ đổi tỷ lệ | Tạo mới và gắn policy vừa tạo | Tạo mới với lý do từ 1 đến 500 ký tự sau khi bỏ khoảng trắng hai đầu |
 
 Trong một transaction PostgreSQL READ COMMITTED, lấy khóa advisory độc quyền của policy trước, sau đó khóa bảng rental_terms_versions ở chế độ SHARE ROW EXCLUSIVE. Đọc lại hai ID sau khi lấy đủ khóa. Từ chối bản xem trước cũ kể cả khi dữ liệu mới nhất đã trùng nội dung gửi lên. Khi cần tạo cả hai phiên bản, ghi policy trước rồi ghi điều khoản với cùng Admin và thời điểm. Chỉ commit khi cả hai thành công. Không cập nhật bản lịch sử, PDF, chứng từ, giao dịch hoặc khoản cọc đã chốt. Việc cố định điều khoản khi tạo cọc mới thuộc BE-05.
+
+### BE-05 — Cố định mẫu tại thời điểm xác lập cọc
+
+Duyệt báo cáo có giữ kho và tạo lượt giữ kho cho phương án đã duyệt đều lấy khóa advisory chia sẻ của policy trong transaction. Phát hành Word phải chờ khóa này được nhả. Nếu chưa có mẫu hoặc mẫu mới nhất không gắn đúng policy hiện hành, hủy giao dịch giữ kho và báo xung đột. Ghi ID điều khoản cùng ID policy, tỷ lệ và các số tiền trên khoản cọc. Khi khôi phục, sao chép các giá trị của khoản cọc gốc, kể cả liên kết chưa xác minh.
+
+Hồ sơ chờ phát hành và PDF lấy điều khoản từ khoản cọc của giao dịch đã xác minh. Nếu thiếu liên kết, policy hoặc số tiền không khớp, không cho phát hành. Thu hồi PDF chưa ký không thay đổi mẫu đã chốt. Không tự chuyển hồ sơ lịch sử sang mẫu mới.
+
+### BE-06 — Khởi tạo và tra cứu
+
+Database có policy nhưng chưa có điều khoản cho phép tải mẫu Word với nội dung chuẩn của hệ thống. Admin thay đủ năm ô thông tin doanh nghiệp trong Word. Tỷ lệ ban đầu lấy từ policy hiện hành. Giữ nguyên kiểm tra thông tin, tỷ lệ, nội dung và giữ cọc. Chỉ phát hành thành công mới tạo bản đầu tiên. Trạng thái chưa có bản ghi được biểu diễn bằng 0 ở bước đối chiếu, không ghi ID này vào Database. Lịch sử không lấy tỷ lệ hiện hành để điền cho phiên bản chưa xác minh.
+
+### FE-03 — Kết thúc cấu hình thủ công
+
+Admin quản lý thông tin doanh nghiệp, tỷ lệ và điều khoản tại Mẫu hợp đồng điện tử. Chỉ ghi qua phát hành Word. Ba API ghi độc lập trả 410 kể cả khi Database chưa có mẫu. Các API đọc vẫn phục vụ báo giá, tra cứu mẫu và lịch sử. Không sửa giá dịch vụ, đơn giá thiết bị hoặc hồ sơ đã xác lập khi thay mẫu.

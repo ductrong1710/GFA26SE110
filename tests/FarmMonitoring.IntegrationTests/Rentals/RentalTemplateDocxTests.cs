@@ -21,6 +21,16 @@ namespace FarmMonitoring.IntegrationTests;
 [Collection("PostgreSQL Auth")]
 public sealed class RentalTemplateDocxTests
 {
+    private static async Task<int> SaveAsync(ElectronicRentalRepository repo, int actor,
+        ElectronicRentalRepository.TermsInput input, int rate = 3000)
+    {
+        var bytes = RentalTemplateDocx.Write(new(input.Company, input.Address, input.TaxId!, input.Representative,
+            input.Contact, input.Terms, rate, false));
+        var preview = await repo.ReadTemplateAsync(actor, "test.docx", new MemoryStream(bytes), default);
+        return (await repo.PublishTemplateAsync(actor, "test.docx", new MemoryStream(bytes), preview.SourceSha256,
+            preview.CurrentTermsVersionId, preview.CurrentDepositPolicyVersionId, null, default)).TermsVersionId;
+    }
+
     private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
     [Fact]
@@ -39,7 +49,7 @@ public sealed class RentalTemplateDocxTests
         var input = new ElectronicRentalRepository.TermsInput("Fixture", "Địa chỉ thử nghiệm", "1234567890",
             "Người đại diện", "admin@example.test", terms);
         for (var i = 1; i <= 3; i++)
-            await repo.SaveTermsAsync(admin, input with { Company = $"Fixture {i}" }, default);
+            await SaveAsync(repo, admin, input with { Company = $"Fixture {i}" });
         db.ChangeTracker.Clear();
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY");
@@ -120,7 +130,7 @@ public sealed class RentalTemplateDocxTests
         var id = await db.Users.Where(u => u.Email == factory.SeedAdminEmail).Select(u => u.Id).SingleAsync();
         var input = new ElectronicRentalRepository.TermsInput("Fixture", "Địa chỉ", "1234567890",
             "Đại diện", "admin@example.test", await repo.TermsTemplateAsync(id, default));
-        var version = await repo.SaveTermsAsync(id, input, default);
+        var version = await SaveAsync(repo, id, input);
         var before = await Snapshot();
 
         using var download = await admin.GetAsync(path + "template");
@@ -168,13 +178,11 @@ public sealed class RentalTemplateDocxTests
         Assert.Equal(before, await Snapshot());
 
         // Simulate independent manual updates between previews, without changing the source file.
-        using var update = await admin.PutAsJsonAsync("/api/admin/rental-deposit-policies/current",
-            new { expectedVersion = 1, rateBps = 4000, changeReason = "Kiểm thử thay đổi chính sách" });
-        update.EnsureSuccessStatusCode();
+        await RentalTemplateFixture.ChangeRateAsync(admin, 4000);
         var policy = await Preview(bytes, "rateBps");
         Assert.Equal(2, policy.GetProperty("currentDepositPolicyVersionId").GetInt32());
-        Assert.Equal(version, policy.GetProperty("currentTermsVersionId").GetInt32());
-        var next = await repo.SaveTermsAsync(id, input with { Company = "Fixture mới" }, default);
+        Assert.Equal(version + 1, policy.GetProperty("currentTermsVersionId").GetInt32());
+        var next = await SaveAsync(repo, id, input with { Company = "Fixture mới" }, 4000);
         var latest = await Preview(bytes, "company", "rateBps");
         Assert.Equal(next, latest.GetProperty("currentTermsVersionId").GetInt32());
         Assert.Equal(2, latest.GetProperty("currentDepositPolicyVersionId").GetInt32());

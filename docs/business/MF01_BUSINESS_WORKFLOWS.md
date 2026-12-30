@@ -3743,7 +3743,7 @@ TESTED trên PostgreSQL 18 cách ly bằng RentalVersionMigrationTests. Kiểm t
 
 IMPLEMENTED ở Backend. Admin cần có điều khoản và chính sách cọc hiện hành. Backend đọc cả hai trong một truy vấn, tạo DOCX trong bộ nhớ với sáu ô văn bản và một vùng điều khoản nhiều đoạn. Người soạn sửa trực tiếp trong từng vùng, giữ nguyên nhãn, nhập số Điều và số khoản bằng văn bản. Không cần bật thẻ Developer. Khi đọc, chỉ chấp nhận mẫu .docx tối đa 2 MiB, tối đa 128 mục ZIP và 12 MiB sau giải nén. Từ chối mẫu thiếu hoặc trùng tag, tài liệu hỏng, nội dung nhúng, đánh số tự động trong đoạn, thay đổi chưa duyệt và nội dung ngoài cấu trúc hỗ trợ. Không lưu tệp hoặc tạo phiên bản.
 
-BE-03 đã cung cấp API xem trước. BE-04 bổ sung phát hành đồng bộ qua Word. Các API thủ công vẫn hoạt động độc lập trong thời gian chuyển đổi.
+BE-03 đã cung cấp API xem trước. BE-04 bổ sung phát hành đồng bộ qua Word. FE-03 kết thúc giai đoạn chuyển đổi và chặn ghi thủ công.
 
 TESTED bằng RentalTemplateDocxTests trên PostgreSQL cách ly, với giao dịch chỉ đọc sau bước chuẩn bị dữ liệu. Đối chiếu đủ bảy trường, thay tỷ lệ, thay thông tin doanh nghiệp, thêm và bớt Điều, mất nhận diện giữ cọc, lỗi cấu trúc, tệp hỏng và giới hạn đầu vào. Mẫu kiểm chứng từ dữ liệu hiện hành đã mở bằng Microsoft Word 16.0 và đọc lại thành công sau khi sửa tỷ lệ trên bản sao.
 
@@ -3763,13 +3763,19 @@ IMPLEMENTED ở Backend trên schema BE-01. Sau khi xem trước thành công, A
 
 Mỗi thay đổi thực tế tạo một bản điều khoản gắn policy tương ứng. Chỉ tạo policy mới nếu đổi tỷ lệ. Lưu người thực hiện và thời điểm, trả hai ID sau commit. Nếu một bước lỗi, rollback toàn bộ. Không lưu Word hoặc cập nhật các hợp đồng đã phát hành.
 
-Trong giai đoạn chuyển đổi, POST /api/electronic-rentals/terms vẫn có thể ghi điều khoản riêng với liên kết policy trống. POST /api/electronic-rentals/terms/initialize chỉ khởi tạo khi chưa có điều khoản và cũng không gắn policy. PUT /api/admin/rental-deposit-policies/current có thể thay đổi policy mà không tạo điều khoản. Giữ các đường ghi này đến khi giao diện thay thế sẵn sàng. Khi chặn ghi thủ công cần giữ phương án khởi tạo cấu hình ban đầu vì mẫu Word yêu cầu đủ hai phiên bản hiện hành.
+## BE-05 và BE-06 — Cố định mẫu và khởi tạo
+
+IMPLEMENTED. Trước khi duyệt báo cáo có giữ kho hoặc giữ kho từ phương án đã duyệt, cần có bản điều khoản liên kết đúng policy hiện hành. Transaction giữ kho lấy khóa advisory chia sẻ trước khi đọc cặp phiên bản. Phát hành Word lấy khóa độc quyền tương ứng trước khi khóa bảng điều khoản. Nếu thiếu hoặc lệch liên kết, hủy lượt tạo cọc và thông báo cho Admin. Khi khôi phục từ cọc cũ, giữ nguyên liên kết gốc và số tiền.
+
+Admin xem Bên A và phát hành PDF theo điều khoản của cọc đã thanh toán. Nếu chưa xác minh được thì dừng phát hành, kể cả khi đã có mẫu mới hơn. PDF đã phát hành giữ chứng từ và nội dung đã ký.
+
+Khi chưa có điều khoản, Admin tải mẫu chuẩn từ hệ thống, thay năm ô thông tin doanh nghiệp, xem trước và xác nhận. Yêu cầu đã xem trước với ID điều khoản bằng 0 chỉ hợp lệ khi chưa có bản nào trong transaction. Không tạo dữ liệu khi tải hoặc xem trước. Với lịch sử chưa có bằng chứng về policy, hiển thị “Chưa xác minh”.
 
 TESTED trên PostgreSQL cách ly qua RentalTemplatePublicationTests và RentalVersionMigrationTests. Kiểm tra phát hành đồng thời, lỗi ghi từng bảng, quyền, tệp thay đổi, phiên bản cũ, đọc lịch sử và đối chiếu dữ liệu tài chính, PDF, chứng từ trước và sau phát hành.
 
-## Kế hoạch FE-01 đến FE-03 — Mẫu hợp đồng điện tử
+## FE-01 đến FE-03 — Mẫu hợp đồng điện tử
 
-PENDING. BE-03 chỉ cung cấp tải mẫu và xem trước. Giữ nguyên giao diện và API hiện tại cho đến khi có thể import, xem trước và phát hành thành công qua luồng mới.
+IMPLEMENTED. Admin mở /app/system/contract-terms. URL /app/system/company chuyển hướng về đây.
 
 ### FE-01 — Một màn hình quản lý cho Admin
 
@@ -3781,6 +3787,12 @@ Trên cùng màn hình, Admin tải mẫu Word hiện hành, chỉnh sửa trong
 
 ### FE-03 — Chuyển đổi và kiểm thử hồi quy
 
-Khi luồng mới hoàn thiện, phối hợp với Backend chặn các API ghi thủ công độc lập ở máy chủ. Gỡ màn hình cấu hình doanh nghiệp riêng, tab tỷ lệ cọc trong cấu hình giá dịch vụ, form nhập và sửa điều khoản, nút tạo điều khoản bằng văn bản, popup sửa độc lập cùng các menu, nút và liên kết dư thừa. Chuyển URL cũ sang màn hình mới khi cần. Rà soát lại giao diện và thử gọi trực tiếp API cũ để xác minh chỉ còn một cơ chế quản lý.
+Đã thay thế cơ chế ghi độc lập. Admin gọi POST /api/electronic-rentals/terms, POST /api/electronic-rentals/terms/initialize hoặc PUT /api/admin/rental-deposit-policies/current nhận 410. Gỡ màn hình cấu hình doanh nghiệp riêng, tab tỷ lệ cọc trong cấu hình giá dịch vụ, form nhập và sửa điều khoản, nút tạo điều khoản bằng văn bản, popup sửa độc lập cùng các menu, nút và liên kết dư thừa. Chuyển URL cũ sang màn hình mới khi cần. Rà soát lại giao diện và thử gọi trực tiếp API cũ để xác minh chỉ còn một cơ chế quản lý.
 
 Giữ dữ liệu doanh nghiệp, điều khoản, chính sách cọc, lịch sử và các API đọc còn được sử dụng. Kiểm thử đơn giá thuê thiết bị, các cấu hình giá dịch vụ khác, báo giá, tính cọc, PayOS, PDF, giao diện và quy trình hợp đồng khách hàng, lắp đặt, nghiệm thu, kích hoạt, gia hạn và thu hồi.
+
+### Kiểm chứng chuyển đổi Word trên môi trường cách ly
+
+TESTED. RentalTemplateDocxTests, RentalTemplatePublicationTests, RentalVersionMigrationTests, RentalDepositPolicyTests và PaidInstallationWorkflowTests kiểm tra tải, nhập, kiểm tra nội dung, tạo bản đầu tiên, tranh chấp, rollback, liên kết và giữ nguyên PDF. Các kiểm thử gửi trực tiếp ba yêu cầu ghi thủ công bằng tài khoản Admin nhận 410. OnlineConsultationReportTests và PayOsRentalDepositTests kiểm tra chốt mẫu khi giữ kho, thay đổi mẫu trước khi ký, khôi phục cọc và đối soát. Ba nhóm PostgreSQL gồm 92 ca riêng biệt đã đạt, bao gồm gia hạn, bổ sung thiết bị, thu hồi và quyền thu thập dữ liệu theo Zone.
+
+Edge kết nối API thử và PostgreSQL tạm. rental-terms-postgres.spec.js kiểm tra chuyển hướng URL, trạng thái trống, phát hành lần đầu, tệp lỗi, mẫu không đổi, thay đổi doanh nghiệp và tỷ lệ, lịch sử, phiên bản cũ và yêu cầu xem trước lại. Kiểm tra kích thước 390, 768 và 1440 px. public-consultation.spec.js kiểm tra tiếp nhận tư vấn, hợp đồng, kích hoạt, phụ lục, sửa chữa, gia hạn và thu hồi theo Zone. PayOS dùng provider kiểm thử. Các ca b941-electronic-rental.spec.js và pricing-history-comparison.spec.js kiểm tra giao diện bằng phản hồi giả lập. Chưa triển khai lên Development.

@@ -71,7 +71,7 @@ public sealed class RentalTemplatePublicationTests
         Assert.False((await Preview(admin, bytes)).HasChanges);
         var versions = await db.Set<RentalTermsVersion>().AsNoTracking().OrderBy(v => v.Id).ToArrayAsync();
         var policies = await db.Set<RentalDepositPolicyVersion>().OrderBy(v => v.Id).ToArrayAsync();
-        Assert.Equal(new int?[] { null, 1, 2, 3 }, versions.Select(v => v.DepositPolicyVersionId));
+        Assert.Equal(new int?[] { 1, 1, 2, 3 }, versions.Select(v => v.DepositPolicyVersionId));
         Assert.Equal(new[] { 3000, 4000, 4500 }, policies.Select(p => p.RateBps));
         Assert.All(versions, v => Assert.Equal(actor, v.AuthorId));
         foreach (var p in policies.Skip(1))
@@ -106,7 +106,7 @@ public sealed class RentalTemplatePublicationTests
         await db.Database.ExecuteSqlRawAsync(
             "ALTER TABLE rental_deposit_policy_versions DROP CONSTRAINT fail_policy");
         await db.Database.ExecuteSqlRawAsync(
-            "ALTER TABLE rental_terms_versions ADD CONSTRAINT fail_terms CHECK (deposit_policy_version_id IS NULL)");
+            "ALTER TABLE rental_terms_versions ADD CONSTRAINT fail_terms CHECK (false) NOT VALID");
         await CheckFailure();
         await db.Database.ExecuteSqlRawAsync("ALTER TABLE rental_terms_versions DROP CONSTRAINT fail_terms");
         await Data(await Publish(admin, bytes, preview, Reason));
@@ -133,13 +133,15 @@ public sealed class RentalTemplatePublicationTests
         await db.SaveChangesAsync();
         using var one = await Login(factory, factory.SeedAdminEmail);
         using var two = await Login(factory, second.Email);
-        var initial = await Preview(one, await Initialize(one));
+        await RentalTemplateFixture.SeedAsync(factory);
+        var initial = await Preview(one, await one.GetByteArrayAsync(Terms + "/import/template"));
         var a = RentalTemplateDocx.Write(initial.Content with { Company = "A", RateBps = 4000 });
         var b = RentalTemplateDocx.Write(initial.Content with { Company = "B", RateBps = 5000 });
         var pa = await Preview(one, a);
         var pb = await Preview(two, b);
         await using var gate = await db.Database.BeginTransactionAsync();
-        await RentalDepositPolicyRepository.LockCurrentAsync(db, default);
+        var pinned = await RentalDepositPolicyRepository.LockTemplateAsync(db, default);
+        Assert.Equal(initial.CurrentTermsVersionId, pinned.TermsId);
         var left = Publish(one, a, pa, Reason);
         var right = Publish(two, b, pb, Reason);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
@@ -149,6 +151,9 @@ public sealed class RentalTemplatePublicationTests
                 (SELECT oid FROM pg_database WHERE datname = current_database())
             """).SingleAsync(timeout.Token) < 2)
             await Task.Delay(40, timeout.Token);
+        var stillPinned = await RentalDepositPolicyRepository.LockTemplateAsync(db, default);
+        Assert.Equal(pinned.TermsId, stillPinned.TermsId);
+        Assert.Equal(pinned.Policy.Id, stillPinned.Policy.Id);
         await gate.CommitAsync();
         using var first = await left;
         using var other = await right;
@@ -165,9 +170,19 @@ public sealed class RentalTemplatePublicationTests
 
     private static async Task<byte[]> Initialize(HttpClient admin)
     {
-        await Data(await admin.PostAsJsonAsync(Terms + "/initialize",
-            new { company = "Fixture", address = "Địa chỉ", taxId = "1234567890",
-                representative = "Đại diện", contact = "admin@example.test" }));
+        var blank = await admin.GetByteArrayAsync(Terms + "/import/template");
+        using var invalid = new MultipartFormDataContent();
+        invalid.Add(new ByteArrayContent(blank), "file", "empty.docx");
+        await Expect(HttpStatusCode.BadRequest, admin.PostAsync(Terms + "/import/preview", invalid));
+        var input = await Data(await admin.GetAsync(Terms + "/template"));
+        var policy = await Data(await admin.GetAsync(Policy + "/current"));
+        var file = RentalTemplateDocx.Write(new("Fixture", "Địa chỉ", "1234567890", "Đại diện",
+            "admin@example.test", input.GetString()!.Trim(), policy.GetProperty("rateBps").GetInt32(), true));
+        var preview = await Preview(admin, file);
+        Assert.Equal(0, preview.CurrentTermsVersionId);
+        Assert.Empty((await Data(await admin.GetAsync(Terms + "/history"))).EnumerateArray());
+        await Data(await Publish(admin, file, preview));
+        await Expect(HttpStatusCode.Conflict, Publish(admin, file, preview));
         return await admin.GetByteArrayAsync(Terms + "/import/template");
     }
 

@@ -61,7 +61,11 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         await scenario.AssignedEngineerCanResubmitAndAdminApprovesWithoutOperationalSideEffects(false, true, null);
     }
 
-    public Task InitializeAsync() => factory.InitializeAsync();
+    public async Task InitializeAsync()
+    {
+        await factory.InitializeAsync();
+        await RentalTemplateFixture.SeedAsync(factory);
+    }
     public Task DisposeAsync() => factory.DisposeAsync().AsTask();
 
     internal static OnlineReportContent CompleteFixture(OnlineReportContent content) => content with
@@ -146,10 +150,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         using var admin = await Login("admin@example.com", paymentHost);
         if (verifyActivation == "PREPAID")
         {
-            const string policyPath = "/api/admin/rental-deposit-policies/current";
-            var policy = await Read(await admin.GetAsync(policyPath));
-            await Read(await admin.PutAsJsonAsync(policyPath, new UpdateRentalDepositPolicy(
-                policy.GetProperty("id").GetInt32(), 10000, "Set full prepayment in the isolated fixture")));
+            await RentalTemplateFixture.ChangeRateAsync(admin, 10000);
         }
         using var engineer = await Login("engineer@example.com");
         using var visitor = factory.CreateApiClient();
@@ -395,9 +396,14 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                 ownerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", account.GetProperty("accessToken").GetString());
             }
             using var outsider = onlineCheckout ? await Login("owner@example.com") : null;
+            var pinnedTerms = await db.Set<RentalDeposit>().Where(d => d.HoldId == amount.HoldId)
+                .Select(d => d.TermsVersionId).SingleAsync();
+            Assert.NotNull(pinnedTerms);
+            await RentalTemplateFixture.ChangeRateAsync(admin, amount.RateBps == 4000 ? 4500 : 4000);
             var endpoint = await PaidInstallationWorkflowTests.PublishAndSignAsync(admin, ownerClient, requestId, outsider ?? other,
                 onlineCheckout ? HttpStatusCode.NotFound : HttpStatusCode.Forbidden);
             var signed = await Read(await ownerClient.GetAsync(endpoint));
+            Assert.Equal(pinnedTerms, signed.GetProperty("document").GetProperty("termsVersionId").GetInt32());
             Assert.Equal(2, signed.GetProperty("snapshot").GetProperty("farmEquipment").GetProperty("devices").GetArrayLength());
             Assert.True((await Read(await admin.GetAsync(assignmentPath))).GetProperty("canAssign").GetBoolean());
             if (checkPlacement) await IssueFarmStockAsync(requestId, db, verifyActivation is null ? null : paymentProvider, verifyActivation == "MISMATCH", linkFromStock, groundTest, sampleTest);
@@ -1009,6 +1015,10 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         Assert.Equal(rental.Status, preserved.Status);
         using var adminClient = await Login("admin@example.com", historical);
         using var engineerClient = await Login("engineer@example.com", historical);
+        Assert.Equal(HttpStatusCode.Conflict, (await adminClient.PostAsync(
+            $"/api/consultations/{lead.Id}/proposals/{rental.Id}/stock-hold", null)).StatusCode);
+        Assert.Empty(await db.Set<RentalStockHold>().ToArrayAsync());
+        await RentalTemplateFixture.SeedAsync(historical);
         var holdPath = $"/api/consultations/{lead.Id}/proposals/{rental.Id}/stock-hold";
         Assert.Equal(HttpStatusCode.Forbidden, (await engineerClient.PostAsync(holdPath, null)).StatusCode);
         using var guest = historical.CreateApiClient();
@@ -1026,8 +1036,9 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         Assert.Equal(10800, deposit.DepositVnd);
         Assert.Equal(10800, deposit.InitialPaymentVnd);
         Assert.Equal(25200, deposit.RemainingVnd);
-        Assert.Equal(HttpStatusCode.OK, (await adminClient.PutAsJsonAsync("/api/admin/rental-deposit-policies/current",
-            new UpdateRentalDepositPolicy(1, 5000, "Snapshot stability test"))).StatusCode);
+        var frozenId = Assert.IsType<int>(deposit.TermsVersionId);
+        await RentalTemplateFixture.ChangeRateAsync(adminClient, 5000);
+        Assert.Equal(frozenId, (await db.Set<RentalDeposit>().AsNoTracking().SingleAsync()).TermsVersionId);
         Assert.Equal(10800, (await db.Set<RentalDeposit>().SingleAsync(row => row.HoldId == hold.Id)).DepositVnd);
         Assert.Equal(2, await db.DeviceProposals.CountAsync());
         Assert.Equal(rental.ApprovedRentalZonesJson, await db.DeviceProposals.Where(row => row.Id == rental.Id)

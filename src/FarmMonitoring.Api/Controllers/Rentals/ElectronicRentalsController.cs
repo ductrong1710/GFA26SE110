@@ -6,7 +6,6 @@ using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence.Repositories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace FarmMonitoring.Api.Controllers;
 
@@ -31,17 +30,14 @@ public sealed class ElectronicRentalsController(ElectronicRentalRepository renta
         ApiResponse<object>.Ok(await rentals.AssignmentAsync(Actor, requestId, ct));
 
     [HttpGet("terms")]
-    public async Task<ApiResponse<RentalTermsVersion?>> Terms(CancellationToken ct) =>
-        ApiResponse<RentalTermsVersion?>.Ok(await rentals.TermsAsync(Actor, ct));
+    public async Task<ApiResponse<ElectronicRentalRepository.TermsDetail?>> Terms(CancellationToken ct) =>
+        ApiResponse<ElectronicRentalRepository.TermsDetail?>.Ok(await rentals.TermsAsync(Actor, ct));
 
     [HttpPost("terms")]
-    public async Task<ApiResponse<int>> SaveTerms(ElectronicRentalRepository.TermsInput input, CancellationToken ct) =>
-        ApiResponse<int>.Ok(await rentals.SaveTermsAsync(Actor, input, ct));
-
     [HttpPost("terms/initialize")]
-    public async Task<ApiResponse<int>> InitializeTerms(
-        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ElectronicRentalRepository.CompanyInput? input, CancellationToken ct) =>
-        ApiResponse<int>.Ok(await rentals.InitializeTermsAsync(Actor, input, ct));
+    [Authorize(Policy = AccessPolicies.ManageUsers)]
+    public IActionResult ManualTermsRetired() =>
+        StatusCode(StatusCodes.Status410Gone, ApiError.Create(HttpContext, "Hãy nhập mẫu Word tại Mẫu hợp đồng điện tử."));
 
     [HttpGet("terms/import/template")]
     [Authorize(Policy = AccessPolicies.ManageUsers)]
@@ -72,13 +68,13 @@ public sealed class ElectronicRentalsController(ElectronicRentalRepository renta
     [RequestSizeLimit(MaxTemplateRequest)]
     [RequestFormLimits(MemoryBufferThreshold = MaxTemplateRequest, MultipartBodyLengthLimit = MaxTemplateRequest)]
     public async Task<ApiResponse<ElectronicRentalRepository.TemplatePublication>> PublishTermsImport(
-        IFormFile? file, [FromForm] string? sourceSha256, [FromForm] int expectedTermsVersionId,
+        IFormFile? file, [FromForm] string? sourceSha256, [FromForm] int? expectedTermsVersionId,
         [FromForm] int expectedDepositPolicyVersionId, [FromForm] string? changeReason, CancellationToken ct)
     {
         await using var source = OpenTemplate(file);
         return ApiResponse<ElectronicRentalRepository.TemplatePublication>.Ok(
             await rentals.PublishTemplateAsync(Actor, file!.FileName, source, sourceSha256,
-                expectedTermsVersionId, expectedDepositPolicyVersionId, changeReason, ct));
+                expectedTermsVersionId ?? -1, expectedDepositPolicyVersionId, changeReason, ct));
     }
 
     private Stream OpenTemplate(IFormFile? file)
@@ -99,8 +95,8 @@ public sealed class ElectronicRentalsController(ElectronicRentalRepository renta
         ApiResponse<ElectronicRentalRepository.TermsHistoryItem[]>.Ok(await rentals.TermsHistoryAsync(Actor, ct));
 
     [HttpGet("terms/{version:int}")]
-    public async Task<ApiResponse<RentalTermsVersion>> TermsVersion(int version, CancellationToken ct) =>
-        ApiResponse<RentalTermsVersion>.Ok(await rentals.TermsVersionAsync(Actor, version, ct));
+    public async Task<ApiResponse<ElectronicRentalRepository.TermsDetail>> TermsVersion(int version, CancellationToken ct) =>
+        ApiResponse<ElectronicRentalRepository.TermsDetail>.Ok(await rentals.TermsVersionAsync(Actor, version, ct));
 
     [HttpPost("{id:int}/publish")]
     public async Task<IActionResult> Publish(int id, CancellationToken ct)

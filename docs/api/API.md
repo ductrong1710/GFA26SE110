@@ -1675,7 +1675,7 @@ Mỗi revision định tuyến mới trả `workStartAt`, `paymentDeadlineAt`, `
 Kỹ sư phụ trách có thể gửi chuỗi `preparationDuration` và `surveyDuration` theo định dạng `HH.mm` hoặc `HHmm`. Backend ưu tiên từng trường chuỗi khi có, quy đổi thời lượng chuẩn bị sang số giờ và thời lượng khảo sát sang tổng số phút. Các trường số `preparationHours` và `surveyDurationMinutes` vẫn được hỗ trợ. Chuỗi sai định dạng hoặc có phần phút ngoài 00–59 trả HTTP 400. Quy tắc lập lịch, giới hạn thời lượng và dữ liệu lưu giữ nguyên.
 # B06.2 — Chính sách đặt cọc thuê thiết bị
 
-Admin dùng `GET /api/admin/rental-deposit-policies` để xem lịch sử, `GET .../current` để xem phiên bản hiện hành và `PUT .../current` với `{ expectedVersion, rateBps, changeReason }` để cập nhật. `rateBps` hợp lệ từ 1 đến 10000 (0,01%–100%); cập nhật sai phiên bản trả 409. Phương án mới thu tiền cọc thuê theo tỷ lệ hiệu lực. Snapshot đã tồn tại giữ số tiền ban đầu để đối soát.
+Admin xem lịch sử tại `GET /api/admin/rental-deposit-policies` và phiên bản hiện hành tại `GET /api/admin/rental-deposit-policies/current`. Chỉ phát hành qua Word mới được đổi tỷ lệ từ 1 đến 10000 bps. Snapshot đã tồn tại giữ số tiền ban đầu để đối soát.
 
 Khi Admin khởi tạo giữ kho qua `POST /api/consultations/{id}/proposals/{proposalId}/stock-hold`, hệ thống lấy các tổng giá từ snapshot Zone của DeviceProposal đã duyệt và ghi một `rental_deposit` gắn với hold. API khởi tạo hiện hữu vẫn trả 204; gọi lại không tạo hoặc tính lại snapshot cọc.
 
@@ -1972,7 +1972,7 @@ To run the notification browser fixture, set `B942_SCROLL_VERIFY=1` in the test 
 ## Electronic rental terms versioning
 
 - `GET /api/electronic-rentals/terms/template` returns a starter template for Admin review without saving a version. The editor never requests the template, including for the first version. Cancellation requires a verified signed document and its own saved policy. Ambiguous deposit wording sets financialReviewRequired without triggering a refund.
-- `POST /api/electronic-rentals/terms` accepts optional `expectedVersion` with the approved company fields and terms. Use the current ID, or zero for an empty history. Saving requires one or more titled articles with content and consecutive numbering from article 1. Set rates and amounts through the rental proposal. A concurrent change returns `409`. Invalid terms return `400` with the `terms` field in `errors`. Each successful save appends a version. The company name, registered address, tax ID, representative and contact are required and limited to 300 characters each. The terms limit is 32,000 characters. Numbered Markdown headings are accepted. Invalid fields return `400` with entries in `errors`. The placeholder `0000000000` is accepted only in demonstration mode in Development, Demo or Testing. `POST /api/electronic-rentals/terms/initialize` requires the same company fields for the first save. If a version already exists it returns its ID without changing it.
+- Admin requests to `POST /api/electronic-rentals/terms`, `POST /api/electronic-rentals/terms/initialize` and `PUT /api/admin/rental-deposit-policies/current` return `410 Gone`. Use the Word endpoints below. Company fields are required and limited to 300 characters each. The terms limit is 32,000 characters. Keep consecutive article numbering starting at 1. The simulated tax ID is restricted to demonstration mode.
 - Admin rental views expose `termsReviewRequired` when the current terms prevent publication. `POST /api/electronic-rentals/{id}/publish` returns `409` when the current terms are incompatible with publication. New PDFs identify the saved terms version by ID and contain its full list of articles. An existing issued document remains downloadable and signable under its original terms. The confirmation receipt and any new annex retain the issued contract’s demonstration status. Each issued document keeps its original terms, file hash and consent.
 - `GET /api/zone-expansions/{id}` exposes `termsReviewRequired` on affected quotes. For a new checkout, request a fresh final quote and confirm its version and hash. If an earlier estimate used retired terms, the replacement final quote requires an approved clean version. Existing PayOS orders use their original quote and amount. Pending or uncertain orders require reconciliation before replacement.
 
@@ -2433,11 +2433,11 @@ GET device-setup bổ sung checks[].code = piManagedEsp (WAITING hoặc SUCCESS)
 
 The nullable links on RentalDeposit and RentalTermsVersion are internal persistence fields.
 GET /api/electronic-rentals/terms and the version detail keep their existing response shape.
-The manual write endpoints remain available. This migration adds no Word import endpoint.
+This migration adds no Word import endpoint.
 
 ### BE-02 and BE-03 — Word template and import preview
 
-Both operations require an active FarmAdministrator. The manual settings endpoints remain available.
+Both operations require an active FarmAdministrator.
 
 - `GET /api/electronic-rentals/terms/import/template` returns `Mau_hop_dong_SmartFarm.docx` as an attachment generated in memory from the latest terms and deposit policy.
 - `POST /api/electronic-rentals/terms/import/preview` takes one multipart/form-data part named `file` with a .docx file of at most 2 MiB. No tenant or version input is needed.
@@ -2453,7 +2453,7 @@ The JSON success envelope contains these fields under `data`.
 | `sourceSha256` | Lowercase hexadecimal SHA-256 of the exact uploaded bytes |
 | `currentTermsVersionId`, `currentDepositPolicyVersionId` | Independent database versions read in one statement for comparison |
 
-Invalid documents and lost forfeiture recognition return 400 with a message. Authentication and role failures return 401 and 403. Missing current settings return 409. Transport limits can reject oversized requests with 413. Neither endpoint stores the document or publishes a version. Publication uses the separate confirmation request below.
+Invalid documents and lost forfeiture recognition return 400 with a message. Authentication and role failures return 401 and 403. A missing deposit policy returns 409. Transport limits can reject oversized requests with 413. Neither endpoint stores the document or publishes a version. Publication uses the separate confirmation request below.
 
 ### BE-04 — Publish the reviewed Word template
 
@@ -2469,4 +2469,14 @@ Invalid documents and lost forfeiture recognition return 400 with a message. Aut
 
 The server parses the bytes again and compares the file digest and both database versions. The digest is a consistency check. The server retains no file or preview session and independently validates the business content. The 200 response has `data.published`, `data.termsVersionId` and `data.depositPolicyVersionId`. An unchanged template returns false and the current IDs. A changed template returns true and the committed IDs.
 
-Invalid input returns 400. Missing authentication returns 401 and insufficient privileges return 403. A different digest, stale version or missing current configuration returns 409. Resolve missing configuration or repeat preview before retrying. A database write failure rolls back both inserts. This endpoint needs the BE-01 schema. It does not issue customer documents or modify established deposits.
+Invalid input returns 400. Missing authentication returns 401 and insufficient privileges return 403. A different digest, stale version or missing deposit policy returns 409. Resolve missing configuration or repeat preview before retrying. A database write failure rolls back both inserts. This endpoint needs the BE-01 schema. It does not issue customer documents or modify established deposits.
+
+### BE-05 — Rental PDF source
+
+For an Admin reviewing an unsigned rental without an active document, the list and detail return `pinnedTermsVersionId` from the verified deposit linkage. Load the supplier via `GET /api/electronic-rentals/terms/{version}`. Missing or inconsistent linkage disables publication and returns 409 on a publication attempt. Existing documents retain their original terms IDs.
+
+### BE-06 — Template bootstrap and rate history
+
+`GET /api/electronic-rentals/terms`, `/terms/history` and `/terms/{version}` return nullable `rateBps` from each version's own linked policy. Missing verification must be displayed as unknown. The current terms endpoint returns null until the first publication.
+
+With an existing policy and no terms, the Word download uses the bundled agreement and labelled company fields to replace. Preview rejects unreplaced fields and returns `currentTermsVersionId = 0` only when no terms exist. Supply that value explicitly to publish. An intervening first publication makes it stale. No placeholder record is inserted.

@@ -30,6 +30,7 @@ internal static partial class RentalTemplateDocx
     private const string CompanyHeading = "I. Thông tin doanh nghiệp";
     private const string RateHeading = "II. Tỷ lệ tiền đặt cọc";
     private const string TermsHeading = "III. Nội dung điều khoản hợp đồng";
+    internal const string EmptyField = "[Nhập thông tin]";
     private const string TermsTag = "sf_terms";
     private const string RateTag = "sf_deposit_rate";
     private static readonly (string Tag, string Label)[] Fields =

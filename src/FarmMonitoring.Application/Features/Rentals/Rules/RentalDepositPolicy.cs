@@ -14,7 +14,6 @@ public interface IRentalDepositPolicies
 {
     Task<IReadOnlyList<RentalDepositPolicy>> HistoryAsync(CancellationToken ct);
     Task<RentalDepositPolicy> CurrentAsync(CancellationToken ct);
-    Task<RentalDepositPolicy> UpdateAsync(UpdateRentalDepositPolicy request, int actor, CancellationToken ct);
 }
 
 public static class RentalDepositCalculator
@@ -44,7 +43,7 @@ public static class RentalDepositCalculator
     }
 
     public static RentalDeposit Establish(RentalDepositPolicyVersion policy, IEnumerable<ApprovedRentalZone> zones, DateTimeOffset now,
-        ApprovedRentalFarm? farm = null)
+        ApprovedRentalFarm? farm = null, int? termsVersionId = null)
     {
         if (policy.RateBps is < 1 or > 10000) throw new ArgumentOutOfRangeException(nameof(policy));
         var rental = farm?.RentalTotalVnd ?? 0;
@@ -61,7 +60,7 @@ public static class RentalDepositCalculator
         var deposit = decimal.Round(rental * policy.RateBps / 10000, 0, MidpointRounding.AwayFromZero);
         return new RentalDeposit
         {
-            PolicyVersionId = policy.Id, RateBps = policy.RateBps, CreatedAt = now,
+            TermsVersionId = termsVersionId, PolicyVersionId = policy.Id, RateBps = policy.RateBps, CreatedAt = now,
             RentalVnd = (long)rental, DepositVnd = (long)deposit,
             InitialPaymentVnd = (long)deposit, RemainingVnd = (long)(rental - deposit)
         };

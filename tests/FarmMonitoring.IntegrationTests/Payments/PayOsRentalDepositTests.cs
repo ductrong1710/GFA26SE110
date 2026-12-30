@@ -23,7 +23,11 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
 {
     private readonly ApiFactory factory = new();
 
-    public Task InitializeAsync() => factory.InitializeAsync();
+    public async Task InitializeAsync()
+    {
+        await factory.InitializeAsync();
+        await RentalTemplateFixture.SeedAsync(factory);
+    }
     public Task DisposeAsync() => factory.DisposeAsync().AsTask();
 
     [Fact]
@@ -1336,11 +1340,8 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             product.EstimatedMonthlyRentVnd = 95000;
             product.Revision++;
             await db.SaveChangesAsync();
-            using var rateChanged = await admin.PutAsJsonAsync("/api/admin/rental-deposit-policies/current",
-                new UpdateRentalDepositPolicy(policyId, rate == 4000 ? 4500 : 4000, "B06.7.1 snapshot exercise"));
-            Assert.True(rateChanged.IsSuccessStatusCode, await rateChanged.Content.ReadAsStringAsync());
-            Assert.NotEqual(deposit.PolicyVersionId, (await rateChanged.Content.ReadFromJsonAsync<JsonElement>())
-                .GetProperty("data").GetProperty("id").GetInt32());
+            Assert.NotEqual(deposit.PolicyVersionId,
+                await RentalTemplateFixture.ChangeRateAsync(admin, rate == 4000 ? 4500 : 4000));
 
             var emailPath = $"{basePath}/proposals/{current.Id}/deposit-payment/email";
             async Task<string> PaymentState() => JsonSerializer.Serialize(new
@@ -1401,6 +1402,8 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             Assert.Equal(hold.Id, resumedHold.Id);
             var resumedDeposit = await db.Set<RentalDeposit>().AsNoTracking().SingleAsync(x => x.HoldId == resumedHold.Id);
             Assert.Equal(deposit.InitialPaymentVnd, resumedDeposit.InitialPaymentVnd);
+            Assert.NotNull(deposit.TermsVersionId);
+            Assert.Equal(deposit.TermsVersionId, resumedDeposit.TermsVersionId);
             Assert.Equal(deposit.PolicyVersionId, resumedDeposit.PolicyVersionId);
             Assert.Equal(deposit.RateBps, resumedDeposit.RateBps);
             Assert.Equal(deposit.RentalVnd, resumedDeposit.RentalVnd);
