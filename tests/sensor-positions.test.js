@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { installedSensors, operationalView } from '../src/features/farms/utils/sensorPositions.js'
+import { installedSensors, mapNode, operationalView } from '../src/features/farms/utils/sensorPositions.js'
 
 const nodes = [{ id: 1, zoneId: 5, latitude: 10, longitude: 106 }]
 const installedSensor = { setupId: 25, latitude: 10.001, longitude: 106.002 }
@@ -40,4 +40,17 @@ test('operational cards keep each sensor and its live channels separate from acc
   assert.equal(missing.unlocatedChannels, true)
   assert.equal(view.wiring[1].sensorSerialId, second.serialId)
   assert.equal(view.wiring[1].gatewaySerialId, gateway.serialId)
+})
+
+test('a gateway uses its installed location even when the logical node sits on a probe', () => {
+  const node = { ...nodes[0], latitude: installedSensor.latitude, longitude: installedSensor.longitude,
+    installedGateway: { setupId: 32, serial: 'GW-1', latitude: 10.003, longitude: 106.004 } }
+  const mapped = mapNode(node)
+  const catalog = { sensorNodes: [mapped], sensorTypes: [], sensorChannels: [channel] }
+  const sensors = installedSensors([mapped], [channel])
+  const { devices } = operationalView({}, [], catalog, sensors, new Map())
+  assert.deepEqual(devices.map(d => [d.latitude, d.longitude]), [[10.003, 106.004], [10.001, 106.002]])
+  assert.equal(devices[0].serial, 'GW-1')
+  assert.equal(node.latitude, installedSensor.latitude)
+  assert.equal(mapNode(nodes[0]), nodes[0])
 })

@@ -1,7 +1,7 @@
 import { sensorType } from '../../../shared/utils/mapColors.js'
 import { positiveRouteNumber } from '../../../shared/utils/routeParams'
 import Breadcrumb from '../../../shared/components/Breadcrumb'
-import { hasPosition, installedSensors, operationalView } from '../utils/sensorPositions'
+import { hasPosition, installedSensors, mapNode, operationalView } from '../utils/sensorPositions'
 import FarmAccess from '../components/FarmAccess'
 import FarmSurveys from '../components/FarmSurveys'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -43,7 +43,7 @@ export default function FarmsPage() {
     if (searchParams.has('farmId') && farm && farm.id !== currentFarm.id) selectFarm(farm.id)
   }, [searchParams, farm, currentFarm.id, selectFarm])
   const analyticsQuery = useAnalytics(farm?.id)
-  const farmNodes = useMemo(() => analyticsQuery.data?.sensorNodes ?? [], [analyticsQuery.data?.sensorNodes])
+  const farmNodes = useMemo(() => analyticsQuery.data?.sensorNodes.map(mapNode) ?? [], [analyticsQuery.data?.sensorNodes])
   const sensors = useMemo(() => installedSensors(farmNodes, analyticsQuery.data?.sensorChannels),
     [farmNodes, analyticsQuery.data?.sensorChannels])
   const points = useMemo(() => [...farmNodes, ...sensors], [farmNodes, sensors])
@@ -125,7 +125,7 @@ export default function FarmsPage() {
         {farm.boundaryReference && <p className="farm-boundary-note">Ranh giới khảo sát chỉ mang tính tham khảo, chưa được kích hoạt.</p>}
         {can(PERMISSIONS.INCIDENTS_CREATE) && farm.isActive && <Link to={'/app/device-incidents/new?farmId=' + farm.id}>Báo sự cố tại nông trại</Link>}
         {administrator && farmNodes.length > 0 ? <FarmLiveOverview key={farm.id}
-          view={operationalView(farm, farmZones, analyticsQuery.data, sensors, latestByChannel)}
+          view={operationalView(farm, farmZones, { ...analyticsQuery.data, sensorNodes: farmNodes }, sensors, latestByChannel)}
           query={analyticsQuery} selectedZone={searchParams.has('zoneId') ? String(zone?.id ?? '') : ''}
           onSelect={handleZoneSelect} /> : <div className="farm-monitoring-layout">
           <section className="farm-monitoring-panel" aria-label="Dữ liệu cảm biến theo Zone">

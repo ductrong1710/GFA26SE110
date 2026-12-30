@@ -5,6 +5,13 @@ export function hasPosition(point) {
   return validateLatitude(point.latitude) && validateLongitude(point.longitude)
 }
 
+export function mapNode(node) {
+  const gateway = node.installedGateway
+  if (!gateway || !hasPosition(gateway)) return node
+  return { ...node, deploymentRole: 'SENSOR_GATEWAY', serialNumber: gateway.serial || node.serialNumber,
+    latitude: gateway.latitude, longitude: gateway.longitude }
+}
+
 export function installedSensors(nodes, channels = []) {
   const byNode = new Map(nodes.map(node => [node.id, node]))
   const sensors = new Map()
