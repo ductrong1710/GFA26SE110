@@ -22,6 +22,7 @@ public sealed partial class ElectronicRentalRepository
     {
         if (!(await ActorAsync(user, ct)).Admin) throw AccessDeniedException.OutsideScope();
         var current = await CurrentTemplateAsync(ct);
+        current = current with { Terms = RentalTemplateDocx.BusinessTerms(current.Terms) };
         ValidateTemplate(current, current.NonPaymentForfeiture);
         return RentalTemplateDocx.Write(current);
     }
@@ -32,7 +33,7 @@ public sealed partial class ElectronicRentalRepository
         var current = await CurrentTemplateAsync(ct);
         var data = await RentalTemplateDocx.ReadAsync(fileName, source, ct);
         ValidateTemplate(data, current.NonPaymentForfeiture);
-        return data;
+        return data with { HasChanges = !data.SameContentAs(current) };
     }
 
     private void ValidateTemplate(RentalTemplateData data, bool preserveForfeiture)

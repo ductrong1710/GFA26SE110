@@ -3746,3 +3746,5 @@ IMPLEMENTED ở Backend. Admin cần có điều khoản và chính sách cọc 
 PENDING cho bước tiếp theo. BE-03 cung cấp API xem trước. BE-04 xử lý phát hành đồng bộ. Trước đó, hai cấu hình hiện hành vẫn được quản lý độc lập.
 
 TESTED bằng RentalTemplateDocxTests trên PostgreSQL cách ly, với giao dịch chỉ đọc sau bước chuẩn bị dữ liệu. Đối chiếu đủ bảy trường, thay tỷ lệ, thay thông tin doanh nghiệp, thêm và bớt Điều, mất nhận diện giữ cọc, lỗi cấu trúc, tệp hỏng và giới hạn đầu vào. Mẫu kiểm chứng từ dữ liệu hiện hành đã mở bằng Microsoft Word 16.0 và đọc lại thành công sau khi sửa tỷ lệ trên bản sao.
+
+TESTED trong BE-02. Tải mẫu không có dòng phiên bản và đọc lại mẫu cũ có số phiên bản khác đều trả HasChanges = false nếu bảy trường nghiệp vụ không đổi. Khi thay đổi nội dung Điều, doanh nghiệp hoặc tỷ lệ cọc, kết quả là true. PENDING ở BE-04 là kiểm tra lại trước khi ghi, bỏ qua bản trùng và dùng số phiên bản do Backend cấp khi phát hành thành công. FE sẽ hiển thị phiên bản từ Backend.

@@ -125,7 +125,7 @@ internal static partial class RentalTemplateDocx
         if (termsControl.Parent != body) throw Unsupported();
         var paragraphs = Content(termsControl).Elements().Where(e => !Marker(e)).ToArray();
         if (paragraphs.Any(p => p.Name != W + "p")) throw Unsupported();
-        var terms = string.Join("\n", paragraphs.Select(p => TextOf(p)));
+        var terms = BusinessTerms(string.Join("\n", paragraphs.Select(p => TextOf(p))));
         if (terms.Length > 32000) throw new ValidationException("Nội dung điều khoản tối đa 32.000 ký tự.");
         foreach (var element in body.Elements())
         {

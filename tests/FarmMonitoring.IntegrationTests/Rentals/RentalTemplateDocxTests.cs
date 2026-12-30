@@ -30,6 +30,8 @@ public sealed class RentalTemplateDocxTests
         var admin = await db.Users.Where(u => u.Email == factory.SeedAdminEmail).Select(u => u.Id).SingleAsync();
         var owner = await db.Users.Where(u => u.Email == factory.SeedOwnerEmail).Select(u => u.Id).SingleAsync();
         var terms = (await repo.TermsTemplateAsync(admin, default)).Trim().ReplaceLineEndings("\n");
+        var versionLine = terms.Split('\n').Single(line => line.StartsWith("Phiên bản điều khoản ", StringComparison.Ordinal));
+        var expected = terms.Replace(versionLine + "\n\n", "", StringComparison.Ordinal);
         var input = new ElectronicRentalRepository.TermsInput("Fixture", "Địa chỉ thử nghiệm", "1234567890",
             "Người đại diện", "admin@example.test", terms);
         for (var i = 1; i <= 3; i++)
@@ -39,12 +41,26 @@ public sealed class RentalTemplateDocxTests
         await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY");
         var bytes = await repo.ExportTemplateAsync(admin, default);
         using (var package = WordprocessingDocument.Open(new MemoryStream(bytes), false))
+        {
             Assert.Empty(new OpenXmlValidator().Validate(package));
+            Assert.DoesNotContain("Phiên bản điều khoản", package.MainDocumentPart!.Document.InnerText);
+        }
         Task<RentalTemplateData> Read(byte[] file, string name = "template.docx") =>
             repo.ReadTemplateAsync(admin, name, new MemoryStream(file), default);
         var current = await Read(bytes);
         Assert.Equal(new RentalTemplateData("Fixture 3", input.Address, input.TaxId!, input.Representative,
-            input.Contact, terms, 3000, true), current);
+            input.Contact, expected, 3000, true), current);
+        Assert.False(current.HasChanges);
+        foreach (var label in new[] { versionLine, "Phiên bản điều khoản V12.7.2", "Phiên bản điều khoản: 42" })
+        {
+            var legacy = Edit(bytes, x => Text(x, "sf_terms").Parent!.Parent!.AddAfterSelf(
+                new XElement(W + "p", new XElement(W + "r", new XElement(W + "t", label))),
+                new XElement(W + "p")));
+            Assert.Equal(current, await Read(legacy));
+        }
+        var quoted = expected + "\nPhiên bản điều khoản V12.7";
+        Assert.Equal(quoted, RentalTemplateDocx.BusinessTerms(quoted));
+        Assert.True((await Read(RentalTemplateDocx.Write(current with { Terms = quoted }))).HasChanges);
         Assert.Equal(19, RentalTermsContent.ReadForPublication(current.Terms)!.Articles.Count);
         foreach (var number in new[] { "4.2.", "4.4.", "15.3.", "16.6." })
             Assert.Contains(terms.Split('\n').Single(l => l.StartsWith(number, StringComparison.Ordinal)), current.Terms);
@@ -58,13 +74,13 @@ public sealed class RentalTemplateDocxTests
             first.Value = first.Value[..3];
             first.Parent!.AddAfterSelf(new XElement(W + "r", new XElement(W + "t", rest)));
         });
-        Assert.Equal(current with { Company = "Công ty thử nghiệm", RateBps = 4000 }, await Read(changed));
+        Assert.Equal(current with { Company = "Công ty thử nghiệm", RateBps = 4000, HasChanges = true }, await Read(changed));
 
-        var last = terms.LastIndexOf("Điều 19.", StringComparison.Ordinal);
-        foreach (var edited in new[] { terms[..last].TrimEnd(), terms + "\n\nĐiều 20. Kiểm tra\nVăn bản 5%\nDòng thứ hai." })
+        var last = expected.LastIndexOf("Điều 19.", StringComparison.Ordinal);
+        foreach (var edited in new[] { expected[..last].TrimEnd(), expected + "\n\nĐiều 20. Kiểm tra\nVăn bản 5%\nDòng thứ hai." })
         {
             var result = await Read(RentalTemplateDocx.Write(current with { Terms = edited }));
-            Assert.Equal(current with { Terms = edited }, result);
+            Assert.Equal(current with { Terms = edited, HasChanges = true }, result);
         }
         var removed = terms.Replace("tiền cọc đã thanh toán không được hoàn lại", "tiền cọc đã thanh toán được hoàn lại");
         var error = await Assert.ThrowsAsync<ValidationException>(() => Read(RentalTemplateDocx.Write(current with { Terms = removed })));

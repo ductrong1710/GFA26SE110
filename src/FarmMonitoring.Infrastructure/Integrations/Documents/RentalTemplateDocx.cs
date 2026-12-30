@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
@@ -6,7 +7,15 @@ using DocumentFormat.OpenXml.Wordprocessing;
 namespace FarmMonitoring.Infrastructure;
 
 public sealed record RentalTemplateData(string Company, string Address, string TaxId, string Representative,
-    string Contact, string Terms, int RateBps, bool NonPaymentForfeiture);
+    string Contact, string Terms, int RateBps, bool NonPaymentForfeiture)
+{
+    public bool HasChanges { get; init; }
+
+    internal bool SameContentAs(RentalTemplateData other) =>
+        Company == other.Company && Address == other.Address && TaxId == other.TaxId &&
+        Representative == other.Representative && Contact == other.Contact && RateBps == other.RateBps &&
+        RentalTemplateDocx.BusinessTerms(Terms) == RentalTemplateDocx.BusinessTerms(other.Terms);
+}
 
 internal static partial class RentalTemplateDocx
 {
@@ -25,6 +34,29 @@ internal static partial class RentalTemplateDocx
         ("sf_contact", "Thông tin liên hệ"),
         (RateTag, "Tỷ lệ đặt cọc")
     ];
+
+    // Only standalone metadata in the preamble is disposable. Never read a version number from Word.
+    [GeneratedRegex(@"^Phiên\s+bản\s+điều\s+khoản\s*:?\s*V?\s*[0-9]+(?:\.[0-9]+)*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
+    private static partial Regex LegacyVersionLine();
+
+    [GeneratedRegex(@"^(?:#{1,6}\s+)?Điều\s+[0-9]+\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ArticleStart();
+
+    internal static string BusinessTerms(string text)
+    {
+        var lines = text.ReplaceLineEndings("\n").Split('\n').ToList();
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i].Trim().Normalize();
+            if (ArticleStart().IsMatch(line)) break;
+            if (!LegacyVersionLine().IsMatch(line)) continue;
+            lines.RemoveAt(i);
+            // Drop the separator that belonged to the removed metadata paragraph.
+            if (i < lines.Count && string.IsNullOrWhiteSpace(lines[i])) lines.RemoveAt(i);
+            i--;
+        }
+        return string.Join('\n', lines);
+    }
 
     public static byte[] Write(RentalTemplateData data)
     {
@@ -59,7 +91,7 @@ internal static partial class RentalTemplateDocx
 
             body.Append(ParagraphFor(TermsHeading, "Heading1"));
             var clauses = new SdtContentBlock();
-            foreach (var line in data.Terms.ReplaceLineEndings("\n").Split('\n'))
+            foreach (var line in BusinessTerms(data.Terms).Split('\n'))
             {
                 var heading = line.TrimStart(' ', '\t', '#').StartsWith("Điều ", StringComparison.OrdinalIgnoreCase);
                 clauses.Append(ParagraphFor(line, line.Length == 0 ? "Gap" : heading ? "Heading2" : "Normal"));
@@ -84,7 +116,7 @@ internal static partial class RentalTemplateDocx
     private static Style StyleFor(string id, string name, int size, int before, int after, bool bold = false, bool centered = false)
     {
         var paragraph = new StyleParagraphProperties();
-        if (bold) paragraph.Append(new KeepNext(), new KeepLines());
+        if (bold || id == "Gap") paragraph.Append(new KeepNext(), new KeepLines());
         paragraph.Append(new WidowControl(), new SpacingBetweenLines
         {
             Before = before.ToString(CultureInfo.InvariantCulture), After = after.ToString(CultureInfo.InvariantCulture),

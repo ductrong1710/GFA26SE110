@@ -2438,3 +2438,5 @@ The manual write endpoints remain available. This migration adds no Word import 
 ### BE-02 — Word template processing
 
 ElectronicRentalRepository.ExportTemplateAsync and ReadTemplateAsync are Admin-only backend methods. Neither creates an HTTP route, persists the DOCX, publishes a version or changes the existing manual endpoints. Preview and publication APIs remain pending.
+
+The BE-02 reader reports HasChanges internally after ignoring standalone legacy version labels in the preamble. No version identifier is accepted from Word. HTTP contracts and manual endpoints remain unchanged.

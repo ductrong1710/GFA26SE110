@@ -1448,3 +1448,5 @@ Chỉ ghi nhận mẫu đã sử dụng khi một tài liệu duy nhất còn hi
 Mẫu lấy thông tin doanh nghiệp và điều khoản từ phiên bản mới nhất, tỷ lệ từ chính sách hiện hành. Mỗi trường có đúng một tag. Năm trường doanh nghiệp là sf_company, sf_address, sf_tax_id, sf_representative và sf_contact. Chỉ sf_deposit_rate cung cấp tỷ lệ từ 0,01% đến 100%, bắt buộc dấu phần trăm, tối đa hai chữ số thập phân. Không lấy số liệu từ sf_terms.
 
 Nội dung sf_terms giữ thứ tự đoạn và văn bản, quy về xuống dòng LF khi đọc. Áp dụng lại quy tắc kiểm tra thông tin doanh nghiệp, ReadForPublication và HasForfeiture. Nếu phiên bản hiện tại có quy định giữ cọc đã được nhận diện, từ chối nội dung mới làm mất nhận diện. Không đổi chính sách hủy hoặc hoàn tiền.
+
+Số phiên bản do Backend quản lý. Khi xuất, đọc và so sánh mẫu Word, loại dòng riêng ghi “Phiên bản điều khoản” kèm số trong phần mở đầu trước Điều đầu tiên. Giữ nguyên mọi câu trong các Điều và tài liệu lịch sử. Khác biệt chỉ ở dòng phiên bản không được coi là thay đổi nghiệp vụ.
