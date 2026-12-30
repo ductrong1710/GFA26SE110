@@ -34,15 +34,21 @@ public sealed class RentalEntitlementTests(ApiFactory factory)
         setup.Longitude = 106.123456m;
         await db.SaveChangesAsync();
         var repository = new SensorRepository(db, TimeProvider.System);
-        async Task<FarmMonitoring.Application.Features.Sensors.InstalledSensorPosition?> Position() =>
-            Assert.Single((await repository.ListChannelsAsync(fixture.ZoneANodeId, new PageQuery(), default)).Items).InstalledSensor;
+        async Task<FarmMonitoring.Application.Features.Sensors.InstalledSensorPosition?> Position(bool admin = false) =>
+            Assert.Single((await repository.ListChannelsAsync(fixture.ZoneANodeId, new PageQuery(), admin, default)).Items).InstalledSensor;
         var position = Assert.IsType<FarmMonitoring.Application.Features.Sensors.InstalledSensorPosition>(await Position());
         Assert.Equal(setup.Id, position.SetupId);
         Assert.Equal(10.123456m, position.Latitude);
         Assert.Equal(106.123456m, position.Longitude);
-        Assert.Single(setup.Channels).ReleasedAt = DateTimeOffset.UtcNow;
+        Assert.Equal(setup.StockSerial.Device.DeviceCode, position.Serial);
+        var job = await db.Set<InstallationStockReport>().Where(r => r.Id == setup.StockSerial.ReportId).Select(r => r.Job).SingleAsync();
+        job.Status = InstallationJobStatus.AWAITING_RENTAL_BALANCE;
         await db.SaveChangesAsync();
         Assert.Null(await Position());
+        Assert.Equal(setup.Id, (await Position(true))?.SetupId);
+        Assert.Single(setup.Channels).ReleasedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        Assert.Null(await Position(true));
     }
 
     [Fact]

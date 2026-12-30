@@ -75,7 +75,7 @@ public sealed class SensorRepository(AppDbContext db, TimeProvider clock) : ISen
                         r.Contract.Status == RentalStatus.ACTIVE && r.Contract.EndAt <= now ? "EXPIRED" : r.Contract.Status.ToString())).FirstOrDefault())).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }
-    public async Task<PagedResult<SensorChannelResponse>> ListChannelsAsync(int nodeId, PageQuery query, CancellationToken ct)
+    public async Task<PagedResult<SensorChannelResponse>> ListChannelsAsync(int nodeId, PageQuery query, bool isAdministrator, CancellationToken ct)
     {
         // A single physical sensor may supply several channels on the same gateway.
         var positions = from binding in db.Set<InstallationChannelBinding>()
@@ -85,11 +85,13 @@ public sealed class SensorRepository(AppDbContext db, TimeProvider clock) : ISen
                               setup.SensorNodeId == nodeId && setup.ZoneId != null && product.DeploymentRole == "SENSOR" &&
                               setup.Latitude != null && setup.Longitude != null &&
                               (db.Set<InstallationStockReport>().Any(report => report.Id == setup.StockSerial.ReportId &&
-                                  report.Job.Status == InstallationJobStatus.APPROVED) ||
+                                  (report.Job.Status == InstallationJobStatus.APPROVED ||
+                                   isAdministrator && (report.Job.Status == InstallationJobStatus.AWAITING_RENTAL_BALANCE ||
+                                                       report.Job.Status == InstallationJobStatus.AWAITING_CONTRACT_CONFIRMATION))) ||
                                db.Set<RentalInstalledSerial>().Any(serial => serial.SetupId == setup.Id &&
                                   db.Set<ElectronicRentalZone>().Any(zone => zone.Id == serial.RentalZoneId &&
                                       zone.ZoneId == setup.ZoneId && zone.Rental.ActivatedAt != null)))
-                        select new { binding.SensorChannelId, setup.ZoneId, setup.Id, product.Title, setup.Latitude, setup.Longitude };
+                        select new { binding.SensorChannelId, setup.ZoneId, setup.Id, product.Title, setup.StockSerial.Device.DeviceCode, setup.Latitude, setup.Longitude };
         var rows = db.SensorChannels.AsNoTracking().Where(x => x.SensorNodeId == nodeId && x.PendingRentalSupplementId == null && x.PendingCropConversionId == null);
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
@@ -100,7 +102,7 @@ public sealed class SensorRepository(AppDbContext db, TimeProvider clock) : ISen
         var items = await rows.OrderBy(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
             .Select(x => new SensorChannelResponse(x.Id, x.SensorNodeId, x.SensorTypeId, x.ChannelCode, x.Name, x.IsActive, x.CreatedAt, x.UpdatedAt,
                 positions.Where(p => p.SensorChannelId == x.Id && p.ZoneId == x.SensorNode.ZoneId)
-                    .Select(p => new InstalledSensorPosition(p.Id, p.Title, p.Latitude!.Value, p.Longitude!.Value))
+                    .Select(p => new InstalledSensorPosition(p.Id, p.Title, p.DeviceCode, p.Latitude!.Value, p.Longitude!.Value))
                     .FirstOrDefault())).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }

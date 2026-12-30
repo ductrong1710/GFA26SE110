@@ -17,6 +17,6 @@ public sealed record SensorNodeResponse(int Id, int ZoneId, string DeviceCode, s
     decimal? Latitude, decimal? Longitude, decimal? LocalX, decimal? LocalY, DateTimeOffset? LastSeenAt,
     decimal? BatteryPercent, bool IsActive, DateTimeOffset CreatedAt, DateTimeOffset? UpdatedAt, string? SerialNumber = null, string? Manufacturer = null, DateTimeOffset? CommissionedAt = null, DateTimeOffset? WarrantyUntil = null, string? WarrantyNotes = null, int? FarmId = null, FarmMonitoring.Application.Features.Equipment.EquipmentRental? Rental = null);
 public sealed record SensorChannelRequest(int SensorTypeId, string ChannelCode, string? Name, bool IsActive = true);
-public sealed record InstalledSensorPosition(int SetupId, string Name, decimal Latitude, decimal Longitude);
+public sealed record InstalledSensorPosition(int SetupId, string Name, string Serial, decimal Latitude, decimal Longitude);
 public sealed record SensorChannelResponse(int Id, int SensorNodeId, int SensorTypeId, string ChannelCode,
     string? Name, bool IsActive, DateTimeOffset CreatedAt, DateTimeOffset? UpdatedAt, InstalledSensorPosition? InstalledSensor = null);

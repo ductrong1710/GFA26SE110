@@ -3813,6 +3813,6 @@ Edge kết nối API thử và PostgreSQL tạm. rental-terms-postgres.spec.js k
 
 Người có quyền xem kênh của thiết bị mở Nông trại và khu vực, chọn nông trại và Zone, rồi chọn Xem vị trí cảm biến. GW là bộ thu, CB là cảm biến. Các kênh cùng một lần lắp cảm biến dùng chung một điểm. Thao tác chỉ đọc, không đổi trạng thái thiết bị hay hợp đồng.
 
-Cảm biến phải có tọa độ, còn liên kết với kênh và thuộc cùng bộ thu và Zone. Công việc lắp đặt đã được duyệt hoặc thiết bị đã gắn với hợp đồng được kích hoạt. Khi thiếu tọa độ hoặc liên kết đã được giải phóng, hệ thống không dùng vị trí bộ thu thay thế. Thiết bị mất kết nối vẫn có thể có vị trí đã ghi nhận.
+Cảm biến phải có tọa độ, còn liên kết với kênh và thuộc cùng bộ thu và Zone. Công việc lắp đặt đã được duyệt hoặc thiết bị đã gắn với hợp đồng được kích hoạt. Admin cũng xem được vị trí sau nghiệm thu khi chờ xác nhận hợp đồng hoặc thanh toán số dư. Màn hình nông trại lấy số đo vận hành theo kênh trong 12 giờ gần nhất và tra cứu lịch sử theo thời gian, không dùng số đo mẫu nghiệm thu. Khi thiếu tọa độ hoặc liên kết đã được giải phóng, hệ thống không dùng vị trí bộ thu thay thế. Thiết bị mất kết nối vẫn có thể có vị trí đã ghi nhận.
 
 Kiểm thử PostgreSQL `ChannelMapUsesInstalledSensorCoordinatesAndDropsReleasedBindings` xác nhận tọa độ lấy từ lần lắp cảm biến và bị ẩn sau khi gỡ liên kết.
