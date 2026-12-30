@@ -12,7 +12,10 @@ import '../styles/consultation-detail.css'
 
 const path = '/app/my-consultations'
 const endpoint = '/api/consultations/my'
-const parent = [{ to: path, label: 'Yêu cầu tư vấn' }]
+function ownerParents(state) {
+  const search = state?.ownerListSearch
+  return [{ to: path + (search?.startsWith('?') ? search : ''), label: 'Yêu cầu tư vấn' }]
+}
 const labels = { NEW: 'Đã gửi', PENDING_ACCEPTANCE: 'Chờ tiếp nhận', NEEDS_REASSIGNMENT: 'Đang phân công',
   IN_PROGRESS: 'Đang tư vấn', COMPLETED: 'Hoàn thành', CANCELLED: 'Đã kết thúc' }
 const channel = { ONLINE: 'Trực tuyến', ON_SITE: 'Tại vườn' }
@@ -26,7 +29,7 @@ export function OwnerConsultationsPage() {
   const query = useApiQuery('owner-consultations:' + page, signal => api.request(endpoint, { query: { page, pageSize: 20 }, signal }))
   const pagination = query.data?.pagination
   return <div className="app-ui-stack">
-    <PageHeader title="Yêu cầu tư vấn" actions={<Link className="app-ui-button app-ui-button--primary" to={path + '/new'}>Tạo yêu cầu tư vấn cho vườn mới</Link>} />
+    <PageHeader title="Yêu cầu tư vấn" actions={<Link className="app-ui-button app-ui-button--primary" to={path + '/new'} state={{ ownerListSearch: search }}>Tạo yêu cầu tư vấn cho vườn mới</Link>} />
     <DataTable vietnamese caption="Yêu cầu đã gửi" rows={query.data?.items ?? []} loading={query.loading}
       error={query.error?.message} errorAction={<button className="app-ui-button" onClick={query.reload}>Thử lại</button>}
       emptyState={<EmptyState title="Bạn chưa gửi yêu cầu tư vấn nào" />}
@@ -48,7 +51,7 @@ export function OwnerConsultationDetail() {
   const query = useApiQuery('owner-consultation:' + id, signal => api.request(endpoint + '/' + encodeURIComponent(id), { signal }))
   const row = query.data
   return <div className="app-ui-stack consultation-dashboard">
-    <Breadcrumb parents={[{ ...parent[0], to: path + (state?.ownerListSearch?.startsWith('?') ? state.ownerListSearch : '') }]} current={`Yêu cầu #${id}`} />
+    <Breadcrumb parents={ownerParents(state)} current={`Yêu cầu #${id}`} />
     <PageHeader title={`Yêu cầu #${id}`} actions={row && badge(row.status)} />
     <ApiState vietnamese {...query} />
     {row && <SectionCard title="Thông tin vườn và nhu cầu">
@@ -65,9 +68,10 @@ export function OwnerConsultationDetail() {
 }
 
 export function NewGardenConsultation() {
+  const { state } = useLocation()
   const contact = useApiQuery('new-garden-contact', signal => api.request(endpoint + '/new-garden/contact', { signal }))
   return <div className="app-ui-stack">
-    <Breadcrumb parents={parent} current="Vườn mới" />
+    <Breadcrumb parents={ownerParents(state)} current="Vườn mới" />
     <PageHeader title="Tạo yêu cầu tư vấn cho vườn mới" description="Dùng cho vườn mới. Hồ sơ tư vấn chưa tạo nông trại hoặc khu vực." />
     <ApiState vietnamese {...contact} />
     {contact.data && <GardenForm contact={contact.data} />}
@@ -75,6 +79,7 @@ export function NewGardenConsultation() {
 }
 
 function GardenForm({ contact }) {
+  const { state } = useLocation()
   const dirty = useRef(false)
   const navigate = useNavigate()
   const [pending, setPending] = useState(false)
@@ -89,7 +94,7 @@ function GardenForm({ contact }) {
       const result = await api.request(endpoint + '/new-garden', { method: 'POST', retry: false,
         body: { ...values, farmArea: Number(values.farmArea) } })
       dirty.current = false
-      navigate(path + '/' + result.id, { replace: true })
+      navigate(path + '/' + result.id, { replace: true, state })
     } catch (failure) {
       setError(failure.message)
     } finally {
@@ -116,7 +121,6 @@ function GardenForm({ contact }) {
       {error && <p role="alert" className="management-error">{error}</p>}
       <div className="consultation-filters">
         <button type="submit" className="app-ui-button app-ui-button--primary" disabled={pending}>{pending ? 'Đang gửi…' : 'Gửi yêu cầu'}</button>
-        <Link to={path}>Quay lại danh sách</Link>
       </div>
     </form>
   </SectionCard>

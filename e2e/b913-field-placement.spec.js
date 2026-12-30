@@ -223,7 +223,7 @@ for (const width of [390, 768, 1440]) {
       await expect(placement.getByRole('status')).toHaveText('Cần hoàn tất và lưu ranh giới thực đo của Zone này trước khi xác nhận vị trí thiết bị.')
       view.actualGeometry.zones[0].shape.confirmedOnSite = true
       await page.reload()
-      await expect(placement.getByRole('link', { name: 'Về danh sách thiết bị', exact: true })).toHaveAttribute('href', jobUrl + '?work=devices')
+      await expect(page.getByRole('navigation', { name: 'Đường dẫn' }).getByRole('link', { name: 'Công việc #41', exact: true })).toHaveAttribute('href', jobUrl + '?work=devices')
     })
     await test.step('Keep original GPS and confirmed coordinates through a position conflict', async () => {
       await expect(placement.getByLabel('Mã nhận diện IoT')).toHaveCount(0)

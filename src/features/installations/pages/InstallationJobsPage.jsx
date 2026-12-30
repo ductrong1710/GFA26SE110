@@ -1,3 +1,4 @@
+import { jobSearch } from '../utils/jobNavigation'
 import { useEffect, useState } from 'react'
 import JobChecklist from '../components/JobChecklist'
 import InstallationQueue from '../components/InstallationQueue'
@@ -117,8 +118,8 @@ export function InstallationWorkspacePage({ devicePlacement = false }) {
   const { jobId, serialId } = useParams()
   const [params] = useSearchParams()
   const zonePlacement = devicePlacement && !serialId
-  const zone = zonePlacement && params.get('zone')
-  const overview = '?work=devices' + (zone ? '&zone=' + encodeURIComponent(zone) : '')
+  const zone = params.get('zone')
+  const overview = jobSearch(params, { work: 'devices', zone })
   const { can, user } = useAuth()
   const valid = /^[1-9]\d*$/.test(jobId ?? '') && Number(jobId) <= 2147483647
   const query = useApiQuery('installation-workspace:' + jobId,
@@ -135,9 +136,9 @@ export function InstallationWorkspacePage({ devicePlacement = false }) {
   </>
   return <div className="app-ui">
     <Breadcrumb parents={[
-      { to: jobRoute, label: 'Công việc lắp đặt' },
-      { to: jobRoute + '/' + jobId + (devicePlacement ? overview : ''), label: 'Chi tiết yêu cầu #' + jobId },
-    ]} current={zonePlacement ? 'Xác nhận vị trí lắp đặt thiết bị' : devicePlacement ? 'Xác nhận vị trí lắp đặt' : 'Thực địa'} />
+      { to: jobRoute + jobSearch(params), label: 'Công việc lắp đặt' },
+      { to: jobRoute + '/' + jobId + overview, label: 'Công việc #' + jobId },
+    ]} current={zonePlacement ? 'Xác nhận vị trí lắp đặt thiết bị' : devicePlacement ? 'Xác nhận vị trí lắp đặt' : 'Đo và xác minh ranh giới'} />
     {devicePlacement ? content : <SectionCard className="installation-workspace-card" aria-label="Thực địa">{content}</SectionCard>}
   </div>
 }
@@ -212,13 +213,11 @@ function InstallationJobDetail({ jobId }) {
     } catch (err) { setError(err.message) }
     finally { setPending(false) }
   }
-  const listParams = new URLSearchParams(params)
-  listParams.delete('work')
   const farm = selected?.farmName?.trim() || selected?.survey?.farmName?.trim() || 'Chưa có thông tin trang trại'
   const technician = selected?.technicianName?.trim() || (selected?.technicianId ? '#' + selected.technicianId : 'Chưa có thông tin kỹ thuật viên')
   const overviewError = !validJobId ? { message: 'Mã công việc lắp đặt không hợp lệ.' }
     : query.error ?? (!query.loading && !selected ? { message: 'Không tìm thấy công việc lắp đặt.' } : null)
-  return <><Breadcrumb parents={[{ to: jobRoute + (listParams.size ? '?' + listParams : ''), label: 'Công việc lắp đặt' }]} current="Chi tiết" />
+  return <><Breadcrumb parents={[{ to: jobRoute + jobSearch(params), label: 'Công việc lắp đặt' }]} current={`Công việc #${jobId}`} />
     <SectionCard className={owner ? 'installation-job-card owner-installation' : 'installation-job-card'} aria-label="Chi tiết công việc lắp đặt">
       {selected && <header className={fieldSection ? 'installation-overview-header installation-job-heading' : 'installation-overview-header'}>
         <div><p>Công việc lắp đặt #{selected.id}</p><h1>{farm}</h1></div>
@@ -249,7 +248,7 @@ function InstallationJobDetail({ jobId }) {
           seconds={timeLeft} allowed={allowResponse} pending={pending} onAccept={() => respond(true)}
           onDecline={() => { setError(''); setReason(''); setDeclining(true) }} />}>
         {selected.hasCustomerAcceptance && can(P.INSTALLATION_ACCEPTANCE_VIEW) &&
-          <Link className="app-ui-button" to={jobRoute + '/' + selected.id + '/acceptance'}>Xem kết quả lắp đặt</Link>}
+          <Link className="app-ui-button" to={jobRoute + '/' + selected.id + '/acceptance' + jobSearch(params)}>Xem kết quả lắp đặt</Link>}
         {declining && <ManagementDialog title="Từ chối nhiệm vụ" onClose={() => setDeclining(false)} closeDisabled={pending} closeLabel="Đóng">
           <form className="management-form" onSubmit={event => { event.preventDefault(); void respond(false) }}>
             <label>Lý do từ chối<textarea required maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></label>

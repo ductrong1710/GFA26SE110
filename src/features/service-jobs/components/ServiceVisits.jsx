@@ -185,7 +185,6 @@ export default function ServiceVisits({ job, number, parent, jobUrl, userId, adm
       {current && admin && visit.returnedAt && job.status === 'WAITING_FOLLOW_UP' &&
         <ServiceJobAssignmentForm job={job} followUp suggestedAt={visit.proposedAt} draftKey={draftKey + ':schedule'}
           onConflict={reloadJob} onSaved={onUpdated} />}
-      <Link to={jobUrl} state={state}>Quay lại công việc #{job.id}</Link>
     </SectionCard>}
   </DraftGuardGroup>
 }

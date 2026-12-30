@@ -45,7 +45,7 @@ it('opens linked surveys from a farm without exposing survey editing', async () 
   })
   render(<AuthContext.Provider value={auth}><MemoryRouter initialEntries={['/app/farms?farmId=8']}>
     <CurrentRoute />
-    <Routes><Route path="/app" element={<Outlet context={{ farmWorkspace: { farms: [{ id: 8, name: 'Rice farm' }] } }} />}>
+    <Routes><Route path="/app" element={<Outlet context={{ farmWorkspace: { farms: [{ id: 8, name: 'Rice farm' }], zones: [{ id: 9, farmId: 8, name: 'South' }, { id: 10, farmId: 99, name: 'Other farm' }] } }} />}>
       <Route path="farms" element={<FarmSurveys farmId={8} />} />
       <Route path="farms/:farmId/surveys/:consultationId" element={<FarmSurveyDetailPage />} />
     </Route></Routes>
@@ -59,12 +59,19 @@ it('opens linked surveys from a farm without exposing survey editing', async () 
   expect(await screen.findByRole('heading', { name: 'Khảo sát và hướng dẫn thiết bị · Yêu cầu #42' })).toBeTruthy()
   expect(screen.getByLabelText('Current route').textContent).toBe('/app/farms/8/surveys/42')
   expect(screen.getByText('Rice farm · xem các phiên bản khảo sát của AE và phương án thiết bị do Admin lập, duyệt.')).toBeTruthy()
-  expect(screen.getByRole('link', { name: '← Quay lại nông trại' }).getAttribute('href')).toBe('/app/farms?farmId=8')
+  const trail = screen.getByRole('navigation', { name: 'Đường dẫn' })
+  expect(within(trail).getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')])).toEqual([
+    ['Nông trại và khu vực', '/app/farms'], ['Rice farm', '/app/farms?farmId=8'],
+  ])
+  expect(trail.querySelector('[aria-current="page"]').textContent).toContain('Yêu cầu #42')
   fireEvent.click(await screen.findByRole('button', { name: 'Xem phiên bản 1' }))
   const surveyDetail = await screen.findByRole('region', { name: 'Chi tiết khảo sát' })
   expect(within(surveyDetail).getByRole('heading', { name: 'Phiên bản 1: Rice farm' })).toBeTruthy()
   expect(within(surveyDetail).getByText('Soil moisture')).toBeTruthy()
   expect(within(surveyDetail).getByText('North')).toBeTruthy()
+  expect(within(surveyDetail).getByText('Khu vực trong phiên bản này (1)')).toBeTruthy()
+  expect(within(surveyDetail).getByText('South').closest('aside')).toBeTruthy()
+  expect(within(surveyDetail).queryByText('Other farm')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Chỉnh sửa bản khảo sát mới nhất' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Ghi nhận khảo sát' })).toBeNull()
   expect(within(surveyDetail).getByText('Tuổi cây').nextElementSibling.textContent).toBe('Chưa rõ')
@@ -83,6 +90,26 @@ it('opens linked surveys from a farm without exposing survey editing', async () 
   expect(request).toHaveBeenCalledWith('/api/consultations/42/surveys/3')
   expect(request).toHaveBeenCalledWith('/api/consultations/42/proposals/7', expect.objectContaining({ signal: expect.any(AbortSignal) }))
   expect(request.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true)
+})
+
+it('restores the list page, farm, zone and survey history on a direct link', async () => {
+  vi.spyOn(api, 'request').mockResolvedValue({ items: [], pagination: { totalItems: 0 } })
+  render(<AuthContext.Provider value={{ activeRole: ROLES.ADMINISTRATOR, canAny: () => true }}>
+    <MemoryRouter initialEntries={['/app/farms/8/surveys/42?page=2&zoneId=5&surveyPage=3&farmId=90']}>
+      <Routes><Route element={<Outlet context={{ farmWorkspace: { farms: [] } }} />}>
+        <Route path="/app/farms/:farmId/surveys/:consultationId" element={<FarmSurveyDetailPage />} />
+        <Route path="/app/farms" element={<FarmSurveys farmId={8} />} />
+      </Route></Routes>
+    </MemoryRouter>
+  </AuthContext.Provider>)
+  const trail = screen.getByRole('navigation', { name: 'Đường dẫn' })
+  const [list, farm] = within(trail).getAllByRole('link')
+  expect(list.getAttribute('href')).toBe('/app/farms?page=2')
+  expect(farm.textContent).toBe('Nông trại #8')
+  expect(farm.getAttribute('href')).toBe('/app/farms?farmId=8&page=2&zoneId=5&surveyPage=3')
+  fireEvent.click(farm)
+  await waitFor(() => expect(api.request).toHaveBeenCalledWith('/api/farms/8/survey-consultations',
+    expect.objectContaining({ query: { page: 3 } })))
 })
 
 it('records structured survey information without inventing crop age or farm area', async () => {
@@ -120,4 +147,33 @@ it('keeps draft values when a concurrent revision requires reload', async () => 
   expect(await screen.findByRole('alert')).toHaveProperty('textContent', expect.stringContaining('Reload'))
   expect(screen.getByLabelText('Tên nông trại').value).toBe('Unsaved farm')
   expect(screen.getByAltText('Ảnh minh chứng 1').getAttribute('src')).toBe(`data:image/png;base64,${btoa('unsaved evidence')}`)
+})
+
+it('switches between all approved zones and shared farm equipment in the dialog', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  const group = (name, productName) => ({
+    name, sourceZoneKey: name, rentalMonths: 1, monthlyRentalVnd: 10000, rentalTotalVnd: 10000, totalVnd: 10000,
+    devices: [{ snapshot: { productName, quantity: 1, monthlyRentVnd: 10000, publicContentId: 4 }, termTotalVnd: 10000 }],
+  })
+  const proposal = { id: 7, revision: 1, surveyId: 4, status: 'SUBMITTED', sourceReportId: 2, sourceReportRevision: 1,
+    zones: [group('Zone A', 'Cảm biến A'), group('Zone B', 'Cảm biến B')], farmEquipment: group('Farm', 'Gateway'),
+    totalVnd: 30000, rentalTotalVnd: 30000 }
+  vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/7') ? proposal :
+    { items: path.endsWith('/proposals') ? [proposal] : [] })
+  render(<AuthContext.Provider value={{ activeRole: ROLES.ADMINISTRATOR, canAny: () => true }}>
+    <MemoryRouter initialEntries={['/app/farms/8/surveys/42']}>
+      <Routes><Route element={<Outlet context={{ farmWorkspace: { farms: [] } }} />}>
+        <Route path="/app/farms/:farmId/surveys/:consultationId" element={<FarmSurveyDetailPage />} />
+      </Route></Routes>
+    </MemoryRouter>
+  </AuthContext.Provider>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem phương án 1' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(dialog.getByText('Cảm biến A')).toBeTruthy()
+  fireEvent.click(dialog.getByRole('button', { name: /Zone B/ }))
+  expect(dialog.getByText('Cảm biến B')).toBeTruthy()
+  expect(dialog.queryByText('Cảm biến A')).toBeNull()
+  fireEvent.click(dialog.getByRole('button', { name: /Thiết bị dùng chung/ }))
+  expect(dialog.getByText('Gateway')).toBeTruthy()
 })

@@ -1,6 +1,7 @@
 import PaymentStatus from '../../payments/components/PaymentStatus'
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { farmCrumb, farmListCrumb } from '../../farms/utils/farmNavigation'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { QRCode } from 'antd'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
@@ -19,8 +20,28 @@ export { useConsultationExpansion } from '../hooks/useConsultationExpansion.js'
 export { ZoneExpansionLinks } from '../components/ZoneExpansionLinks.jsx'
 export { ZoneExpansionFarmAction } from '../components/ZoneExpansionFarmAction.jsx'
 
+function expansionParents(row, state, can) {
+  if (state?.farmSearch != null && can(PERMISSIONS.FARMS_VIEW)) {
+    const params = new URLSearchParams(state.farmSearch)
+    return [farmListCrumb(params), ...(row?.farmId ? [farmCrumb(row.farmId, row.farmName, params)] : [])]
+  }
+  if (can(PERMISSIONS.CONSULTATIONS_VIEW) && (state?.fromConsultation || !can(PERMISSIONS.RENTALS_VIEW))) {
+    const parents = [{ to: '/app/consultations', label: 'Tư vấn' }]
+    if (row?.consultationId) parents.push({ to: '/app/consultations/' + row.consultationId, label: 'Yêu cầu #' + row.consultationId })
+    return parents
+  }
+  if (can(PERMISSIONS.RENTALS_VIEW)) {
+    const parents = [{ to: '/app/rental-contracts', label: 'Hợp đồng thuê' }]
+    if (row?.contractId) parents.push({ to: '/app/rental-contracts/electronic/' + row.contractId, label: 'HĐ-' + row.contractId })
+    return parents
+  }
+  if (can(PERMISSIONS.INSTALLATIONS_VIEW)) return [{ to: '/app/installation-requests', label: 'Yêu cầu lắp đặt' }]
+  return [{ to: '/app/dashboard', label: 'Tổng quan' }]
+}
+
 export default function ZoneExpansionPage() {
   const { id } = useParams()
+  const { state } = useLocation()
   const { can } = useAuth()
   const admin = can(PERMISSIONS.INSTALLATIONS_REVIEW)
   const path = endpoint + '/' + id
@@ -53,7 +74,7 @@ export default function ZoneExpansionPage() {
     } catch (err) { setError(err.message) }
   }
   return <main className="app-ui">
-    <PageHeader title={'Thuê cho khu vực mới #' + id} />
+    <PageHeader title={'Thuê cho khu vực mới #' + id} breadcrumbs={expansionParents(row, state, can)} />
     <ApiState vietnamese {...result} />
     {error && <p role="alert">{error}</p>}
     {row && <>

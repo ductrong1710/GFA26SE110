@@ -50,14 +50,14 @@ export default function ZonePlacement({ view, pending, workspaceLink, scope, set
   const devices = view.devices.filter(row => row.zoneId === zone.id && row.lineId != null &&
     ['SENSOR', 'SENSOR_GATEWAY'].includes(row.deploymentRole))
   return <SectionCard className="installation-overview zone-placement" title="Xác nhận vị trí lắp đặt thiết bị"
-    actions={<><Link className={button} to={workspaceLink + '?zone=' + zone.id}>Xem ranh giới</Link>
+    actions={<><Link className={button} to={workspaceLink + (workspaceLink?.includes('?') ? '&' : '?') + 'zone=' + zone.id}>Xem ranh giới</Link>
     <label className="installation-workspace-scope">Khu vực
       <select disabled={pending} value={zone.id} onChange={event => setScope(event.target.value)}>
         {zones.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </select>
     </label></>}>
     {!zone.boundary ? <div role="status">Cần xác nhận ranh giới thực tế của {zone.name}.{' '}
-      <Link to={workspaceLink + '?zone=' + zone.id}>Đo và xác minh ranh giới</Link></div> :
+      <Link to={workspaceLink + (workspaceLink?.includes('?') ? '&' : '?') + 'zone=' + zone.id}>Đo và xác minh ranh giới</Link></div> :
       <PlacementForm key={actions.path + '/' + zone.id} {...actions} {...{ zone, devices, pending }}
         view={{ ...view, surveyGeometry: null, farmBoundary, zones }} />}
   </SectionCard>

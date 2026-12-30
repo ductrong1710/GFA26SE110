@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Alert, Button, Checkbox, ConfigProvider, Input, Radio } from 'antd'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
 import Breadcrumb from '../../../shared/components/Breadcrumb'
@@ -22,9 +22,7 @@ export default function StockDiscrepancyPage() {
     <SectionCard title="Báo thiếu hoặc hỏng tại kho">
       <ApiState vietnamese {...query} />
       {(!valid || (view && !active)) && <p role="alert">Phiếu không còn ở trạng thái chờ nhận. Hãy kiểm tra lại yêu cầu cấp phát.</p>}
-      {active && !query.error
-        ? <IssueForm key={path + '/' + reportId} {...{ view, path, back }} />
-        : <Link className="app-ui-button" to={back}>Về công việc</Link>}
+      {active && !query.error && <IssueForm key={path + '/' + reportId} {...{ view, path, back }} />}
     </SectionCard>
   </>
 }

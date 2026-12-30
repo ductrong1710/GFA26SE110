@@ -26,7 +26,7 @@ function SurveyZoneSummary({ zone }) {
   </li>
 }
 
-export default function SurveyPanel({ consultationId, editable, onSaved }) {
+export default function SurveyPanel({ consultationId, editable, onSaved, farmZones = [] }) {
   const [page, setPage] = useState(1)
   const [draft, setDraft] = useState(null)
   const [selected, setSelected] = useState(null)
@@ -65,6 +65,8 @@ export default function SurveyPanel({ consultationId, editable, onSaved }) {
   const field = name => ({ value: draft[name], onChange: event => setDraft({ ...draft, [name]: event.target.value }) })
   const zoneField = (index, name) => ({ value: draft.zones[index][name], onChange: event => setDraft({ ...draft,
     zones: draft.zones.map((zone, i) => i === index ? { ...zone, [name]: event.target.value } : zone) }) })
+  const surveyedNames = new Set(selected?.zones.map(zone => zone.name.trim().toLowerCase()))
+  const otherZones = selected ? farmZones.filter(zone => !surveyedNames.has(zone.name.trim().toLowerCase())) : []
   return <SectionCard className="consultation-survey" title="Khảo sát nông trại" description="Các phiên bản khảo sát lưu lại những quan sát trước đó.">
     <ApiState vietnamese {...query} />
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
@@ -114,9 +116,15 @@ export default function SurveyPanel({ consultationId, editable, onSaved }) {
         <div><dt>Nhu cầu theo dõi</dt><dd>{selected.monitoringNeeds}</dd></div>
         <div><dt>Mô tả và ghi chú nông trại</dt><dd>{selected.notes || 'Chưa ghi nhận'}</dd></div>
       </dl>
-      <h3>Khu vực khảo sát</h3>
+      <h3>Khu vực trong phiên bản này ({selected.zones.length})</h3>
+      {!selected.zones.length && <p>Chưa ghi nhận khu vực trong phiên bản này.</p>}
       <ul className="consultation-survey__zone-list">{selected.zones.map((zone, index) =>
         <SurveyZoneSummary key={zone.id ?? index} zone={zone} />)}</ul>
+      {otherZones.length > 0 && <aside className="survey-other-zones">
+        <h4>Khu vực hiện tại chưa có tên trong phiên bản này ({otherZones.length})</h4>
+        <ul>{otherZones.map(zone => <li key={zone.id}>{zone.name}</li>)}</ul>
+      </aside>}
+      {selected.images?.length > 0 && <h3>Ảnh khảo sát ({selected.images.length})</h3>}
       <EvidenceImages vietnamese images={selected.images} />
     </section>}
     {(!query.error || query.data) && <DataTable vietnamese caption="Các phiên bản khảo sát" loading={query.loading} rows={query.data?.items ?? []} columns={[

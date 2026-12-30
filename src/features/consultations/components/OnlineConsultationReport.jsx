@@ -815,7 +815,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
     <div className="management-form" ref={reportRef}>
     <ApiState vietnamese {...query} />
     <ApiState vietnamese {...expansionQuery} />
-    {expansion && <p><Link to={zoneExpansionPath(expansion.id)}>Thuê cho khu vực mới</Link> · {expansion.farmName} · HĐ-{expansion.contractId}</p>}
+    {expansion && <p><Link to={zoneExpansionPath(expansion.id)} state={{ fromConsultation: true }}>Thuê cho khu vực mới</Link> · {expansion.farmName} · HĐ-{expansion.contractId}</p>}
     {(!zoneEditor || zonePaused) && <ApiState vietnamese {...catalog} />}
     {formAllowed && latest?.status === 'Draft' && surveyChannel === 'ON_SITE' && latest.content.surveyChannel === 'ONLINE' &&
       <p>Vui lòng kiểm tra thông tin trang trại, ranh giới và từng khu vực trong bản nháp theo kết quả khảo sát thực tế.</p>}

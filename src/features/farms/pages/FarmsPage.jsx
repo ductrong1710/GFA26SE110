@@ -1,3 +1,4 @@
+import { positiveRouteNumber } from '../../../shared/utils/routeParams'
 import FarmAccess from '../components/FarmAccess'
 import FarmSurveys from '../components/FarmSurveys'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -5,7 +6,7 @@ import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../../app/providers/AuthContext'
 import { PERMISSIONS } from '../../../app/config/permissions'
 import { ROLES } from '../../../app/config/roles'
-import { PageHeader, SectionCard, EmptyState, StatusBadge, DataTable } from '../../../shared/ui'
+import { PageHeader, SectionCard, EmptyState, StatusBadge, DataTable, TablePagination } from '../../../shared/ui'
 import ApiState from '../../../shared/components/ApiState'
 import FarmZoneMap from '../components/FarmZoneMap'
 import { useAnalytics } from '../../monitoring/hooks/useAnalytics'
@@ -17,6 +18,7 @@ import { ZoneExpansionFarmAction } from '../../rentals/components/ZoneExpansionF
 import { ZoneExpansionLinks } from '../../rentals/components/ZoneExpansionLinks.jsx'
 import InstallationAcceptanceTile from '../../installations/components/InstallationAcceptanceTile'
 import '../../../shared/styles/admin-workspace.css'
+import { farmListCrumb } from '../utils/farmNavigation'
 import { resolveSelectedZone } from '../utils/farmSelection.js'
 
 export default function FarmsPage() {
@@ -25,14 +27,13 @@ export default function FarmsPage() {
   const administrator = activeRole === ROLES.ADMINISTRATOR
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedFarmId = Number(searchParams.get('farmId'))
-  const [selectedZoneId, setSelectedZoneId] = useState(null)
   const [activeNodeId, setActiveNodeId] = useState(null)
   const [zoneFocusRequest, setZoneFocusRequest] = useState(0)
   const { farms, zones } = farmWorkspace
   const selectedFarmId = searchParams.has('farmId') ? requestedFarmId : administrator ? null : currentFarm.id
   const farm = farms.find(({ id }) => id === selectedFarmId)
   const farmZones = useMemo(() => zones.filter(({ farmId }) => farmId === farm?.id), [zones, farm?.id])
-  const zone = resolveSelectedZone(farmZones, selectedZoneId, searchParams.get('zoneId'), searchParams.has('zoneId'))
+  const zone = resolveSelectedZone(farmZones, null, searchParams.get('zoneId'), searchParams.has('zoneId'))
   useEffect(() => {
     if (searchParams.has('farmId') && farm && farm.id !== currentFarm.id) selectFarm(farm.id)
   }, [searchParams, farm, currentFarm.id, selectFarm])
@@ -40,7 +41,6 @@ export default function FarmsPage() {
   const farmNodes = useMemo(() => analyticsQuery.data?.sensorNodes ?? [], [analyticsQuery.data?.sensorNodes])
   const zoneNodes = useMemo(() => farmNodes.filter(({ zoneId }) => zoneId === zone?.id), [farmNodes, zone?.id])
   const handleZoneSelect = useCallback(id => {
-    setSelectedZoneId(id)
     setActiveNodeId(null)
     setZoneFocusRequest(value => value + 1)
     setSearchParams(previous => {
@@ -49,7 +49,7 @@ export default function FarmsPage() {
       next.set('zoneId', String(id))
       return next
     }, { replace: true })
-  }, [farm?.id, setSearchParams])
+  }, [farm, setSearchParams])
   useEffect(() => {
     if (activeNodeId == null) return
     const panel = document.querySelector('.farm-monitoring-panel')
@@ -62,23 +62,36 @@ export default function FarmsPage() {
   }, [activeNodeId, zone?.id])
   const analytics = useMemo(() => analyticsQuery.data && farm ? selectAnalytics(analyticsQuery.data, farmWorkspace, {
     ...(analyticsQuery.range ?? ANALYTICS_DEFAULT_RANGE), farmId: farm.id, zoneId: '', typeId: '',
-  }) : null, [analyticsQuery.data, analyticsQuery.range, farmWorkspace, farm?.id])
+  }) : null, [analyticsQuery.data, analyticsQuery.range, farmWorkspace, farm])
   const latestByChannel = useMemo(() => new Map((analytics?.latest ?? []).map(reading => [reading.sensorChannelId, reading])), [analytics?.latest])
   const nodeDetails = useMemo(() => Object.fromEntries(farmNodes.map(node => [node.id, (analytics?.latest ?? []).filter(reading => reading.node.id === node.id)])), [farmNodes, analytics?.latest])
+  const pageSize = 8
+  const totalPages = Math.max(1, Math.ceil(farms.length / pageSize))
+  const page = Math.min(positiveRouteNumber(searchParams.get('page'), 1), totalPages)
+  const list = farmListCrumb(searchParams)
+  const detail = farm && searchParams.has('farmId')
+  function changePage(number) {
+    const next = new URLSearchParams(searchParams)
+    if (number > 1) next.set('page', number)
+    else next.delete('page')
+    setSearchParams(next, { replace: true })
+  }
   const farmColumns = [
     { key: 'name', header: 'Nông trại', render: (_, item) => <span className="farm-table-name">{item.name}</span> },
     { key: 'description', header: 'Địa chỉ / mô tả', render: value => value || 'Chưa có thông tin' },
     { key: 'zones', header: 'Khu vực', render: (_, item) => `${zones.filter(({ farmId }) => farmId === item.id).length} khu vực` },
     { key: 'area', header: 'Diện tích', render: (_, item) => item.areaHectares == null ? '—' : `${item.areaHectares.toLocaleString('vi-VN', { maximumFractionDigits: 4 })} ha` },
     { key: 'status', header: 'Trạng thái', render: (_, item) => <StatusBadge status={item.isActive ? 'SUCCESS' : 'INFO'} label={item.isActive ? 'Đang hoạt động' : 'Chưa kích hoạt'} /> },
-    { key: 'actions', header: 'Thao tác', render: (_, item) => <button type="button" className="app-ui-button farm-table-view-button" onClick={() => { selectFarm(item.id); setSelectedZoneId(null); setActiveNodeId(null); setSearchParams({ farmId: String(item.id) }) }}>Xem chi tiết</button> },
+    { key: 'actions', header: 'Thao tác', render: (_, item) => <Link className="app-ui-button farm-table-view-button"
+      to={'/app/farms?farmId=' + item.id + (page > 1 ? '&page=' + page : '')} onClick={() => setActiveNodeId(null)}>Xem chi tiết</Link> },
   ]
   return <div className="app-ui farms-page">
-    <PageHeader eyebrow={farm ? 'CHI TIẾT NÔNG TRẠI' : 'DANH MỤC NÔNG TRẠI'} title="Nông trại và khu vực"
-      description={farm ? 'Thông tin ranh giới, khu vực canh tác và báo cáo của nông trại đã chọn.' : 'Tra cứu danh sách nông trại; chọn một dòng để xem bản đồ, khu vực và báo cáo.'}
-      actions={administrator && farm && <button type="button" className="app-ui-button" onClick={() => { setSelectedZoneId(null); setSearchParams({}) }}>Quay lại danh sách</button>} />
+    <PageHeader eyebrow={farm ? 'CHI TIẾT NÔNG TRẠI' : 'DANH MỤC NÔNG TRẠI'} title={detail ? farm.name : list.label} breadcrumbs={detail ? [list] : undefined}
+      description={farm ? 'Thông tin ranh giới, khu vực canh tác và báo cáo của nông trại đã chọn.' : 'Tra cứu danh sách nông trại; chọn một dòng để xem bản đồ, khu vực và báo cáo.'} />
     {(!administrator || !farm) && <SectionCard title="Danh sách nông trại" description={`${farms.length} nông trại · ${zones.length} khu vực`}>
-      <DataTable vietnamese caption="Danh sách nông trại" columns={farmColumns} rows={farms} clientPageSize={8} />
+      <DataTable vietnamese caption="Danh sách nông trại" columns={farmColumns} rows={farms.slice((page - 1) * pageSize, page * pageSize)}
+        footer={farms.length > 0 && <TablePagination page={page} totalPages={totalPages} pageSize={pageSize}
+          totalItems={farms.length} onPageChange={changePage} label="Phân trang nông trại" />} />
     </SectionCard>}
     {farm ? <>
       <SectionCard title={farm.name} description={farm.description || 'Chưa có địa chỉ hoặc mô tả'}

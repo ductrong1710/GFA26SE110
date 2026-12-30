@@ -45,8 +45,9 @@ export default function AppShell() {
   }, [])
 
   useEffect(() => {
+    if (location.state?.preserveScroll) return
     mainRef.current?.scrollTo({ top: 0, left: 0, behavior: 'instant' })
-  }, [location.key])
+  }, [location.key, location.state])
 
   useEffect(() => {
     if (!showDrawer) return
