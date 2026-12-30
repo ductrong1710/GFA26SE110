@@ -18,6 +18,7 @@ public sealed partial class ServiceMaterialRequestTests
     {
         using var admin = await LoginAsync(factory.SeedAdminEmail);
         using var technician = await LoginAsync(TechnicianEmail);
+        await RentalTemplateFixture.SeedAsync(factory);
         var recommendation = await OnlineConsultationReportTests.ImportTestProduct(admin, quantity: 1);
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
