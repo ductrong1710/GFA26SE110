@@ -61,14 +61,33 @@ public sealed class ElectronicRentalsController(ElectronicRentalRepository renta
     public async Task<ApiResponse<ElectronicRentalRepository.TemplatePreview>> PreviewTermsImport(
         IFormFile? file, CancellationToken ct)
     {
+        await using var source = OpenTemplate(file);
+        return ApiResponse<ElectronicRentalRepository.TemplatePreview>.Ok(
+            await rentals.ReadTemplateAsync(Actor, file!.FileName, source, ct));
+    }
+
+    [HttpPost("terms/import/publish")]
+    [Authorize(Policy = AccessPolicies.ManageUsers)]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(MaxTemplateRequest)]
+    [RequestFormLimits(MemoryBufferThreshold = MaxTemplateRequest, MultipartBodyLengthLimit = MaxTemplateRequest)]
+    public async Task<ApiResponse<ElectronicRentalRepository.TemplatePublication>> PublishTermsImport(
+        IFormFile? file, [FromForm] string? sourceSha256, [FromForm] int expectedTermsVersionId,
+        [FromForm] int expectedDepositPolicyVersionId, [FromForm] string? changeReason, CancellationToken ct)
+    {
+        await using var source = OpenTemplate(file);
+        return ApiResponse<ElectronicRentalRepository.TemplatePublication>.Ok(
+            await rentals.PublishTemplateAsync(Actor, file!.FileName, source, sourceSha256,
+                expectedTermsVersionId, expectedDepositPolicyVersionId, changeReason, ct));
+    }
+
+    private Stream OpenTemplate(IFormFile? file)
+    {
         if (file is null || file.Length == 0 || Request.Form.Files.Count != 1)
             throw new FluentValidation.ValidationException("Hãy chọn đúng một tệp Word .docx có nội dung.");
         if (file.Length > ElectronicRentalRepository.MaxTemplateBytes)
             throw new FluentValidation.ValidationException("Tệp Word vượt quá 2 MB.");
-
-        await using var source = file.OpenReadStream();
-        return ApiResponse<ElectronicRentalRepository.TemplatePreview>.Ok(
-            await rentals.ReadTemplateAsync(Actor, file.FileName, source, ct));
+        return file.OpenReadStream();
     }
 
     [HttpGet("terms/template")]

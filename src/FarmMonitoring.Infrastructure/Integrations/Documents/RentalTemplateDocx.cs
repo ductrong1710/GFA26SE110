@@ -18,7 +18,7 @@ public sealed record RentalTemplateData(string Company, string Address, string T
         if (Representative != current.Representative) fields.Add("representative");
         if (Contact != current.Contact) fields.Add("contact");
         if (RateBps != current.RateBps) fields.Add("rateBps");
-        if (RentalTemplateDocx.BusinessTerms(Terms) != RentalTemplateDocx.BusinessTerms(current.Terms))
+        if (RentalTemplateDocx.BusinessTerms(Terms).Trim() != RentalTemplateDocx.BusinessTerms(current.Terms).Trim())
             fields.Add("terms");
         return fields.ToArray();
     }

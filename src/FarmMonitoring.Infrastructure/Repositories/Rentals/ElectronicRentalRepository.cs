@@ -286,7 +286,8 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         return (taxId!, terms);
     }
 
-    private async Task<int> InsertTermsAsync(int user, TermsInput input, CancellationToken ct)
+    private async Task<int> InsertTermsAsync(int user, TermsInput input, CancellationToken ct,
+        int? policyId = null, DateTimeOffset? publishedAt = null)
     {
         var (taxId, terms) = ValidateTerms(input);
         var version = new RentalTermsVersion
@@ -294,7 +295,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
             Company = input.Company.Trim(), Address = input.Address.Trim(), TaxId = taxId!,
             Representative = input.Representative.Trim(), Contact = input.Contact.Trim(), Terms = terms,
             VideoPolicyVersion = RentalTermsVersion.FirstWeekVideoPolicy, NonPaymentForfeiture = RentalTermsContent.HasForfeiture(terms),
-            AuthorId = user, CreatedAt = clock.GetUtcNow()
+            AuthorId = user, CreatedAt = publishedAt ?? clock.GetUtcNow(), DepositPolicyVersionId = policyId
         };
         db.Add(version);
         await db.SaveChangesAsync(ct);

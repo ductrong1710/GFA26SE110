@@ -3743,11 +3743,11 @@ TESTED trên PostgreSQL 18 cách ly bằng RentalVersionMigrationTests. Kiểm t
 
 IMPLEMENTED ở Backend. Admin cần có điều khoản và chính sách cọc hiện hành. Backend đọc cả hai trong một truy vấn, tạo DOCX trong bộ nhớ với sáu ô văn bản và một vùng điều khoản nhiều đoạn. Người soạn sửa trực tiếp trong từng vùng, giữ nguyên nhãn, nhập số Điều và số khoản bằng văn bản. Không cần bật thẻ Developer. Khi đọc, chỉ chấp nhận mẫu .docx tối đa 2 MiB, tối đa 128 mục ZIP và 12 MiB sau giải nén. Từ chối mẫu thiếu hoặc trùng tag, tài liệu hỏng, nội dung nhúng, đánh số tự động trong đoạn, thay đổi chưa duyệt và nội dung ngoài cấu trúc hỗ trợ. Không lưu tệp hoặc tạo phiên bản.
 
-BE-03 đã cung cấp API xem trước. BE-04 còn chờ triển khai phát hành đồng bộ. Trước đó, hai cấu hình hiện hành vẫn được quản lý độc lập.
+BE-03 đã cung cấp API xem trước. BE-04 bổ sung phát hành đồng bộ qua Word. Các API thủ công vẫn hoạt động độc lập trong thời gian chuyển đổi.
 
 TESTED bằng RentalTemplateDocxTests trên PostgreSQL cách ly, với giao dịch chỉ đọc sau bước chuẩn bị dữ liệu. Đối chiếu đủ bảy trường, thay tỷ lệ, thay thông tin doanh nghiệp, thêm và bớt Điều, mất nhận diện giữ cọc, lỗi cấu trúc, tệp hỏng và giới hạn đầu vào. Mẫu kiểm chứng từ dữ liệu hiện hành đã mở bằng Microsoft Word 16.0 và đọc lại thành công sau khi sửa tỷ lệ trên bản sao.
 
-TESTED trong BE-02. Tải mẫu không có dòng phiên bản và đọc lại mẫu cũ có số phiên bản khác đều trả HasChanges = false nếu bảy trường nghiệp vụ không đổi. Khi thay đổi nội dung Điều, doanh nghiệp hoặc tỷ lệ cọc, kết quả là true. PENDING ở BE-04 là kiểm tra lại trước khi ghi, bỏ qua bản trùng và dùng số phiên bản do Backend cấp khi phát hành thành công. FE sẽ hiển thị phiên bản từ Backend.
+TESTED trong BE-02. Tải mẫu không có dòng phiên bản và đọc lại mẫu cũ có số phiên bản khác đều trả HasChanges = false nếu bảy trường nghiệp vụ không đổi. Khi thay đổi nội dung Điều, doanh nghiệp hoặc tỷ lệ cọc, kết quả là true. BE-04 kiểm tra lại trước khi ghi, bỏ qua bản trùng và dùng số phiên bản do Backend cấp khi phát hành thành công. FE sẽ hiển thị phiên bản từ Backend.
 
 ## BE-03 — Admin tải mẫu và xem trước thay đổi
 
@@ -3756,6 +3756,16 @@ IMPLEMENTED. Khi đã có điều khoản và chính sách cọc, Admin đăng n
 Từ chối người chưa đăng nhập hoặc thiếu quyền Admin. Báo xung đột nếu thiếu cấu hình hiện hành. Báo lỗi để Admin sửa tệp khi sai cấu trúc, sai dữ liệu hoặc mất nhận diện giữ cọc. Không lưu tệp, tạo phiên bản hoặc tác động hợp đồng đã phát hành.
 
 TESTED với RentalTemplateDocxTests qua HTTP trên PostgreSQL cách ly. Đối chiếu dữ liệu trước và sau tải mẫu, xem trước và từ chối tệp lỗi. Kiểm tra lại cùng tệp sau khi lần lượt cập nhật chính sách và điều khoản bằng luồng hiện có. SHA-256 giữ nguyên, ID và danh sách thay đổi phản ánh đúng từng lần cập nhật.
+
+## BE-04 — Admin xác nhận phát hành
+
+IMPLEMENTED ở Backend trên schema BE-01. Sau khi xem trước thành công, Admin gửi lại tệp, SHA-256 và hai ID hiện hành qua `POST /api/electronic-rentals/terms/import/publish`. Nếu đổi tỷ lệ cọc, Admin ghi lý do. Backend kiểm tra quyền, đọc và xác thực lại tệp, khóa policy rồi khóa điều khoản và đối chiếu phiên bản trong cùng transaction. Tệp khác hoặc phiên bản cũ trả 409 và yêu cầu xem trước lại. Dữ liệu sai hoặc mất nhận diện giữ cọc trả 400. Khi không có thay đổi, trả published bằng false và giữ nguyên cả hai phiên bản.
+
+Mỗi thay đổi thực tế tạo một bản điều khoản gắn policy tương ứng. Chỉ tạo policy mới nếu đổi tỷ lệ. Lưu người thực hiện và thời điểm, trả hai ID sau commit. Nếu một bước lỗi, rollback toàn bộ. Không lưu Word hoặc cập nhật các hợp đồng đã phát hành.
+
+Trong giai đoạn chuyển đổi, POST /api/electronic-rentals/terms vẫn có thể ghi điều khoản riêng với liên kết policy trống. POST /api/electronic-rentals/terms/initialize chỉ khởi tạo khi chưa có điều khoản và cũng không gắn policy. PUT /api/admin/rental-deposit-policies/current có thể thay đổi policy mà không tạo điều khoản. Giữ các đường ghi này đến khi giao diện thay thế sẵn sàng. Khi chặn ghi thủ công cần giữ phương án khởi tạo cấu hình ban đầu vì mẫu Word yêu cầu đủ hai phiên bản hiện hành.
+
+TESTED trên PostgreSQL cách ly qua RentalTemplatePublicationTests và RentalVersionMigrationTests. Kiểm tra phát hành đồng thời, lỗi ghi từng bảng, quyền, tệp thay đổi, phiên bản cũ, đọc lịch sử và đối chiếu dữ liệu tài chính, PDF, chứng từ trước và sau phát hành.
 
 ## Kế hoạch FE-01 đến FE-03 — Mẫu hợp đồng điện tử
 

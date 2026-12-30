@@ -2453,4 +2453,20 @@ The JSON success envelope contains these fields under `data`.
 | `sourceSha256` | Lowercase hexadecimal SHA-256 of the exact uploaded bytes |
 | `currentTermsVersionId`, `currentDepositPolicyVersionId` | Independent database versions read in one statement for comparison |
 
-Invalid documents and lost forfeiture recognition return 400 with a message. Authentication and role failures return 401 and 403. Missing current settings return 409. Transport limits can reject oversized requests with 413. Neither endpoint stores the document or publishes a version. Future publication must recheck the file hash, both current IDs and business validation before writing.
+Invalid documents and lost forfeiture recognition return 400 with a message. Authentication and role failures return 401 and 403. Missing current settings return 409. Transport limits can reject oversized requests with 413. Neither endpoint stores the document or publishes a version. Publication uses the separate confirmation request below.
+
+### BE-04 — Publish the reviewed Word template
+
+`POST /api/electronic-rentals/terms/import/publish` requires an active FarmAdministrator and multipart/form-data.
+
+| Field | Value |
+| --- | --- |
+| `file` | One original .docx from preview, up to 2 MiB |
+| `sourceSha256` | SHA-256 returned by preview |
+| `expectedTermsVersionId` | Preview currentTermsVersionId |
+| `expectedDepositPolicyVersionId` | Preview currentDepositPolicyVersionId |
+| `changeReason` | Required only when the parsed rate changes, 1 to 500 characters after trimming |
+
+The server parses the bytes again and compares the file digest and both database versions. The digest is a consistency check. The server retains no file or preview session and independently validates the business content. The 200 response has `data.published`, `data.termsVersionId` and `data.depositPolicyVersionId`. An unchanged template returns false and the current IDs. A changed template returns true and the committed IDs.
+
+Invalid input returns 400. Missing authentication returns 401 and insufficient privileges return 403. A different digest, stale version or missing current configuration returns 409. Resolve missing configuration or repeat preview before retrying. A database write failure rolls back both inserts. This endpoint needs the BE-01 schema. It does not issue customer documents or modify established deposits.

@@ -70,6 +70,18 @@ public sealed class RentalVersionMigrationTests
         await migrator.MigrateAsync(Baseline);
         Assert.Equal(before, await HistoryAsync(db));
 
+        // Reapply the link migration and publish against the same paid, signed historical records.
+        await migrator.MigrateAsync("LinkRentalTermsAndDepositPolicies");
+        var linkedHistory = await PublishedHistoryAsync(db);
+        var file = RentalTemplateDocx.Write(new("New company", "Address", "1234567890", "Representative",
+            "admin@example.test", "Điều 1. Phạm vi\nNội dung mới.", 4000, false));
+        var preview = await RentalTemplatePublicationTests.Preview(client, file);
+        using var published = await RentalTemplatePublicationTests.Publish(client, file, preview, "Thay đổi tỷ lệ");
+        published.EnsureSuccessStatusCode();
+        Assert.Equal(2, await db.Set<RentalTermsVersion>().Where(t => t.Id == 4)
+            .Select(t => t.DepositPolicyVersionId).SingleAsync());
+        Assert.Equal(linkedHistory, await PublishedHistoryAsync(db));
+
         async Task<ElectronicRental> SeedAsync(int termsId, long fee, bool revoked = false, bool badHash = false, bool missingDocument = false)
         {
             var now = termsId == 1 ? DateTimeOffset.UtcNow.AddHours(-2) : DateTimeOffset.UtcNow;
@@ -126,6 +138,17 @@ public sealed class RentalVersionMigrationTests
             return rental;
         }
     }
+
+    private static Task<string> PublishedHistoryAsync(AppDbContext db) => db.Database.SqlQueryRaw<string>("""
+        SELECT jsonb_build_array(
+            (SELECT jsonb_agg(d ORDER BY hold_id) FROM rental_deposits d),
+            (SELECT jsonb_agg(t ORDER BY "Id") FROM rental_terms_versions t WHERE "Id" <= 3),
+            (SELECT jsonb_agg(p ORDER BY id) FROM rental_deposit_policy_versions p WHERE id = 1),
+            (SELECT jsonb_agg(p ORDER BY "Id") FROM payos_transactions p),
+            (SELECT jsonb_agg(r ORDER BY id) FROM electronic_rentals r),
+            (SELECT jsonb_agg(v ORDER BY "Id") FROM rental_documents v)
+        )::text AS "Value"
+        """).SingleAsync();
 
     // Compare every original column, including binary documents, transaction URLs and JSON snapshots.
     private static Task<string> HistoryAsync(AppDbContext db) => db.Database.SqlQueryRaw<string>("""
