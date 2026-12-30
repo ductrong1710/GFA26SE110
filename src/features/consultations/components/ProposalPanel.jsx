@@ -88,7 +88,7 @@ export default function ProposalPanel({ consultationId, editable = false, canCon
   const confirmation = canActOnSelected && selected.status === 'DRAFT' && editable ? 'confirm-plan' :
     canActOnSelected && selected.status === 'PLAN_CONFIRMED' && canConfirmDeposit ? 'confirm-deposit' : null
   const selectedDetail = selected && <section className="consultation-proposal__detail" aria-label="Chi tiết phương án">
-    <h3>Phiên bản phương án {selected.revision}</h3><StatusBadge status={selected.status} label={proposalStatusLabels[selected.status] ?? 'Không xác định'} />
+    {!detailsInDialog && <h3>Phiên bản phương án {selected.revision}</h3>}<StatusBadge status={selected.status} label={proposalStatusLabels[selected.status] ?? 'Không xác định'} />
     <dl className="consultation-visit__facts">
       <div><dt>Khảo sát</dt><dd>#{selected.surveyId}</dd></div>
       {selected.sourceReportId ? <div><dt>Báo cáo đã phê duyệt</dt><dd>#{selected.sourceReportId} · Phiên bản {selected.sourceReportRevision}</dd></div> :
@@ -108,7 +108,7 @@ export default function ProposalPanel({ consultationId, editable = false, canCon
       <p>Tiền thuê đã thỏa thuận ban đầu: {formatVnd(selected.lines.reduce((sum, line) => sum + line.monthlyRentVnd * line.quantity, 0) * selected.rentalMonths)}</p>}
     </>}
     {!selected.sourceReportId && selected.planConfirmedAt && <p>Phương án được xác nhận lúc {displayTime(selected.planConfirmedAt)} bởi người dùng #{selected.planConfirmedByUserId}: {selected.planConfirmationNote}</p>}
-    {selected.depositConfirmedAt && <p>Tiền đặt cọc được xác nhận lúc {displayTime(selected.depositConfirmedAt)} bởi người dùng #{selected.depositConfirmedByUserId}: {selected.depositConfirmationNote}</p>}
+    {selected.depositConfirmedAt && <p>Tiền đặt cọc được xác nhận lúc {displayTime(selected.depositConfirmedAt)}{selected.depositConfirmedByUserId && <> bởi người dùng #{selected.depositConfirmedByUserId}</>}: {selected.depositConfirmationNote}</p>}
     {!reportRental && focusLatest && editable && latest?.id === selected.id && latestSurvey.data?.items[0] &&
       latestSurvey.data.items[0].id !== selected.surveyId && <p>Bản khảo sát đã thay đổi. Hãy lập phiên bản phương án mới từ bản khảo sát mới nhất.</p>}
     {confirmation && <form className="management-form" onSubmit={event => { event.preventDefault(); transition(confirmation) }}><fieldset disabled={pending}>
@@ -165,11 +165,11 @@ export default function ProposalPanel({ consultationId, editable = false, canCon
         <button type="button" disabled={pending} onClick={() => {
           setPage(1); setRevising(true); setSelectedId(null)
         }}>Chuẩn bị phiên bản mới</button>}
-    <DataTable vietnamese caption="Các phiên bản phương án" loading={query.loading} rows={query.data?.items ?? []} columns={[
+    {(!query.error || query.data) && <DataTable vietnamese caption="Các phiên bản phương án" loading={query.loading} rows={query.data?.items ?? []} columns={[
       { key: 'revision', header: 'Phiên bản' }, { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={proposalStatusLabels[value] ?? 'Không xác định'} /> },
       { key: 'createdAt', header: 'Ngày ghi nhận', render: displayTime },
-      { key: 'action', header: 'Thao tác', render: (_, row) => <button disabled={pending} onClick={() => open(row.id)}>{detailsInDialog ? `Xem phương án ${row.revision}` : `Xem phiên bản phương án ${row.revision}`}</button> },
-    ]} footer={(query.data?.pagination?.totalItems ?? 0) > 0 && <TablePagination page={page} totalPages={query.data?.pagination?.totalPages} pageSize={query.data?.pagination?.pageSize} totalItems={query.data?.pagination?.totalItems} onPageChange={setPage} disabled={query.loading} label="Phân trang các phiên bản phương án" />} />
+      { key: 'action', header: 'Thao tác', render: (_, row) => <button className={detailsInDialog ? "app-ui-button" : undefined} disabled={pending} onClick={() => open(row.id)}>{detailsInDialog ? `Xem phương án ${row.revision}` : `Xem phiên bản phương án ${row.revision}`}</button> },
+    ]} footer={(query.data?.pagination?.totalItems ?? 0) > 0 && <TablePagination page={page} totalPages={query.data?.pagination?.totalPages} pageSize={query.data?.pagination?.pageSize} totalItems={query.data?.pagination?.totalItems} onPageChange={setPage} disabled={query.loading} label="Phân trang các phiên bản phương án" />} />}
     </ProposalVersions>
   </SectionCard>
 }

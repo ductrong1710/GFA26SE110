@@ -31,7 +31,7 @@ it('opens linked surveys from a farm without exposing survey editing', async () 
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
   const survey = { id: 3, revision: 1, farmName: 'Rice farm', farmLocation: 'Can Tho', monitoringNeeds: 'Soil moisture',
-    zones: [{ id: 5, name: 'North', crop: 'Rice', installationLocation: 'Canal edge' }], images: [] }
+    zones: [{ id: 5, name: 'North', crop: 'Rice', installationLocation: 'North · Canal edge', symptoms: 'tốt\nko có' }], images: [] }
   const proposal = { id: 7, revision: 1, surveyId: 3, status: 'DEPOSIT_CONFIRMED', rentalMonths: 6,
     lines: [{ surveyZoneId: 5, deviceType: 'Soil moisture sensor', quantity: 2, installationLocation: 'Canal edge' }] }
   const page = items => ({ items, pagination: { totalItems: items.length, totalPages: 1, pageSize: 20 } })
@@ -67,6 +67,11 @@ it('opens linked surveys from a farm without exposing survey editing', async () 
   expect(within(surveyDetail).getByText('North')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Chỉnh sửa bản khảo sát mới nhất' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Ghi nhận khảo sát' })).toBeNull()
+  expect(within(surveyDetail).getByText('Tuổi cây').nextElementSibling.textContent).toBe('Chưa rõ')
+  expect(within(surveyDetail).getByText('Tình trạng cây trồng').nextElementSibling.textContent).toBe('tốt')
+  expect(within(surveyDetail).getByText('Ghi chú kỹ thuật').nextElementSibling.textContent).toBe('ko có')
+  fireEvent.click(within(surveyDetail).getByRole('button', { name: 'Thu gọn' }))
+  expect(screen.queryByRole('region', { name: 'Chi tiết khảo sát' })).toBeNull()
   fireEvent.click(await screen.findByRole('button', { name: 'Xem phương án 1' }))
   const proposalDialog = await screen.findByRole('dialog', { name: 'Chi tiết phương án · Phiên bản 1' })
   expect(within(proposalDialog).getByText('#3')).toBeTruthy()

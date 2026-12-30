@@ -36,7 +36,7 @@ export default function DataTable({ columns = [], rows = [], rowKey = 'id', capt
           {loading ? <p className="app-ui-loading" role="status">{vietnamese ? 'Đang tải dữ liệu…' : 'Đang tải dữ liệu...'}</p>
             : error ? <div role="alert"><EmptyState title={vietnamese ? 'Không thể tải dữ liệu' : 'Không thể tải dữ liệu'} description={error} actions={errorAction} /></div>
               : emptyState ?? <EmptyState title={vietnamese ? 'Chưa có dữ liệu' : 'Không tìm thấy kết quả.'} description={vietnamese ? undefined : 'Hãy điều chỉnh bộ lọc hoặc thử lại sau.'} />}
-        </td></tr> : displayedRows.map((row) => <tr key={getRowKey(row)} data-clickable={Boolean(onRowClick)} onClick={onRowClick ? (event) => { if (!event.target.closest('button, a, input, select, textarea')) onRowClick(row) } : undefined}>{columns.map((column) => <td key={column.key} data-align={column.align ?? 'start'}>
+        </td></tr> : displayedRows.map((row) => <tr key={getRowKey(row)} data-clickable={Boolean(onRowClick)} onClick={onRowClick ? (event) => { if (!event.target.closest('button, a, input, select, textarea')) onRowClick(row) } : undefined}>{columns.map((column) => <td key={column.key} data-column-label={typeof column.header === 'string' ? column.header : undefined} data-align={column.align ?? 'start'}>
           {column.render ? column.render(row[column.key], row) : cellValue(row[column.key], missingValue)}
         </td>)}</tr>)}</tbody>
       </table>
