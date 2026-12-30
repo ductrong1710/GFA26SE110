@@ -1,200 +1,111 @@
 import { useState } from 'react'
-import { Link, Navigate, useLocation } from 'react-router-dom'
-import Icon from '../../../shared/components/Icon'
+import { Button, Drawer, Pagination } from 'antd'
+import WordImport from '../components/WordImport'
 import ApiState from '../../../shared/components/ApiState'
-import { PageHeader, SectionCard, StatusBadge } from '../../../shared/ui'
-import { useAuth } from '../../../app/providers/AuthContext'
-import { ROLES } from '../../../app/config/roles'
-import { companySettingsPath, rentalTermsEndpoint, termsSettingsPath } from '../constants/rentalContractSettings'
+import { PageHeader, SectionCard } from '../../../shared/ui'
+import { rentalTermsEndpoint } from '../constants/rentalContractSettings'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
 import { displayVietnameseTime } from '../../../shared/utils/display'
 import '../styles/rental-contract-settings.css'
 
-const companyFields = [
-  ['company', 'Tên doanh nghiệp', true], ['address', 'Địa chỉ đăng ký', true],
-  ['taxId', 'Mã số thuế'], ['representative', 'Người đại diện và chức vụ'],
-  ['contact', 'Thông tin liên hệ (email, số điện thoại)'],
+const fields = [
+  ['company', 'Tên doanh nghiệp'], ['taxId', 'Mã số thuế'], ['address', 'Địa chỉ đăng ký'],
+  ['representative', 'Người đại diện và chức vụ'], ['contact', 'Thông tin liên hệ'],
 ]
-const fieldLabels = { ...Object.fromEntries(companyFields), terms: 'Nội dung điều khoản', expectedVersion: 'Phiên bản điều khoản' }
-const fields = [...companyFields.map(([key]) => key), 'terms']
-const termsLimit = 32000
-const companyLimit = 300
-function formValues(version, mode) {
-  const values = Object.fromEntries(fields.map(key => [key, version?.[key] ?? '']))
-  if (mode === 'create') values.terms = ''
-  return values
-}
-const draftCache = new Map()
-
-function validateDraft(body) {
-  for (const key of fields) {
-    const label = fieldLabels[key]
-    if (!body[key]) return 'Cần nhập ' + label.toLowerCase() + '.'
-    const limit = key === 'terms' ? termsLimit : companyLimit
-    if (body[key].length > limit) return label + ' tối đa ' + limit.toLocaleString('vi-VN') + ' ký tự.'
-  }
-  return ''
-}
-
-function saveError(error) {
-  if (Array.isArray(error.errors) && error.errors.length) {
-    const reasons = error.errors.map(({ field, message }) => {
-      const key = field?.replace(/^\$\./, '')
-      return message === 'Giá trị trong yêu cầu chưa hợp lệ.' && fieldLabels[key]
-        ? fieldLabels[key] + ' có định dạng không hợp lệ.' : message
-    }).filter(Boolean)
-    if (reasons.length) return [...new Set(reasons)].join(' ')
-  }
-  return error.message || 'Không thể lưu cấu hình hợp đồng.'
-}
+const rate = value => value == null ? 'Chưa xác minh' : (value / 100).toLocaleString('vi-VN') + '%'
 
 export default function RentalContractSettings() {
-  const { pathname } = useLocation()
-  const { activeRole } = useAuth()
-  const admin = activeRole === ROLES.ADMINISTRATOR
-  const companyPage = pathname === companySettingsPath
-  const query = useApiQuery(rentalTermsEndpoint, signal => api.request(rentalTermsEndpoint, { signal }), admin)
-  const [savedId, setSavedId] = useState(null)
-  if (!admin) return <p role="alert">Chỉ quản trị viên được truy cập cấu hình hợp đồng.</p>
-  if (pathname !== companySettingsPath && pathname !== termsSettingsPath) return <Navigate to={companySettingsPath} replace />
+  const query = useApiQuery(rentalTermsEndpoint, signal => api.request(rentalTermsEndpoint, { signal }))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const version = query.data
+
+  async function download() {
+    setBusy(true)
+    setError('')
+    try {
+      const blob = await api.request(rentalTermsEndpoint + '/import/template', { responseType: 'blob' })
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(blob)
+      link.download = 'Mau_hop_dong_SmartFarm.docx'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+    } catch (e) {
+      setError(e.message || 'Không thể tải mẫu Word.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return <div className="app-ui rental-contract-settings" data-ui>
-    <PageHeader title={companyPage ? 'Thông tin doanh nghiệp' : 'Điều khoản hợp đồng'}
-      description={companyPage ? 'Quản lý thông tin pháp lý và liên hệ của đơn vị cung cấp dịch vụ.' : 'Quản lý nội dung điều khoản áp dụng cho hợp đồng thuê.'} />
-    <ApiState vietnamese {...query} />
-    {!query.loading && !query.error && <>
-      {savedId !== null && savedId === query.data?.id && <p role="status">Đã lưu phiên bản #{savedId}.</p>}
-      <SettingsNavigation companyPage={companyPage} />
-      <SettingsForm key={pathname + ':' + (query.data?.id ?? 'new')} version={query.data} companyPage={companyPage}
-        onSaved={stored => { setSavedId(stored.id); query.replaceData(stored) }} />
-      {query.data && <VersionHistory currentId={query.data.id} companyPage={companyPage} />}
-    </>}
+    <PageHeader title="Mẫu hợp đồng điện tử"
+      description={version ? 'Phiên bản #' + version.id + ' · Phát hành ' + displayVietnameseTime(version.createdAt) : undefined}
+      actions={<>
+        <Button loading={busy} onClick={download}>Tải mẫu Word</Button>
+        <WordImport current={version} renderDetails={(data, changes, previous) =>
+          <TemplateDetails version={data} changed={changes} previous={previous} />}
+          onPublished={result => {
+            setMessage(result.published ? 'Đã phát hành phiên bản #' + result.termsVersionId + '.' : 'Không có thay đổi.')
+            query.reload()
+          }} />
+      </>} />
+    {error && <p role="alert" className="management-error">{error}</p>}
+    {message && <p role="status" className="sf-success">{message}</p>}
+    <ApiState {...query} />
+    {!query.loading && !query.error && (version ? <>
+      <TemplateDetails key={version.id} version={version} />
+      <VersionHistory key={'history-' + version.id} currentId={version.id} />
+    </> : <SectionCard title="Chưa có mẫu hợp đồng">
+      <p>Tải mẫu Word, thay các ô [Nhập thông tin] bằng thông tin doanh nghiệp, sau đó nhập tệp để xem trước và phát hành.</p>
+    </SectionCard>)}
   </div>
 }
 
-function SettingsNavigation({ companyPage }) {
-  return <nav className="rental-settings-navigation" aria-label="Cấu hình hợp đồng">
-    <Link to={companySettingsPath} aria-current={companyPage ? 'page' : undefined}
-      className={`rental-settings-navigation-link${companyPage ? ' is-active' : ''}`}>
-      <span>Thông tin doanh nghiệp</span><small>Thông tin pháp lý, địa chỉ và liên hệ</small>
-    </Link>
-    <Link to={termsSettingsPath} aria-current={!companyPage ? 'page' : undefined}
-      className={`rental-settings-navigation-link${!companyPage ? ' is-active' : ''}`}>
-      <span>Điều khoản hợp đồng</span><small>Nội dung áp dụng cho hợp đồng thuê</small>
-    </Link>
-  </nav>
+function TemplateDetails({ version, changed = [], previous }) {
+  return <>
+    <SectionCard title="Thông tin doanh nghiệp" actions={<span className="sf-rate">Đặt cọc · {previous && changed.includes('rateBps') && rate(previous.rateBps) + ' → '}{rate(version.rateBps)}</span>}>
+      <dl className="sf-company">{fields.map(([key, label]) =>
+        <div key={key}><dt>{label}{changed.includes(key) && ' · Đã đổi'}</dt><dd>
+          {previous && changed.includes(key) && <del>{previous[key]}</del>}{version[key]}</dd></div>)}</dl>
+    </SectionCard>
+    <SectionCard title={changed.includes('terms') ? 'Điều khoản hợp đồng · Đã đổi' : 'Điều khoản hợp đồng'}>
+      {previous && changed.includes('terms') && <details className="rental-terms-section">
+        <summary>Đối chiếu với điều khoản trước khi thay đổi</summary>
+        <p className="rental-terms-text">{previous.terms}</p>
+      </details>}
+      <TermsContents text={version.terms} />
+    </SectionCard>
+  </>
 }
 
-function SettingsForm({ version, companyPage, onSaved }) {
-  const { user } = useAuth()
-  const scope = `${user.id}:${version?.id ?? 'new'}`
-  const [mode, setMode] = useState(() => {
-    if (companyPage) return 'company'
-    if (!version || draftCache.has(scope + ':create')) return 'create'
-    return draftCache.has(scope + ':edit') ? 'edit' : 'view'
-  })
-  const draftKey = scope + ':' + mode
-  const initial = formValues(version, mode)
-  const [draft, setDraft] = useState(() => draftCache.get(draftKey) ?? initial)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const dirty = fields.some(key => draft[key] !== initial[key])
-
-  function openEditor(nextMode) {
-    setDraft(formValues(version, nextMode))
-    setMode(nextMode)
-  }
-
-  function update(key, value) {
-    const next = { ...draft, [key]: value }
-    if (fields.some(field => next[field] !== initial[field])) draftCache.set(draftKey, next)
-    else draftCache.delete(draftKey)
-    setDraft(next)
-    setError('')
-  }
-
-  function cancel() {
-    if (dirty && !window.confirm('Bỏ bản nháp chưa lưu? Các thay đổi sẽ bị mất.')) return
-    draftCache.delete(draftKey)
-    setDraft(initial)
-    setError('')
-    if (!companyPage && version) setMode('view')
-  }
-
-  async function save(event) {
-    event.preventDefault()
-    if (saving || !dirty) return
-    const body = Object.fromEntries(fields.map(key => [key, draft[key].trim()]))
-    const invalid = validateDraft(body)
-    if (invalid) {
-      setError(invalid)
-      return
-    }
-    setSaving(true)
-    setError('')
-    try {
-      const id = await api.request(rentalTermsEndpoint, { method: 'POST', body: { ...body, expectedVersion: version?.id ?? 0 }, retry: false, toast: false })
-      const stored = await api.request(rentalTermsEndpoint, { retry: false, toast: false })
-      if (stored?.id !== id) {
-        setError('API đã ghi nhận phiên bản. Tải lại trang để xem phiên bản đang áp dụng.')
-        return
-      }
-      draftCache.delete(draftKey)
-      onSaved(stored)
-    } catch (err) {
-      setError(saveError(err))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return <>
-    <SectionCard title="Phiên bản hiện hành" actions={<StatusBadge status={version ? 'SUCCESS' : 'WARNING'}
-      label={version ? 'Đang áp dụng' : 'Chưa cấu hình'} />}>
-      {version ? <>
-        <p>Phiên bản #{version.id} · {displayVietnameseTime(version.createdAt)} · Tài khoản cập nhật #{version.authorId}</p>
-        <p>Mỗi lần lưu tạo một phiên bản cho lần phát hành tiếp theo. PDF đã phát hành giữ nguyên phiên bản của mình.</p>
-        {mode === 'view' && <div className="rental-terms-actions">
-          <button type="button" className="app-ui-button" onClick={() => openEditor('edit')}>
-            <Icon name="pencil" size={16} />Chỉnh sửa
-          </button>
-          <button type="button" className="app-ui-button app-ui-button--primary" onClick={() => openEditor('create')}>
-            <Icon name="plus" size={16} />Tạo phiên bản mới
-          </button>
-        </div>}
-      </> : <p>Nhập thông tin bên cho thuê và nội dung điều khoản để lưu phiên bản đầu tiên.</p>}
-    </SectionCard>
-    {mode !== 'view' ? <form className="rental-contract-settings" onSubmit={save} noValidate>
-      {(companyPage || !version || companyFields.some(([key]) => !initial[key].trim())) && <SectionCard title={<span className="rental-settings-brand">
-        <span className="app-brand-mark app-brand-mark-image" aria-hidden="true"><img src="/images/smartfarm-logo.png" alt="" /></span>Thông tin doanh nghiệp</span>}>
-        <fieldset disabled={saving} className="rental-settings-fields">
-          {companyFields.map(([key, label, wide]) => <label key={key} className={wide ? 'rental-settings-wide' : undefined}>
-            {label}<input required value={draft[key]}
-              onChange={event => update(key, event.target.value)} />
-          </label>)}
-        </fieldset>
-      </SectionCard>}
-      {(!companyPage || !version) && <SectionCard title={mode === 'edit' ? 'Chỉnh sửa điều khoản hiện hành' : 'Tạo phiên bản điều khoản mới'}>
-        {mode === 'edit' && <p>Nội dung sau khi chỉnh sửa sẽ được lưu thành phiên bản mới. Các hợp đồng đã phát hành không bị ảnh hưởng.</p>}
-        <p>Dùng tiêu đề dạng “Điều 1. Tên điều khoản”, tiếp theo là nội dung. Đánh số các điều liên tục.</p>
-        <label className="rental-settings-terms">Điều khoản đã được phê duyệt
-          <textarea required aria-describedby="terms-count" rows={16} disabled={saving} value={draft.terms} onChange={event => update('terms', event.target.value)} />
-        </label>
-        <p id="terms-count" className={'rental-terms-count' + (draft.terms.length > termsLimit ? ' is-over' : '')}>
-          {draft.terms.length.toLocaleString('vi-VN')} / {termsLimit.toLocaleString('vi-VN')} ký tự
-        </p>
-      </SectionCard>}
-      {error && <p role="alert" className="management-error">{error}</p>}
-      <div className="app-ui-actions">
-        <button type="button" className="app-ui-button" disabled={saving || companyPage && !dirty} onClick={cancel}>{companyPage ? 'Hủy thay đổi' : 'Hủy'}</button>
-        <button type="submit" className="app-ui-button app-ui-button--primary" disabled={saving || !dirty}>
-          {saving ? 'Đang lưu…' : companyPage ? 'Lưu thay đổi' : 'Lưu phiên bản mới'}
-        </button>
+function VersionHistory({ currentId }) {
+  const [selected, setSelected] = useState(null)
+  const [page, setPage] = useState(1)
+  const history = useApiQuery(rentalTermsEndpoint + '/history:' + currentId,
+    signal => api.request(rentalTermsEndpoint + '/history', { signal }))
+  const path = rentalTermsEndpoint + '/' + selected
+  const detail = useApiQuery(path, signal => api.request(path, { signal }), selected !== null)
+  const versions = history.data ?? []
+  const size = 5
+  return <SectionCard title="Lịch sử phiên bản">
+    <ApiState {...history} />
+    {versions.slice((page - 1) * size, page * size).map(item =>
+      <div className="sf-version" key={item.id}>
+        <strong>#{item.id}{item.id === currentId && ' · Hiện hành'}</strong>
+        <span>{displayVietnameseTime(item.createdAt)} · Tài khoản #{item.authorId}</span>
+        <span>Đặt cọc · {rate(item.rateBps)}</span>
+        <Button onClick={() => setSelected(item.id)}>Xem bản #{item.id}</Button>
+      </div>)}
+    <Pagination current={page} total={versions.length} onChange={setPage} pageSize={size} hideOnSinglePage showSizeChanger={false} />
+    <Drawer open={selected !== null} title={'Phiên bản #' + selected} onClose={() => setSelected(null)} size="large">
+      <div className="app-ui rental-contract-settings" data-ui>
+        <ApiState {...detail} />
+        {detail.data && <TemplateDetails key={selected} version={detail.data} />}
       </div>
-    </form> : <SectionCard title="Nội dung điều khoản">
-      <TermsContents text={version.terms} />
-    </SectionCard>}
-  </>
+    </Drawer>
+  </SectionCard>
 }
 
 function TermsContents({ text }) {
@@ -224,68 +135,4 @@ function TermsContents({ text }) {
       <summary>{title}</summary>{body && <p className="rental-terms-text">{body}</p>}
     </details>)}
   </>
-}
-
-function VersionHistory({ currentId, companyPage }) {
-  const [selected, setSelected] = useState(null)
-  const [page, setPage] = useState(1)
-  const history = useApiQuery(rentalTermsEndpoint + '/history:' + currentId,
-    signal => api.request(rentalTermsEndpoint + '/history', { signal }))
-  const detail = useApiQuery(rentalTermsEndpoint + '/' + selected,
-    signal => api.request(rentalTermsEndpoint + '/' + selected, { signal }), selected !== null)
-  const pageSize = 5
-  const versions = history.data ?? []
-  const pageCount = Math.max(1, Math.ceil(versions.length / pageSize))
-  const currentPage = Math.min(page, pageCount)
-  const pageVersions = versions.slice((currentPage - 1) * pageSize, currentPage * pageSize)
-  const firstVisible = versions.length ? (currentPage - 1) * pageSize + 1 : 0
-  const lastVisible = Math.min(currentPage * pageSize, versions.length)
-  const title = companyPage ? 'Lịch sử thông tin doanh nghiệp' : 'Lịch sử điều khoản hợp đồng'
-  return <SectionCard title={title} description={companyPage
-    ? 'Mỗi bản lưu giữ nguyên thông tin doanh nghiệp tại thời điểm cập nhật.'
-    : 'Mỗi bản lưu giữ nguyên nội dung điều khoản tại thời điểm cập nhật.'}>
-    <ApiState vietnamese {...history} />
-    {!history.loading && !history.error && !history.data?.length && <p className="rental-history-empty">Chưa có lịch sử phiên bản.</p>}
-    {!!versions.length && <>
-      <div className="rental-history-table-wrap">
-        <table className="rental-history-table" aria-label={title}>
-          <thead><tr><th scope="col">Phiên bản</th><th scope="col">Thời điểm cập nhật</th>
-            <th scope="col">Tài khoản cập nhật</th><th scope="col">Trạng thái</th><th scope="col">Nội dung</th></tr></thead>
-          <tbody>{pageVersions.map(item => <tr key={item.id}>
-            <th scope="row">#{item.id}</th>
-            <td>{displayVietnameseTime(item.createdAt)}</td>
-            <td>Tài khoản #{item.authorId}</td>
-            <td>{item.id === currentId ? <StatusBadge status="SUCCESS" label="Đang áp dụng" /> : 'Đã lưu'}</td>
-            <td>{item.id === currentId ? <span className="rental-history-current">Phiên bản hiện hành</span> :
-              <button type="button" className="app-ui-button" aria-expanded={selected === item.id}
-                onClick={() => setSelected(selected === item.id ? null : item.id)}>
-                {selected === item.id ? 'Đóng nội dung' : `Xem ${companyPage ? 'thông tin' : 'điều khoản'}`}
-              </button>}</td>
-          </tr>)}</tbody>
-        </table>
-      </div>
-      <div className="rental-history-pagination" aria-label="Phân trang lịch sử">
-        <span>Hiển thị {firstVisible}–{lastVisible} trong {versions.length} phiên bản</span>
-        <div className="rental-history-page-controls">
-          <button type="button" className="app-ui-button" disabled={currentPage <= 1}
-            onClick={() => { setSelected(null); setPage(currentPage - 1) }}>Trước</button>
-          <span>Trang {currentPage} / {pageCount}</span>
-          <button type="button" className="app-ui-button" disabled={currentPage >= pageCount}
-            onClick={() => { setSelected(null); setPage(currentPage + 1) }}>Tiếp</button>
-        </div>
-      </div>
-    </>}
-    {selected !== null && <ApiState vietnamese {...detail} />}
-    {detail.data && <div className="rental-history-detail" key={detail.data.id}>
-      <div className="rental-history-detail-heading">
-        <h3>{companyPage ? 'Thông tin doanh nghiệp' : 'Nội dung điều khoản'} · Phiên bản #{detail.data.id}</h3>
-        <span>{displayVietnameseTime(detail.data.createdAt)}</span>
-      </div>
-      {companyPage ? <dl className="rental-company-snapshot">
-        {companyFields.map(([key, label]) => <div key={key}>
-          <dt>{label}</dt><dd>{detail.data[key] || '—'}</dd>
-        </div>)}
-      </dl> : <TermsContents text={detail.data.terms} />}
-    </div>}
-  </SectionCard>
 }

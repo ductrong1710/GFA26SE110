@@ -3,23 +3,17 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
-import { useAuth } from '../../../app/providers/AuthContext'
-import { PERMISSIONS as P } from '../../../app/config/permissions'
 import { DataTable, SectionCard, StatusBadge, TablePagination } from '../../../shared/ui'
 import { formatVnd } from '../../../shared/utils/display'
 import { zoneRenewalStatus } from '../utils/zoneRenewalStatus.js'
 import { root, path, labels } from '../constants/electronicRental.js'
-import { TermsDialog } from './ContractTermsDialog.jsx'
 
 export function ElectronicRentalList() {
-  const { can } = useAuth()
   const [page, setPage] = useState(1)
-  const [showTerms, setShowTerms] = useState(false)
   const { loading, error, data } = useApiQuery(root, signal => api.request(root, { signal }))
   const pageSize = 10
   const count = data?.length ?? 0
-  return <SectionCard title="Hợp đồng điện tử" actions={can(P.RENTALS_MANAGE) && <button type="button" onClick={() => setShowTerms(true)}>Cấu hình điều khoản</button>}>
-    {showTerms && <TermsDialog close={() => setShowTerms(false)} />}
+  return <SectionCard title="Hợp đồng điện tử">
     <DataTable vietnamese caption="Hợp đồng điện tử" rowKey="id" loading={loading} error={error?.message}
       rows={data?.slice((page - 1) * pageSize, page * pageSize) ?? []} columns={[
         { key: 'id', header: 'Mã hợp đồng', render: id => 'HĐ-' + id },

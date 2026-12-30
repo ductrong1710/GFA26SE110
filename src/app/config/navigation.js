@@ -31,8 +31,7 @@ export const navigation = [
   { path: '/app/users', label: 'Người dùng và vai trò', icon: 'users', group: 'Administration', permissions: [P.USERS_MANAGE] },
   { path: '/app/inventory', label: 'Quản lý kho', icon: 'inventory', group: 'Administration', permissions: [P.SETTINGS_MANAGE] },
   { path: '/app/settings', label: 'Nội dung công khai', icon: 'report', group: 'Administration', permissions: [P.SETTINGS_MANAGE] },
-  { path: '/app/system/company', label: 'Thông tin doanh nghiệp', icon: 'report', group: 'SystemConfiguration', permissions: [P.USERS_MANAGE] },
-  { path: '/app/system/contract-terms', label: 'Điều khoản hợp đồng', icon: 'report', group: 'SystemConfiguration', permissions: [P.USERS_MANAGE] },
+  { path: '/app/system/contract-terms', label: 'Mẫu hợp đồng điện tử', icon: 'report', group: 'SystemConfiguration', permissions: [P.USERS_MANAGE] },
 ]
 
 const installationSection = 'Quản lý lắp đặt'

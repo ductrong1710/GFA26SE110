@@ -9,7 +9,7 @@ import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
 import { useAuth } from '../../../app/providers/AuthContext'
 import { PERMISSIONS as P } from '../../../app/config/permissions'
-import { companySettingsPath, rentalTermsEndpoint, termsSettingsPath } from '../constants/rentalContractSettings'
+import { rentalTermsEndpoint } from '../constants/rentalContractSettings'
 import ApiState from '../../../shared/components/ApiState'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import { PageHeader, SectionCard, StatusBadge } from '../../../shared/ui'
@@ -51,8 +51,9 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
   const pay = useApiQuery(endpoint + '/payments', signal => api.request(endpoint + '/payments', { signal }), Boolean(query.data), 5000)
   const row = query.data
   const tenant = useApiQuery(endpoint + '/tenant', signal => api.request(endpoint + '/tenant', { signal }), Boolean(row?.requestId))
-  const configuration = useApiQuery(rentalTermsEndpoint, signal => api.request(rentalTermsEndpoint, { signal }),
-    Boolean(row?.admin && !row.document))
+  const pinnedPath = rentalTermsEndpoint + '/' + row?.pinnedTermsVersionId
+  const configuration = useApiQuery(pinnedPath, signal => api.request(pinnedPath, { signal }),
+    Boolean(row?.admin && !row.document && row.pinnedTermsVersionId))
   const versions = useApiQuery(endpoint + '/document-history', signal => api.request(endpoint + '/document-history', { signal }), Boolean(row?.admin))
   const acceptancePath = row?.jobId ? '/api/installation-acceptances/' + row.jobId : null
   const acceptance = useApiQuery(acceptancePath + ':' + row?.acceptanceId,
@@ -285,7 +286,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
           <p>Chưa phát hành PDF · Chưa xác nhận hợp đồng.</p>
           <ApiState vietnamese {...configuration} />
           {!configuration.loading && !configuration.error && (configuration.data ? <>
-            <p>Điều khoản đang áp dụng · Phiên bản #{configuration.data.id}</p>
+            <p>Điều khoản đã chốt khi đặt cọc · Phiên bản #{configuration.data.id}</p>
             <details className="rental-equipment-group">
               <summary>Bên A · Bên cung cấp dịch vụ</summary>
               <dl className="farm-detail-grid">
@@ -296,17 +297,12 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
                 <div><dt>Liên hệ</dt><dd>{configuration.data.contact}</dd></div>
               </dl>
             </details>
-          </> : <p>Hệ thống chưa có phiên bản chứa tên doanh nghiệp, địa chỉ, mã số thuế, người đại diện, thông tin liên hệ và điều khoản hợp đồng.</p>)}
-          <div className="rental-document-actions">
-            <Link className={actionButton} to={companySettingsPath}>Cấu hình doanh nghiệp</Link>
-            <Link className={actionButton} to={termsSettingsPath}>Cấu hình điều khoản</Link>
-          </div>
+          </> : <p>Chưa xác minh được phiên bản đã chốt khi đặt cọc.</p>)}
           {!row.requestId && <p>Cần xác nhận hồ sơ đã thanh toán và liên kết chủ trang trại.</p>}
           {row.requestId && !tenant.loading && !tenant.error && tenant.data?.status !== 'APPROVED' &&
             <p>Cần duyệt thông tin bên thuê trước khi phát hành.</p>}
           {row.termsReviewRequired && <p role="status">
-            Cần rà soát và lưu điều khoản hợp lệ trước khi phát hành hợp đồng mới.
-            {' '}<Link to={termsSettingsPath}>Mở cấu hình điều khoản</Link>
+            Cần rà soát liên kết điều khoản và chính sách đặt cọc của hồ sơ này trước khi phát hành.
           </p>}
           {row.canPublish && <p>Có thể phát hành bản PDF để khách hàng xác nhận.</p>}
           {row.canPublish && <button className={primaryButton} type="button" disabled={busy} onClick={() => run('/publish')}>Phát hành hợp đồng</button>}

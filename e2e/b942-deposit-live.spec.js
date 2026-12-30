@@ -1,3 +1,4 @@
+import { ensureRentalTemplate } from './rental-template.js'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
@@ -51,6 +52,7 @@ test('approves an online rental, observes automatic checkout and retains stock o
   expect(login.ok()).toBe(true)
   const session = (await login.json()).data
   const headers = { Authorization: 'Bearer ' + session.accessToken }
+  await ensureRentalTemplate(request, origin, session, testInfo)
   async function seedReports() {
     const aeLogin = await request.post(origin + '/api/auth/login', {
       data: { email: 'engineer@example.com', password: 'Test-password-123!' },

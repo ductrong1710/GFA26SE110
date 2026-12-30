@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('compares pricing versions across pagination and keeps the history dialog contained', async ({ page, baseURL }, testInfo) => {
+test('compares pricing versions across pagination and keeps the history dialog contained', async ({ page, baseURL }) => {
   const origin = new URL(baseURL).origin
   const user = { id: 1, fullName: 'Admin kiểm thử', roles: ['FarmAdministrator'] }
   const versions = Array.from({ length: 11 }, (_, index) => {
@@ -16,8 +16,7 @@ test('compares pricing versions across pagination and keeps the history dialog c
     version: 'TRAVEL-' + row.id, freeBelowKm: row.id === 1 ? 40 : 42, firstTierThroughKm: 65,
     baseThroughKm: 100, firstTierVnd: 100000, baseVnd: 200000, extraVndPerKm: 3000,
   } }))
-  const deposit = [{ id: 1, versionCode: 'DEPOSIT-1', rateBps: 3000, changeReason: 'Initial policy',
-    effectiveAt: '2026-11-30T01:00:00Z' }]
+
   const writes = []
   await page.addInitScript(account => localStorage.setItem('smartfarm.api.session',
     JSON.stringify({ user: account, accessToken: 'test', refreshToken: 'test' })), user)
@@ -28,7 +27,7 @@ test('compares pricing versions across pagination and keeps the history dialog c
     const path = new URL(request.url()).pathname
     const data = path === '/api/auth/me' ? user : path.endsWith('/travel-fee-policies') ? travel
       : path.endsWith('/technical-fee-policies') ? versions
-      : path.endsWith('/rental-deposit-policies') ? deposit
+
       : path === '/api/farms' ? { items: [], pagination: { totalPages: 1 } } : []
     return route.fulfill({ json: { success: true, data } })
   })
@@ -63,14 +62,7 @@ test('compares pricing versions across pagination and keeps the history dialog c
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 900 })
     await expect(page.getByRole('tab', { name: /CropFlex/ })).toHaveCount(0)
-    await page.getByRole('tab', { name: 'Đặt cọc thuê thiết bị' }).click()
-    await expect(page.getByRole('tab', { name: 'Đặt cọc thuê thiết bị' })).toHaveAttribute('aria-selected', 'true')
-    await expect(page.getByRole('button', { name: 'Chỉnh sửa tỷ lệ đặt cọc' })).toBeVisible()
-    await page.screenshot({ path: testInfo.outputPath('rental-pricing-' + width + '.png') })
+    await expect(page.getByRole('tab', { name: 'Đặt cọc thuê thiết bị' })).toHaveCount(0)
   }
-  await page.getByRole('button', { name: 'Chỉnh sửa tỷ lệ đặt cọc' }).click()
-  await dialog.getByLabel('Tỷ lệ đặt cọc (%)').fill('0')
-  await expect(dialog.getByRole('button', { name: 'Lưu cấu hình' })).toBeDisabled()
-  await expect(dialog.getByText(/CropFlex/)).toHaveCount(0)
   expect(writes).toEqual([])
 })
