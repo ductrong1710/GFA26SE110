@@ -383,6 +383,8 @@ GET    /api/sensor-channels/{id}/threshold
 PUT    /api/sensor-channels/{id}/threshold
 ```
 
+Each item returned by GET `/api/sensor-nodes/{sensorNodeId}/channels` may include `installedSensor` with `setupId`, `name`, `latitude` and `longitude`. Channels sharing a physical sensor share its setup ID. This read-only position requires a non-released sensor binding, setup and serial in the node's zone, coordinates, and either an approved installation job or an activated rental linked to the setup. Treat a missing or null value as unavailable. Node coordinates remain the node's own position.
+
 ---
 
 ## 8. Sensor Data

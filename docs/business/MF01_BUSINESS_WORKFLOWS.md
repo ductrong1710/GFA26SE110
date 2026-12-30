@@ -3808,3 +3808,11 @@ Giữ dữ liệu doanh nghiệp, điều khoản, chính sách cọc, lịch s�
 TESTED. RentalTemplateDocxTests, RentalTemplatePublicationTests, RentalVersionMigrationTests, RentalDepositPolicyTests và PaidInstallationWorkflowTests kiểm tra tải, nhập, kiểm tra nội dung, tạo bản đầu tiên, tranh chấp, rollback, liên kết và giữ nguyên PDF. Các kiểm thử gửi trực tiếp ba yêu cầu ghi thủ công bằng tài khoản Admin nhận 410. OnlineConsultationReportTests và PayOsRentalDepositTests kiểm tra chốt mẫu khi giữ kho, thay đổi mẫu trước khi ký, khôi phục cọc và đối soát. Ba nhóm PostgreSQL gồm 92 ca riêng biệt đã đạt, bao gồm gia hạn, bổ sung thiết bị, thu hồi và quyền thu thập dữ liệu theo Zone.
 
 Edge kết nối API thử và PostgreSQL tạm. rental-terms-postgres.spec.js kiểm tra chuyển hướng URL, trạng thái trống, phát hành lần đầu, tệp lỗi, mẫu không đổi, thay đổi doanh nghiệp và tỷ lệ, lịch sử, phiên bản cũ và yêu cầu xem trước lại. Kiểm tra kích thước 390, 768 và 1440 px. public-consultation.spec.js kiểm tra tiếp nhận tư vấn, hợp đồng, kích hoạt, phụ lục, sửa chữa, gia hạn và thu hồi theo Zone. PayOS dùng provider kiểm thử. Các ca b941-electronic-rental.spec.js và pricing-history-comparison.spec.js kiểm tra giao diện bằng phản hồi giả lập. Chưa triển khai lên Development.
+
+## Vị trí cảm biến trên bản đồ nông trại
+
+Người có quyền xem kênh của thiết bị mở Nông trại và khu vực, chọn nông trại và Zone, rồi chọn Xem vị trí cảm biến. GW là bộ thu, CB là cảm biến. Các kênh cùng một lần lắp cảm biến dùng chung một điểm. Thao tác chỉ đọc, không đổi trạng thái thiết bị hay hợp đồng.
+
+Cảm biến phải có tọa độ, còn liên kết với kênh và thuộc cùng bộ thu và Zone. Công việc lắp đặt đã được duyệt hoặc thiết bị đã gắn với hợp đồng được kích hoạt. Khi thiếu tọa độ hoặc liên kết đã được giải phóng, hệ thống không dùng vị trí bộ thu thay thế. Thiết bị mất kết nối vẫn có thể có vị trí đã ghi nhận.
+
+Kiểm thử PostgreSQL `ChannelMapUsesInstalledSensorCoordinatesAndDropsReleasedBindings` xác nhận tọa độ lấy từ lần lắp cảm biến và bị ẩn sau khi gỡ liên kết.

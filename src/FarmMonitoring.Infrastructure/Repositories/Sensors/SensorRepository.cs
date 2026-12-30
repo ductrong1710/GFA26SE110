@@ -77,6 +77,19 @@ public sealed class SensorRepository(AppDbContext db, TimeProvider clock) : ISen
     }
     public async Task<PagedResult<SensorChannelResponse>> ListChannelsAsync(int nodeId, PageQuery query, CancellationToken ct)
     {
+        // A single physical sensor may supply several channels on the same gateway.
+        var positions = from binding in db.Set<InstallationChannelBinding>()
+                        join setup in db.Set<InstallationDeviceSetup>() on binding.SetupId equals setup.Id
+                        join product in db.Set<InventoryDeviceType>() on setup.StockSerial.Device.ProductId equals product.Id
+                        where binding.ReleasedAt == null && setup.ReleasedAt == null && setup.StockSerial.ReleasedAt == null &&
+                              setup.SensorNodeId == nodeId && setup.ZoneId != null && product.DeploymentRole == "SENSOR" &&
+                              setup.Latitude != null && setup.Longitude != null &&
+                              (db.Set<InstallationStockReport>().Any(report => report.Id == setup.StockSerial.ReportId &&
+                                  report.Job.Status == InstallationJobStatus.APPROVED) ||
+                               db.Set<RentalInstalledSerial>().Any(serial => serial.SetupId == setup.Id &&
+                                  db.Set<ElectronicRentalZone>().Any(zone => zone.Id == serial.RentalZoneId &&
+                                      zone.ZoneId == setup.ZoneId && zone.Rental.ActivatedAt != null)))
+                        select new { binding.SensorChannelId, setup.ZoneId, setup.Id, product.Title, setup.Latitude, setup.Longitude };
         var rows = db.SensorChannels.AsNoTracking().Where(x => x.SensorNodeId == nodeId && x.PendingRentalSupplementId == null && x.PendingCropConversionId == null);
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
@@ -85,7 +98,10 @@ public sealed class SensorRepository(AppDbContext db, TimeProvider clock) : ISen
         }
         var count = await rows.CountAsync(ct);
         var items = await rows.OrderBy(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
-            .Select(x => new SensorChannelResponse(x.Id, x.SensorNodeId, x.SensorTypeId, x.ChannelCode, x.Name, x.IsActive, x.CreatedAt, x.UpdatedAt)).ToArrayAsync(ct);
+            .Select(x => new SensorChannelResponse(x.Id, x.SensorNodeId, x.SensorTypeId, x.ChannelCode, x.Name, x.IsActive, x.CreatedAt, x.UpdatedAt,
+                positions.Where(p => p.SensorChannelId == x.Id && p.ZoneId == x.SensorNode.ZoneId)
+                    .Select(p => new InstalledSensorPosition(p.Id, p.Title, p.Latitude!.Value, p.Longitude!.Value))
+                    .FirstOrDefault())).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }
     public Task<SensorNode?> FindNodeAsync(int id, CancellationToken ct) => db.SensorNodes.Include(x => x.Zone).SingleOrDefaultAsync(x => x.Id == id, ct);
