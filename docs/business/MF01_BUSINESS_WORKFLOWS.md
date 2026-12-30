@@ -606,12 +606,12 @@ Xung đột revision thì tải lại bản khảo sát trước khi lưu. Khi o
 **Tác nhân và điều kiện.** Admin hoặc chủ nông trại còn quyền truy cập mở yêu cầu đã liên kết với nông trại. Màn hình chỉ đọc, không nhập liệu và không thay đổi hồ sơ hay số tiền.
 
 1. Trong **Nông trại và khu vực**, chọn nông trại và mở hồ sơ khảo sát. Thanh điều hướng cho phép về nông trại với khu vực và trang lịch sử đã chọn, hoặc về trang danh sách trước đó.
-2. Chọn **Xem phiên bản** để đọc thông tin và ảnh của lần khảo sát. Mỗi khu vực có tên, cây trồng, tuổi cây và ghi nhận. Với bản ghi chuyển từ báo cáo có vị trí bắt đầu bằng tên khu vực và đúng hai dòng ghi nhận, giao diện tách tình trạng cây và ghi chú kỹ thuật. Các ghi nhận khác giữ nguyên văn. Tên khu vực hiện tại chưa xuất hiện trong phiên bản được liệt kê riêng. Việc so khớp theo tên không xác định được khu vực đã đổi tên.
+2. Chọn **Xem phiên bản** để mở hộp thoại chi tiết gồm tên nông trại, thời điểm ghi nhận, thông tin và ảnh của lần khảo sát. Đóng bằng nút × hoặc phím Esc để trở về nút vừa chọn trên cùng trang lịch sử. Mỗi khu vực có tên, cây trồng, tuổi cây và ghi nhận. Với bản ghi chuyển từ báo cáo có vị trí bắt đầu bằng tên khu vực và đúng hai dòng ghi nhận, giao diện tách tình trạng cây và ghi chú kỹ thuật. Các ghi nhận khác giữ nguyên văn. Tên khu vực hiện tại chưa xuất hiện trong phiên bản được liệt kê riêng. Việc so khớp theo tên không xác định được khu vực đã đổi tên.
 3. Chọn **Xem phương án**. Với phương án từ báo cáo đã duyệt, kiểm tra tổng tiền thuê, phí CropFlex nếu có và tổng chi phí. Chọn từng khu vực hoặc **Thiết bị dùng chung** nếu có để xem kỳ thuê, đơn giá, số lượng và thành tiền. Đóng hộp thoại để về lịch sử.
 
 **Ngoại lệ.** Mã không hợp lệ hiển thị cảnh báo và đường về danh sách. Khi không có dữ liệu, kiểm tra lại yêu cầu đã chọn. Nếu API từ chối truy cập, kiểm tra quyền và liên kết nông trại trước khi thử lại. Không suy ra thiết bị hoặc khu vực từ phần chênh lệch giữa các khoản tiền.
 
-**Kiểm chứng.** TESTED trên Frontend với API giả lập bằng `tests/survey.test.jsx` và Edge ở 1440, 768, 390 px. Đã kiểm tra chuyển nhóm thiết bị, quay lại theo cấp, dữ liệu rỗng và lỗi quyền. UNVERIFIED với bản giao diện mới trên Docker nghiệp vụ. Đối chiếu `SurveyZoneResponse`, `ProposalResponse.Zones`, `ProposalResponse.FarmEquipment` và [API](../api/API.md).
+**Kiểm chứng.** TESTED trên Frontend với API giả lập bằng `tests/survey.test.jsx` và Edge ở 1440, 768, 390 px. Đã kiểm tra mở và đóng hộp thoại khảo sát, khôi phục tiêu điểm, chuyển nhóm thiết bị, quay lại theo cấp, dữ liệu rỗng và lỗi quyền. UNVERIFIED với bản giao diện mới trên Docker nghiệp vụ. Đối chiếu `SurveyZoneResponse`, `ProposalResponse.Zones`, `ProposalResponse.FarmEquipment` và [API](../api/API.md).
 
 <a id="uc-005"></a>
 
