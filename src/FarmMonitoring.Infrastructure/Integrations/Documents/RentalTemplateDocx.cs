@@ -9,12 +9,19 @@ namespace FarmMonitoring.Infrastructure;
 public sealed record RentalTemplateData(string Company, string Address, string TaxId, string Representative,
     string Contact, string Terms, int RateBps, bool NonPaymentForfeiture)
 {
-    public bool HasChanges { get; init; }
-
-    internal bool SameContentAs(RentalTemplateData other) =>
-        Company == other.Company && Address == other.Address && TaxId == other.TaxId &&
-        Representative == other.Representative && Contact == other.Contact && RateBps == other.RateBps &&
-        RentalTemplateDocx.BusinessTerms(Terms) == RentalTemplateDocx.BusinessTerms(other.Terms);
+    internal string[] ChangesFrom(RentalTemplateData current)
+    {
+        var fields = new List<string>();
+        if (Company != current.Company) fields.Add("company");
+        if (Address != current.Address) fields.Add("address");
+        if (TaxId != current.TaxId) fields.Add("taxId");
+        if (Representative != current.Representative) fields.Add("representative");
+        if (Contact != current.Contact) fields.Add("contact");
+        if (RateBps != current.RateBps) fields.Add("rateBps");
+        if (RentalTemplateDocx.BusinessTerms(Terms) != RentalTemplateDocx.BusinessTerms(current.Terms))
+            fields.Add("terms");
+        return fields.ToArray();
+    }
 }
 
 internal static partial class RentalTemplateDocx
@@ -51,8 +58,11 @@ internal static partial class RentalTemplateDocx
             if (ArticleStart().IsMatch(line)) break;
             if (!LegacyVersionLine().IsMatch(line)) continue;
             lines.RemoveAt(i);
-            // Drop the separator that belonged to the removed metadata paragraph.
-            if (i < lines.Count && string.IsNullOrWhiteSpace(lines[i])) lines.RemoveAt(i);
+            // Keep a single existing separator if a label was inserted directly after the title.
+            if (i < lines.Count && string.IsNullOrWhiteSpace(lines[i]) &&
+                (i == 0 || string.IsNullOrWhiteSpace(lines[i - 1]) ||
+                 i + 1 < lines.Count && string.IsNullOrWhiteSpace(lines[i + 1])))
+                lines.RemoveAt(i);
             i--;
         }
         return string.Join('\n', lines);

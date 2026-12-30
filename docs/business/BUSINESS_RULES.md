@@ -1450,3 +1450,9 @@ Mẫu lấy thông tin doanh nghiệp và điều khoản từ phiên bản mớ
 Nội dung sf_terms giữ thứ tự đoạn và văn bản, quy về xuống dòng LF khi đọc. Áp dụng lại quy tắc kiểm tra thông tin doanh nghiệp, ReadForPublication và HasForfeiture. Nếu phiên bản hiện tại có quy định giữ cọc đã được nhận diện, từ chối nội dung mới làm mất nhận diện. Không đổi chính sách hủy hoặc hoàn tiền.
 
 Số phiên bản do Backend quản lý. Khi xuất, đọc và so sánh mẫu Word, loại dòng riêng ghi “Phiên bản điều khoản” kèm số trong phần mở đầu trước Điều đầu tiên. Giữ nguyên mọi câu trong các Điều và tài liệu lịch sử. Khác biệt chỉ ở dòng phiên bản không được coi là thay đổi nghiệp vụ.
+
+### BE-03 — So sánh khi xem trước Word
+
+Chỉ Admin được tải và xem trước mẫu. So sánh năm trường doanh nghiệp, RateBps và nội dung điều khoản theo BE-02. Số Điều và kết quả nhận diện giữ cọc là dữ liệu dẫn xuất. Tệp có SHA-256 khác vẫn có thể trả HasChanges bằng false. Không yêu cầu dữ liệu Bên B.
+
+Mỗi lần xem trước lấy ID điều khoản và ID chính sách cọc hiện hành cùng dữ liệu so sánh trong một truy vấn. Hai ID có thể thay đổi độc lập. Kết quả xem trước không khóa dữ liệu. BE-04 cần đối chiếu lại cả hai ID và SHA-256 của tệp gửi lại, kiểm tra lại nội dung trước khi ghi và yêu cầu xem trước lại nếu có xung đột.

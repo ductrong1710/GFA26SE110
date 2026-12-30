@@ -1,4 +1,8 @@
 using System.IO.Compression;
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Xml.Linq;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Validation;
@@ -45,18 +49,21 @@ public sealed class RentalTemplateDocxTests
             Assert.Empty(new OpenXmlValidator().Validate(package));
             Assert.DoesNotContain("Phiên bản điều khoản", package.MainDocumentPart!.Document.InnerText);
         }
-        Task<RentalTemplateData> Read(byte[] file, string name = "template.docx") =>
+        Task<ElectronicRentalRepository.TemplatePreview> Read(byte[] file, string name = "template.docx") =>
             repo.ReadTemplateAsync(admin, name, new MemoryStream(file), default);
-        var current = await Read(bytes);
+        var preview = await Read(bytes);
+        var current = preview.Content;
         Assert.Equal(new RentalTemplateData("Fixture 3", input.Address, input.TaxId!, input.Representative,
             input.Contact, expected, 3000, true), current);
-        Assert.False(current.HasChanges);
+        Assert.False(preview.HasChanges);
         foreach (var label in new[] { versionLine, "Phiên bản điều khoản V12.7.2", "Phiên bản điều khoản: 42" })
         {
             var legacy = Edit(bytes, x => Text(x, "sf_terms").Parent!.Parent!.AddAfterSelf(
                 new XElement(W + "p", new XElement(W + "r", new XElement(W + "t", label))),
                 new XElement(W + "p")));
-            Assert.Equal(current, await Read(legacy));
+            var old = await Read(legacy);
+            Assert.Equal(current, old.Content);
+            Assert.False(old.HasChanges);
         }
         var quoted = expected + "\nPhiên bản điều khoản V12.7";
         Assert.Equal(quoted, RentalTemplateDocx.BusinessTerms(quoted));
@@ -74,13 +81,14 @@ public sealed class RentalTemplateDocxTests
             first.Value = first.Value[..3];
             first.Parent!.AddAfterSelf(new XElement(W + "r", new XElement(W + "t", rest)));
         });
-        Assert.Equal(current with { Company = "Công ty thử nghiệm", RateBps = 4000, HasChanges = true }, await Read(changed));
+        Assert.Equal(current with { Company = "Công ty thử nghiệm", RateBps = 4000 }, (await Read(changed)).Content);
 
         var last = expected.LastIndexOf("Điều 19.", StringComparison.Ordinal);
         foreach (var edited in new[] { expected[..last].TrimEnd(), expected + "\n\nĐiều 20. Kiểm tra\nVăn bản 5%\nDòng thứ hai." })
         {
             var result = await Read(RentalTemplateDocx.Write(current with { Terms = edited }));
-            Assert.Equal(current with { Terms = edited, HasChanges = true }, result);
+            Assert.True(result.HasChanges);
+            Assert.Equal(current with { Terms = edited }, result.Content);
         }
         var removed = terms.Replace("tiền cọc đã thanh toán không được hoàn lại", "tiền cọc đã thanh toán được hoàn lại");
         var error = await Assert.ThrowsAsync<ValidationException>(() => Read(RentalTemplateDocx.Write(current with { Terms = removed })));
@@ -95,6 +103,123 @@ public sealed class RentalTemplateDocxTests
         Assert.Equal(3, await db.Set<RentalTermsVersion>().CountAsync());
         Assert.Equal(1, await db.Set<RentalDepositPolicyVersion>().CountAsync());
         await tx.RollbackAsync();
+    }
+
+    [Fact]
+    public async Task Admin_download_and_preview_compare_the_same_file_against_both_current_versions()
+    {
+        const string path = "/api/electronic-rentals/terms/import/";
+        await using var factory = new ApiFactory { SeedAccountDomain = "example.test" };
+        await factory.InitializeAsync();
+        using var guest = factory.CreateApiClient();
+        using var owner = await Login(factory.SeedOwnerEmail);
+        using var admin = await Login(factory.SeedAdminEmail);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var repo = scope.ServiceProvider.GetRequiredService<ElectronicRentalRepository>();
+        var id = await db.Users.Where(u => u.Email == factory.SeedAdminEmail).Select(u => u.Id).SingleAsync();
+        var input = new ElectronicRentalRepository.TermsInput("Fixture", "Địa chỉ", "1234567890",
+            "Đại diện", "admin@example.test", await repo.TermsTemplateAsync(id, default));
+        var version = await repo.SaveTermsAsync(id, input, default);
+        var before = await Snapshot();
+
+        using var download = await admin.GetAsync(path + "template");
+        download.EnsureSuccessStatusCode();
+        Assert.Equal("Mau_hop_dong_SmartFarm.docx", download.Content.Headers.ContentDisposition!.FileNameStar);
+        Assert.Equal("application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            download.Content.Headers.ContentType!.MediaType);
+        var bytes = await download.Content.ReadAsByteArrayAsync();
+        foreach (var (client, status) in new[] { (guest, HttpStatusCode.Unauthorized), (owner, HttpStatusCode.Forbidden) })
+        {
+            using var get = await client.GetAsync(path + "template");
+            Assert.Equal(status, get.StatusCode);
+            using var post = await Upload(client, bytes);
+            Assert.Equal(status, post.StatusCode);
+        }
+
+        var original = await Preview(bytes);
+        Assert.Equal(version, original.GetProperty("currentTermsVersionId").GetInt32());
+        Assert.Equal(1, original.GetProperty("currentDepositPolicyVersionId").GetInt32());
+        Assert.Equal(19, original.GetProperty("articleCount").GetInt32());
+        var content = original.GetProperty("content").Deserialize<RentalTemplateData>(JsonSerializerOptions.Web)!;
+        Assert.Equal(await Parse(bytes), content);
+        Assert.True(content.NonPaymentForfeiture);
+        Assert.Equal(3000, content.RateBps);
+        var legacy = Edit(bytes, x => Text(x, "sf_terms").Parent!.Parent!.AddAfterSelf(
+            new XElement(W + "p", new XElement(W + "r", new XElement(W + "t", "Phiên bản điều khoản V99.2")))));
+        await Preview(legacy);
+        var rate = await Preview(Edit(bytes, x => Text(x, "sf_deposit_rate").Value = "40%"), "rateBps");
+        Assert.Equal(4000, rate.GetProperty("content").GetProperty("rateBps").GetInt32());
+        var edited = content with { Company = "Mới", Address = "Địa chỉ mới", TaxId = "9876543210",
+            Representative = "Đại diện mới", Contact = "new@example.test", Terms = content.Terms + "\n\nĐiều 20. Mới\nNội dung." };
+        var result = await Preview(RentalTemplateDocx.Write(edited),
+            "company", "address", "taxId", "representative", "contact", "terms");
+        Assert.Equal(20, result.GetProperty("articleCount").GetInt32());
+        Assert.Equal(edited, result.GetProperty("content").Deserialize<RentalTemplateData>(JsonSerializerOptions.Web));
+
+        await Reject(bytes, ".docx", "wrong.pdf");
+        await Reject(bytes[..80], "Không đọc được");
+        await Reject(new byte[RentalTemplateDocx.MaxBytes + 1], "2 MB");
+        await Reject(Edit(bytes, x => Control(x, "sf_tax_id").Remove()), "sf_tax_id");
+        await Reject(Edit(bytes, x => Text(x, "sf_company").Value = ""), "doanh nghiệp");
+        await Reject(Edit(bytes, x => Text(x, "sf_deposit_rate").Value = "0%"), "tỷ lệ");
+        await Reject(RentalTemplateDocx.Write(content with { Terms = content.Terms.Replace(
+            "tiền cọc đã thanh toán không được hoàn lại", "tiền cọc đã thanh toán được hoàn lại") }), "giữ tiền cọc");
+        Assert.Equal(before, await Snapshot());
+
+        // Simulate independent manual updates between previews, without changing the source file.
+        using var update = await admin.PutAsJsonAsync("/api/admin/rental-deposit-policies/current",
+            new { expectedVersion = 1, rateBps = 4000, changeReason = "Kiểm thử thay đổi chính sách" });
+        update.EnsureSuccessStatusCode();
+        var policy = await Preview(bytes, "rateBps");
+        Assert.Equal(2, policy.GetProperty("currentDepositPolicyVersionId").GetInt32());
+        Assert.Equal(version, policy.GetProperty("currentTermsVersionId").GetInt32());
+        var next = await repo.SaveTermsAsync(id, input with { Company = "Fixture mới" }, default);
+        var latest = await Preview(bytes, "company", "rateBps");
+        Assert.Equal(next, latest.GetProperty("currentTermsVersionId").GetInt32());
+        Assert.Equal(2, latest.GetProperty("currentDepositPolicyVersionId").GetInt32());
+
+        async Task<string> Snapshot() => JsonSerializer.Serialize(new
+        {
+            Terms = await db.Set<RentalTermsVersion>().AsNoTracking().ToListAsync(),
+            Policies = await db.Set<RentalDepositPolicyVersion>().AsNoTracking().ToListAsync()
+        });
+
+        async Task<HttpClient> Login(string email)
+        {
+            var client = factory.CreateApiClient();
+            using var response = await client.PostAsJsonAsync("/api/auth/login", new { email, password = "Test-password-123!" });
+            response.EnsureSuccessStatusCode();
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            client.DefaultRequestHeaders.Authorization = new("Bearer", body.GetProperty("data").GetProperty("accessToken").GetString());
+            return client;
+        }
+
+        static async Task<HttpResponseMessage> Upload(HttpClient client, byte[] file, string name = "file.docx")
+        {
+            using var form = new MultipartFormDataContent();
+            form.Add(new ByteArrayContent(file), "file", name);
+            return await client.PostAsync(path + "preview", form);
+        }
+
+        async Task<JsonElement> Preview(byte[] file, params string[] fields)
+        {
+            using var response = await Upload(admin, file);
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+            var data = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+            Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(file)), data.GetProperty("sourceSha256").GetString());
+            Assert.Equal(fields.Length != 0, data.GetProperty("hasChanges").GetBoolean());
+            Assert.Equal(fields, data.GetProperty("changedFields").Deserialize<string[]>());
+            return data;
+        }
+
+        async Task Reject(byte[] file, string message, string name = "file.docx")
+        {
+            using var response = await Upload(admin, file, name);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var error = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Contains(message, error.GetProperty("message").GetString(), StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     private static byte[] Template() => RentalTemplateDocx.Write(new("Fixture", "Address", "1234567890",
@@ -139,8 +264,8 @@ public sealed class RentalTemplateDocxTests
         await Assert.ThrowsAsync<ValidationException>(() => Parse([]));
     }
 
-    private static Task<RentalTemplateData> Parse(byte[] bytes) =>
-        RentalTemplateDocx.ReadAsync("template.docx", new MemoryStream(bytes), default);
+    private static async Task<RentalTemplateData> Parse(byte[] bytes) =>
+        (await RentalTemplateDocx.ReadAsync("template.docx", new MemoryStream(bytes), default)).Content;
 
     private static XElement Control(XDocument xml, string tag) =>
         xml.Descendants(W + "tag").Single(t => (string?)t.Attribute(W + "val") == tag).Parent!.Parent!;

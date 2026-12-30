@@ -43,6 +43,34 @@ public sealed class ElectronicRentalsController(ElectronicRentalRepository renta
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ElectronicRentalRepository.CompanyInput? input, CancellationToken ct) =>
         ApiResponse<int>.Ok(await rentals.InitializeTermsAsync(Actor, input, ct));
 
+    [HttpGet("terms/import/template")]
+    [Authorize(Policy = AccessPolicies.ManageUsers)]
+    public async Task<FileContentResult> DownloadTermsTemplate(CancellationToken ct) =>
+        File(await rentals.ExportTemplateAsync(Actor, ct),
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "Mau_hop_dong_SmartFarm.docx");
+
+    // Include multipart headers in the request budget and keep the upload in memory.
+    private const int MaxTemplateRequest = ElectronicRentalRepository.MaxTemplateBytes + 65536;
+
+    [HttpPost("terms/import/preview")]
+    [Authorize(Policy = AccessPolicies.ManageUsers)]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(MaxTemplateRequest)]
+    [RequestFormLimits(MemoryBufferThreshold = MaxTemplateRequest, MultipartBodyLengthLimit = MaxTemplateRequest)]
+    public async Task<ApiResponse<ElectronicRentalRepository.TemplatePreview>> PreviewTermsImport(
+        IFormFile? file, CancellationToken ct)
+    {
+        if (file is null || file.Length == 0 || Request.Form.Files.Count != 1)
+            throw new FluentValidation.ValidationException("Hãy chọn đúng một tệp Word .docx có nội dung.");
+        if (file.Length > ElectronicRentalRepository.MaxTemplateBytes)
+            throw new FluentValidation.ValidationException("Tệp Word vượt quá 2 MB.");
+
+        await using var source = file.OpenReadStream();
+        return ApiResponse<ElectronicRentalRepository.TemplatePreview>.Ok(
+            await rentals.ReadTemplateAsync(Actor, file.FileName, source, ct));
+    }
+
     [HttpGet("terms/template")]
     public async Task<ApiResponse<string>> TermsTemplate(CancellationToken ct) =>
         ApiResponse<string>.Ok(await rentals.TermsTemplateAsync(Actor, ct));

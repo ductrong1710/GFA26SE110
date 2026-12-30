@@ -3743,8 +3743,34 @@ TESTED trên PostgreSQL 18 cách ly bằng RentalVersionMigrationTests. Kiểm t
 
 IMPLEMENTED ở Backend. Admin cần có điều khoản và chính sách cọc hiện hành. Backend đọc cả hai trong một truy vấn, tạo DOCX trong bộ nhớ với sáu ô văn bản và một vùng điều khoản nhiều đoạn. Người soạn sửa trực tiếp trong từng vùng, giữ nguyên nhãn, nhập số Điều và số khoản bằng văn bản. Không cần bật thẻ Developer. Khi đọc, chỉ chấp nhận mẫu .docx tối đa 2 MiB, tối đa 128 mục ZIP và 12 MiB sau giải nén. Từ chối mẫu thiếu hoặc trùng tag, tài liệu hỏng, nội dung nhúng, đánh số tự động trong đoạn, thay đổi chưa duyệt và nội dung ngoài cấu trúc hỗ trợ. Không lưu tệp hoặc tạo phiên bản.
 
-PENDING cho bước tiếp theo. BE-03 cung cấp API xem trước. BE-04 xử lý phát hành đồng bộ. Trước đó, hai cấu hình hiện hành vẫn được quản lý độc lập.
+BE-03 đã cung cấp API xem trước. BE-04 còn chờ triển khai phát hành đồng bộ. Trước đó, hai cấu hình hiện hành vẫn được quản lý độc lập.
 
 TESTED bằng RentalTemplateDocxTests trên PostgreSQL cách ly, với giao dịch chỉ đọc sau bước chuẩn bị dữ liệu. Đối chiếu đủ bảy trường, thay tỷ lệ, thay thông tin doanh nghiệp, thêm và bớt Điều, mất nhận diện giữ cọc, lỗi cấu trúc, tệp hỏng và giới hạn đầu vào. Mẫu kiểm chứng từ dữ liệu hiện hành đã mở bằng Microsoft Word 16.0 và đọc lại thành công sau khi sửa tỷ lệ trên bản sao.
 
 TESTED trong BE-02. Tải mẫu không có dòng phiên bản và đọc lại mẫu cũ có số phiên bản khác đều trả HasChanges = false nếu bảy trường nghiệp vụ không đổi. Khi thay đổi nội dung Điều, doanh nghiệp hoặc tỷ lệ cọc, kết quả là true. PENDING ở BE-04 là kiểm tra lại trước khi ghi, bỏ qua bản trùng và dùng số phiên bản do Backend cấp khi phát hành thành công. FE sẽ hiển thị phiên bản từ Backend.
+
+## BE-03 — Admin tải mẫu và xem trước thay đổi
+
+IMPLEMENTED. Khi đã có điều khoản và chính sách cọc, Admin đăng nhập và gọi `GET /api/electronic-rentals/terms/import/template`. Admin chỉnh sửa bảy vùng của mẫu, gửi lại một tệp ở trường `file` qua `POST /api/electronic-rentals/terms/import/preview`. Backend kiểm tra mẫu theo BE-02 rồi trả đầy đủ nội dung, tỷ lệ theo điểm cơ bản, số Điều, kết quả nhận diện giữ cọc và danh sách trường thay đổi. Nếu danh sách trống, HasChanges bằng false. Bước xem trước kết thúc tại đây.
+
+Từ chối người chưa đăng nhập hoặc thiếu quyền Admin. Báo xung đột nếu thiếu cấu hình hiện hành. Báo lỗi để Admin sửa tệp khi sai cấu trúc, sai dữ liệu hoặc mất nhận diện giữ cọc. Không lưu tệp, tạo phiên bản hoặc tác động hợp đồng đã phát hành.
+
+TESTED với RentalTemplateDocxTests qua HTTP trên PostgreSQL cách ly. Đối chiếu dữ liệu trước và sau tải mẫu, xem trước và từ chối tệp lỗi. Kiểm tra lại cùng tệp sau khi lần lượt cập nhật chính sách và điều khoản bằng luồng hiện có. SHA-256 giữ nguyên, ID và danh sách thay đổi phản ánh đúng từng lần cập nhật.
+
+## Kế hoạch FE-01 đến FE-03 — Mẫu hợp đồng điện tử
+
+PENDING. BE-03 chỉ cung cấp tải mẫu và xem trước. Giữ nguyên giao diện và API hiện tại cho đến khi có thể import, xem trước và phát hành thành công qua luồng mới.
+
+### FE-01 — Một màn hình quản lý cho Admin
+
+Rà soát toàn bộ trang, menu, tab, nút, popup, URL, component và nơi gọi API liên quan đến doanh nghiệp, điều khoản và tỷ lệ cọc. Ghi nhận các phần dùng chung và nghiệp vụ phụ thuộc trước khi bỏ bất kỳ thành phần nào. Thiết kế một màn hình “Mẫu hợp đồng điện tử” hiển thị phiên bản hiện hành do Backend cấp, thông tin doanh nghiệp, tỷ lệ cọc và toàn bộ điều khoản ở dạng chỉ đọc. Cho phép xem lịch sử và chi tiết từng phiên bản. Nếu chưa xác minh được tỷ lệ lịch sử, hiển thị rõ trạng thái đó.
+
+### FE-02 — Import Word, xem trước và phát hành
+
+Trên cùng màn hình, Admin tải mẫu Word hiện hành, chỉnh sửa trong Word và chọn import. Hiển thị toàn bộ nội dung xem trước, trường thay đổi, số Điều và kết quả nhận diện giữ cọc. Chỉ yêu cầu lý do khi đổi tỷ lệ. Không cho phát hành khi dữ liệu không đổi hoặc không hợp lệ. Nếu phiên bản đã thay đổi, yêu cầu xem trước lại. Sau khi xác nhận phát hành thành công, tải lại phiên bản và lịch sử từ Backend. Mọi chỉnh sửa của Admin đi qua Word.
+
+### FE-03 — Chuyển đổi và kiểm thử hồi quy
+
+Khi luồng mới hoàn thiện, phối hợp với Backend chặn các API ghi thủ công độc lập ở máy chủ. Gỡ màn hình cấu hình doanh nghiệp riêng, tab tỷ lệ cọc trong cấu hình giá dịch vụ, form nhập và sửa điều khoản, nút tạo điều khoản bằng văn bản, popup sửa độc lập cùng các menu, nút và liên kết dư thừa. Chuyển URL cũ sang màn hình mới khi cần. Rà soát lại giao diện và thử gọi trực tiếp API cũ để xác minh chỉ còn một cơ chế quản lý.
+
+Giữ dữ liệu doanh nghiệp, điều khoản, chính sách cọc, lịch sử và các API đọc còn được sử dụng. Kiểm thử đơn giá thuê thiết bị, các cấu hình giá dịch vụ khác, báo giá, tính cọc, PayOS, PDF, giao diện và quy trình hợp đồng khách hàng, lắp đặt, nghiệm thu, kích hoạt, gia hạn và thu hồi.

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
@@ -14,7 +15,7 @@ internal static partial class RentalTemplateDocx
     internal const int MaxBytes = 2 * 1024 * 1024;
     private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
-    public static async Task<RentalTemplateData> ReadAsync(string fileName, Stream source, CancellationToken ct)
+    public static async Task<(RentalTemplateData Content, string SourceSha256)> ReadAsync(string fileName, Stream source, CancellationToken ct)
     {
         if (!string.Equals(Path.GetExtension(fileName), ".docx", StringComparison.OrdinalIgnoreCase))
             throw new ValidationException("Chỉ chấp nhận tệp Word .docx.");
@@ -30,7 +31,8 @@ internal static partial class RentalTemplateDocx
         try
         {
             using var zip = new ZipArchive(buffer, ZipArchiveMode.Read);
-            return Parse(ReadDocument(zip, ct));
+            var content = Parse(ReadDocument(zip, ct));
+            return (content, Convert.ToHexStringLower(SHA256.HashData(buffer.GetBuffer().AsSpan(0, (int)buffer.Length))));
         }
         catch (Exception e) when (e is InvalidDataException or IOException or XmlException or NotSupportedException or OverflowException)
         {

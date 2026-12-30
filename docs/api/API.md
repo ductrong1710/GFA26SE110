@@ -2435,8 +2435,22 @@ The nullable links on RentalDeposit and RentalTermsVersion are internal persiste
 GET /api/electronic-rentals/terms and the version detail keep their existing response shape.
 The manual write endpoints remain available. This migration adds no Word import endpoint.
 
-### BE-02 — Word template processing
+### BE-02 and BE-03 — Word template and import preview
 
-ElectronicRentalRepository.ExportTemplateAsync and ReadTemplateAsync are Admin-only backend methods. Neither creates an HTTP route, persists the DOCX, publishes a version or changes the existing manual endpoints. Preview and publication APIs remain pending.
+Both operations require an active FarmAdministrator. The manual settings endpoints remain available.
 
-The BE-02 reader reports HasChanges internally after ignoring standalone legacy version labels in the preamble. No version identifier is accepted from Word. HTTP contracts and manual endpoints remain unchanged.
+- `GET /api/electronic-rentals/terms/import/template` returns `Mau_hop_dong_SmartFarm.docx` as an attachment generated in memory from the latest terms and deposit policy.
+- `POST /api/electronic-rentals/terms/import/preview` takes one multipart/form-data part named `file` with a .docx file of at most 2 MiB. No tenant or version input is needed.
+
+The JSON success envelope contains these fields under `data`.
+
+| Field | Meaning |
+| --- | --- |
+| `content` | `company`, `address`, `taxId`, `representative`, `contact`, `rateBps` (3000 means 30%), complete `terms` and detected `nonPaymentForfeiture` |
+| `articleCount` | Number of validated articles |
+| `changedFields` | Names of changed business fields in content, excluding the derived forfeiture flag |
+| `hasChanges` | False for an empty change list, including legacy version label changes alone |
+| `sourceSha256` | Lowercase hexadecimal SHA-256 of the exact uploaded bytes |
+| `currentTermsVersionId`, `currentDepositPolicyVersionId` | Independent database versions read in one statement for comparison |
+
+Invalid documents and lost forfeiture recognition return 400 with a message. Authentication and role failures return 401 and 403. Missing current settings return 409. Transport limits can reject oversized requests with 413. Neither endpoint stores the document or publishes a version. Future publication must recheck the file hash, both current IDs and business validation before writing.
