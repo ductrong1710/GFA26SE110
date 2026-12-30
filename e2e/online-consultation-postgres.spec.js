@@ -1,3 +1,4 @@
+import { ensureRentalTemplate } from './rental-template.js'
 import { postFixtureAccount } from './account-mail.js'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
@@ -37,6 +38,7 @@ test('AE và Admin xử lý tư vấn trực tuyến trên PostgreSQL', async ({
   }
 
   const admin = await login(process.env.SEED_ADMIN_EMAIL, process.env.SEED_ADMIN_PASSWORD)
+  await ensureRentalTemplate(request, origin, admin, testInfo)
   const adminHeaders = { Authorization: 'Bearer ' + admin.accessToken }
   const createdEngineer = await json(await postFixtureAccount(request, origin + '/api/users', {
     headers: adminHeaders, data: { email, fullName: 'Kỹ sư trực tuyến', password, roles: ['FarmEngineer'] },

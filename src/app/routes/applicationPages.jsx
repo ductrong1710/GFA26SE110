@@ -73,7 +73,6 @@ const applicationPages = {
   'service-jobs/:id': <ServiceJobsPage />,
   'my-consultations/:id': <OwnerConsultationDetail />,
   'farms/:farmId/surveys/:consultationId': <FarmSurveyDetailPage />,
-  'system/company': <RentalContractSettings />,
   'system/contract-terms': <RentalContractSettings />,
   'installation-reports': <InstallationReportsAdminPage />,
   'installation-reports/:jobId/:reportId': <InstallationReportAdminDetailPage />,

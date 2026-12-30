@@ -6,7 +6,6 @@ import { displayVietnameseTime as time } from '../../../shared/utils/display'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import PricingVersionHistory, { pricingChangeSummary, pricingDetailColumn } from '../components/PricingVersionHistory'
 import TechnicalFees from '../components/TechnicalFees'
-import RentalDepositPolicy from '../../rentals/components/RentalDepositPolicy'
 import { DataTable, PageHeader, SectionCard } from '../../../shared/ui'
 import '../../../shared/styles/management.css'
 
@@ -152,7 +151,7 @@ function TravelFees() {
 export default function ServicePricingPage() {
   const [tab, setTab] = useState('travel')
   const [technicalOpened, setTechnicalOpened] = useState(false)
-  const tabs = [['travel', 'Biểu phí di chuyển'], ['technical', 'Biểu phí kỹ thuật'], ['deposit', 'Đặt cọc thuê thiết bị']]
+  const tabs = [['travel', 'Biểu phí di chuyển'], ['technical', 'Biểu phí kỹ thuật']]
   function selectTab(value) {
     setTab(value)
     if (value === 'technical') setTechnicalOpened(true)
@@ -178,9 +177,6 @@ export default function ServicePricingPage() {
     </div>
     <div role="tabpanel" id="pricing-panel-technical" aria-labelledby="pricing-tab-technical" hidden={tab !== 'technical'}>
       {technicalOpened && <TechnicalFees enabled={tab === 'technical'} />}
-    </div>
-    <div role="tabpanel" id="pricing-panel-deposit" aria-labelledby="pricing-tab-deposit" hidden={tab !== 'deposit'}>
-      {tab === 'deposit' && <RentalDepositPolicy />}
     </div>
   </div>
 }

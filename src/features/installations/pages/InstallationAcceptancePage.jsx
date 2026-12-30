@@ -1,3 +1,4 @@
+import { jobSearch } from '../utils/jobNavigation'
 import SnapshotOverview from '../components/SnapshotOverview'
 import { acceptanceView } from '../utils/installationReadings'
 import { useMemo, useState } from 'react'
@@ -61,8 +62,8 @@ export default function InstallationAcceptancePage({ adminList = false }) {
 
   return <>
     <PageHeader title={'Nghiệm thu nhiệm vụ #' + jobId} breadcrumbs={admin ? [{ to: listTarget, label: 'Nghiệm thu' }] : [
-      { to: '/app/installation-jobs', label: 'Công việc lắp đặt' },
-      { to: '/app/installation-jobs/' + jobId, label: 'Nhiệm vụ #' + jobId },
+      { to: '/app/installation-jobs' + jobSearch(listParams), label: 'Công việc lắp đặt' },
+      { to: '/app/installation-jobs/' + jobId + jobSearch(listParams), label: 'Nhiệm vụ #' + jobId },
     ]} />
     <ApiState vietnamese {...query} />
     {notice && <p role="status">{notice}</p>}

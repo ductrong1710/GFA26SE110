@@ -261,7 +261,7 @@ function ConsultationDetail({ id }) {
         ['Kỹ sư tiếp nhận', row.engineerName || acceptedAssignment.actorName],
         ['Thời điểm tiếp nhận', <time dateTime={acceptedAssignment.createdAt}>{historyTime(acceptedAssignment.createdAt)}</time>],
       ]} />}
-      {expansion && <p><Link to={zoneExpansionPath(expansion.id)}>Thuê cho khu vực mới</Link> · {expansion.farmName} · HĐ-{expansion.contractId}</p>}
+      {expansion && <p><Link to={zoneExpansionPath(expansion.id)} state={{ fromConsultation: true }}>Thuê cho khu vực mới</Link> · {expansion.farmName} · HĐ-{expansion.contractId}</p>}
       {row.cropConversionId && <p><Link to={cropConversionPath(row.cropConversionId)}>Tư vấn chuyển đổi cây trồng #{row.cropConversionId}</Link></p>}
       {admin && <div className="consultation-assignment-area">{assignmentContent}</div>}
       </section>}

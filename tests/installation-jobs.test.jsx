@@ -205,7 +205,7 @@ it('opens a separate placement page from the overview and returns to the selecte
   }
   vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/42') ? job :
     path.endsWith('connections') ? { assets: [], configurations: [] } : view)
-  renderComponent(<MemoryRouter initialEntries={['/app/installation-jobs/42?work=devices']}>
+  renderComponent(<MemoryRouter initialEntries={['/app/installation-jobs/42?page=3&search=Farm&work=devices']}>
     <Routes>
       <Route path="/app/installation-jobs/:jobId" element={<InstallationFieldWork job={job} />} />
       <Route path="/app/installation-jobs/:jobId/devices/placement" element={<InstallationWorkspacePage devicePlacement />} />
@@ -229,6 +229,8 @@ it('opens a separate placement page from the overview and returns to the selecte
   fireEvent.change(filter, { target: { value: '2' } })
   fireEvent.click(screen.getByRole('link', { name: 'Xác nhận vị trí lắp đặt thiết bị' }))
   expect((await screen.findByRole('combobox', { name: 'Khu vực' })).value).toBe('2')
+  expect(screen.getByRole('link', { name: 'Công việc lắp đặt' }).getAttribute('href')).toBe('/app/installation-jobs?page=3&search=Farm')
+  expect(screen.getByRole('link', { name: 'Công việc #42' }).getAttribute('href')).toBe('/app/installation-jobs/42?page=3&search=Farm&work=devices&zone=2')
   expect(screen.queryByText('Tổng quan vị trí lắp đặt')).toBeNull()
   expect(screen.queryByRole('link', { name: 'Về tổng quan vị trí lắp đặt' })).toBeNull()
 })

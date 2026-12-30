@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
+import { ensureRentalTemplate } from './rental-template.js'
 import { publishRentalFixture, publishFarmKitFixture, verifyRentalReport } from './rental-report-flow.js'
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII='
@@ -43,6 +44,7 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
   }
   const login = (email, password) => call('/auth/login', { method: 'POST', data: { email, password } })
   const admin = await login(process.env.SEED_ADMIN_EMAIL, process.env.SEED_ADMIN_PASSWORD)
+  await ensureRentalTemplate(request, api, admin, test.info())
   const auth = account => ({ Authorization: 'Bearer ' + account.accessToken })
   const write = (account, path, data, method = 'POST') => call(path, { method, headers: auth(account), data })
   const read = (account, path) => call(path, { headers: auth(account) })

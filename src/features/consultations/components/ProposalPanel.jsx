@@ -88,15 +88,15 @@ export default function ProposalPanel({ consultationId, editable = false, canCon
   const confirmation = canActOnSelected && selected.status === 'DRAFT' && editable ? 'confirm-plan' :
     canActOnSelected && selected.status === 'PLAN_CONFIRMED' && canConfirmDeposit ? 'confirm-deposit' : null
   const selectedDetail = selected && <section className="consultation-proposal__detail" aria-label="Chi tiết phương án">
-    <h3>Phiên bản phương án {selected.revision}</h3><StatusBadge status={selected.status} label={proposalStatusLabels[selected.status] ?? 'Không xác định'} />
+    {!detailsInDialog && <h3>Phiên bản phương án {selected.revision}</h3>}<StatusBadge status={selected.status} label={proposalStatusLabels[selected.status] ?? 'Không xác định'} />
     <dl className="consultation-visit__facts">
       <div><dt>Khảo sát</dt><dd>#{selected.surveyId}</dd></div>
       {selected.sourceReportId ? <div><dt>Báo cáo đã phê duyệt</dt><dd>#{selected.sourceReportId} · Phiên bản {selected.sourceReportRevision}</dd></div> :
         <div><dt>Thời hạn thuê</dt><dd>{selected.rentalMonths} tháng</dd></div>}
       <div><dt>Lịch lắp đặt mong muốn</dt><dd>{selected.requestedInstallationAt ? displayTime(selected.requestedInstallationAt) : 'Chưa ghi nhận'}</dd></div>
     </dl>
-    {selected.notes && <p>{selected.notes}</p>}
-    {selected.sourceReportId ? <ApprovedRentalDetails proposal={selected} /> : <>
+    {selected.notes && <p><strong>Ghi chú phương án</strong> · {selected.notes}</p>}
+    {selected.sourceReportId ? <ApprovedRentalDetails key={selected.id} proposal={selected} interactive={detailsInDialog} /> : <>
     <DataTable vietnamese caption="Thiết bị đề xuất" rows={selected.lines} columns={[
       { key: 'deviceType', header: 'Thiết bị', render: (value, line) => <span><strong>{value}</strong>
         {line.productName && <small>{line.productName}{line.priceRevision != null && <> · Phiên bản giá {line.priceRevision}</>}</small>}</span> },
@@ -108,7 +108,7 @@ export default function ProposalPanel({ consultationId, editable = false, canCon
       <p>Tiền thuê đã thỏa thuận ban đầu: {formatVnd(selected.lines.reduce((sum, line) => sum + line.monthlyRentVnd * line.quantity, 0) * selected.rentalMonths)}</p>}
     </>}
     {!selected.sourceReportId && selected.planConfirmedAt && <p>Phương án được xác nhận lúc {displayTime(selected.planConfirmedAt)} bởi người dùng #{selected.planConfirmedByUserId}: {selected.planConfirmationNote}</p>}
-    {selected.depositConfirmedAt && <p>Tiền đặt cọc được xác nhận lúc {displayTime(selected.depositConfirmedAt)} bởi người dùng #{selected.depositConfirmedByUserId}: {selected.depositConfirmationNote}</p>}
+    {selected.depositConfirmedAt && <p>Tiền đặt cọc được xác nhận lúc {displayTime(selected.depositConfirmedAt)}{selected.depositConfirmedByUserId && <> bởi người dùng #{selected.depositConfirmedByUserId}</>}: {selected.depositConfirmationNote}</p>}
     {!reportRental && focusLatest && editable && latest?.id === selected.id && latestSurvey.data?.items[0] &&
       latestSurvey.data.items[0].id !== selected.surveyId && <p>Bản khảo sát đã thay đổi. Hãy lập phiên bản phương án mới từ bản khảo sát mới nhất.</p>}
     {confirmation && <form className="management-form" onSubmit={event => { event.preventDefault(); transition(confirmation) }}><fieldset disabled={pending}>
@@ -157,7 +157,7 @@ export default function ProposalPanel({ consultationId, editable = false, canCon
       <button type="submit" className="app-ui-button app-ui-button--primary" disabled={!survey.data || !!survey.error}>Lưu phiên bản phương án</button>
       <button type="button" onClick={() => { setDraft(null); setError('') }}>Hủy bản nháp phương án</button>
     </fieldset></form>}
-    {detailsInDialog && selected && <ManagementDialog title={`Chi tiết phương án · Phiên bản ${selected.revision}`} description="Thông tin thiết bị, khu vực, thời hạn và các xác nhận đã lưu." onClose={() => setSelectedId(null)} className="proposal-version-dialog">{selectedDetail}</ManagementDialog>}
+    {detailsInDialog && selected && <ManagementDialog title={`Chi tiết phương án · Phiên bản ${selected.revision}`} description={`Yêu cầu tư vấn #${consultationId}`} onClose={() => setSelectedId(null)} className="proposal-version-dialog">{selectedDetail}</ManagementDialog>}
     {!detailsInDialog && selectedDetail}
     <ProposalVersions collapsed={focusLatest}>
       {latest && selectedId && selectedId !== latest.id && <button type="button" onClick={() => open(latest.id)}>Về phương án mới nhất</button>}
@@ -165,45 +165,73 @@ export default function ProposalPanel({ consultationId, editable = false, canCon
         <button type="button" disabled={pending} onClick={() => {
           setPage(1); setRevising(true); setSelectedId(null)
         }}>Chuẩn bị phiên bản mới</button>}
-    <DataTable vietnamese caption="Các phiên bản phương án" loading={query.loading} rows={query.data?.items ?? []} columns={[
+    {(!query.error || query.data) && <DataTable vietnamese caption="Các phiên bản phương án" loading={query.loading} rows={query.data?.items ?? []} columns={[
       { key: 'revision', header: 'Phiên bản' }, { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={proposalStatusLabels[value] ?? 'Không xác định'} /> },
       { key: 'createdAt', header: 'Ngày ghi nhận', render: displayTime },
-      { key: 'action', header: 'Thao tác', render: (_, row) => <button disabled={pending} onClick={() => open(row.id)}>{detailsInDialog ? `Xem phương án ${row.revision}` : `Xem phiên bản phương án ${row.revision}`}</button> },
-    ]} footer={(query.data?.pagination?.totalItems ?? 0) > 0 && <TablePagination page={page} totalPages={query.data?.pagination?.totalPages} pageSize={query.data?.pagination?.pageSize} totalItems={query.data?.pagination?.totalItems} onPageChange={setPage} disabled={query.loading} label="Phân trang các phiên bản phương án" />} />
+      { key: 'action', header: 'Thao tác', render: (_, row) => <button className={detailsInDialog ? "app-ui-button" : undefined} disabled={pending} onClick={() => open(row.id)}>{detailsInDialog ? `Xem phương án ${row.revision}` : `Xem phiên bản phương án ${row.revision}`}</button> },
+    ]} footer={(query.data?.pagination?.totalItems ?? 0) > 0 && <TablePagination page={page} totalPages={query.data?.pagination?.totalPages} pageSize={query.data?.pagination?.pageSize} totalItems={query.data?.pagination?.totalItems} onPageChange={setPage} disabled={query.loading} label="Phân trang các phiên bản phương án" />} />}
     </ProposalVersions>
   </SectionCard>
 }
 
-function ApprovedRentalDetails({ proposal }) {
+function ApprovedRentalDetails({ proposal, interactive }) {
+  const [selectedKey, setSelectedKey] = useState(null)
+  const zones = proposal.zones ?? []
+  const groups = [...zones]
+  if (proposal.farmEquipment) groups.push({
+    ...proposal.farmEquipment, name: 'Thiết bị dùng chung', sourceZoneKey: 'farm',
+    totalVnd: proposal.farmEquipment.rentalTotalVnd,
+  })
+  const active = groups.find(group => group.sourceZoneKey === selectedKey) ?? groups[0]
   return <>
     <dl className="consultation-visit__facts consultation-proposal__totals">
-      <div><dt>Tổng tiền thuê</dt><dd>{formatVnd(proposal.rentalTotalVnd)}</dd></div>
+      {!interactive && <div><dt>Tổng tiền thuê</dt><dd>{formatVnd(proposal.rentalTotalVnd)}</dd></div>}
       {proposal.cropFlexFeeVnd > 0 && <div><dt>Tổng phí CropFlex</dt><dd>{formatVnd(proposal.cropFlexFeeVnd)}</dd></div>}
       <div><dt>Tổng chi phí thuê</dt><dd>{formatVnd(proposal.totalVnd)}</dd></div>
     </dl>
     {proposal.planConfirmedAt && <p>Quản trị viên #{proposal.planConfirmedByUserId} duyệt báo cáo lúc {displayTime(proposal.planConfirmedAt)}.</p>}
-    {(proposal.zones ?? []).map(zone => <details className="consultation-proposal__zone" key={zone.sourceZoneKey}>
+    {interactive && active ? <section className="proposal-equipment" aria-label="Phân bổ thiết bị">
+      <h3>Thiết bị theo phạm vi <span>· {zones.length} khu vực{proposal.farmEquipment && ' và thiết bị dùng chung'}</span></h3>
+      {groups.length > 1 && <div className="proposal-scope-picker" role="group" aria-label="Chọn phạm vi thiết bị">
+        {groups.map(group => <button type="button" key={group.sourceZoneKey}
+          aria-pressed={active === group} onClick={() => setSelectedKey(group.sourceZoneKey)}>
+          <strong>{group.name}</strong><span>{formatVnd(group.totalVnd)}</span>
+        </button>)}
+      </div>}
+      <div className="proposal-scope" aria-live="polite">
+        <h4>{active.name} · {active.devices.length} loại thiết bị</h4>
+        <RentalGroupDetails zone={active} />
+      </div>
+    </section> : groups.map(zone => <details className="consultation-proposal__zone" key={zone.sourceZoneKey}>
       <summary>{zone.name} · {formatVnd(zone.totalVnd)}</summary>
-      <dl className="consultation-visit__facts">
-        {zone.rentalMonths != null && <div><dt>Thời hạn thuê</dt><dd>{zone.rentalMonths} tháng</dd></div>}
-        <div><dt>Tiền thuê mỗi tháng</dt><dd>{formatVnd(zone.monthlyRentalVnd)}</dd></div>
-        <div><dt>Tiền thuê toàn kỳ</dt><dd>{formatVnd(zone.rentalTotalVnd)}</dd></div>
-        {zone.cropFlexFeeVnd > 0 && <>
-          <div><dt>Gói CropFlex</dt><dd>{zone.cropFlex?.packageCode}</dd></div>
-          <div><dt>Phí CropFlex</dt><dd>{formatVnd(zone.cropFlexFeeVnd)}</dd></div>
-        </>}
-        {zone.cropFlex?.policyVersionCode && <div><dt>Chính sách CropFlex</dt><dd>{zone.cropFlex.policyVersionCode}</dd></div>}
-        {zone.cropFlex?.supportLimitVnd > 0 && <div><dt>Hạn mức hỗ trợ</dt><dd>{formatVnd(zone.cropFlex.supportLimitVnd)}</dd></div>}
-      </dl>
-      {zone.devices.length > 0 && <DataTable vietnamese caption={'Thiết bị tại ' + zone.name}
-        rows={zone.devices.map(({ snapshot, termTotalVnd }) => ({ ...snapshot, id: snapshot.publicContentId, termTotalVnd }))}
-        columns={[
-          { key: 'productName', header: 'Thiết bị', render: (value, device) => <>{value}{device.sku && <small> · {device.sku}</small>}</> },
-          { key: 'quantity', header: 'Số lượng', align: 'end' },
-          { key: 'monthlyRentVnd', header: 'Đơn giá thuê/tháng', render: formatVnd },
-          { key: 'termTotalVnd', header: 'Thành tiền', render: formatVnd },
-        ]} />}
+      <RentalGroupDetails zone={zone} />
     </details>)}
+    {!active && <p>Phương án chưa có thông tin phân bổ thiết bị.</p>}
+  </>
+}
+
+function RentalGroupDetails({ zone }) {
+  return <>
+    <dl className="consultation-visit__facts">
+      {zone.rentalMonths != null && <div><dt>Thời hạn thuê</dt><dd>{zone.rentalMonths} tháng</dd></div>}
+      <div><dt>Tiền thuê mỗi tháng</dt><dd>{formatVnd(zone.monthlyRentalVnd)}</dd></div>
+      <div><dt>Tiền thuê toàn kỳ</dt><dd>{formatVnd(zone.rentalTotalVnd)}</dd></div>
+      {zone.cropFlexFeeVnd > 0 && <>
+        <div><dt>Gói CropFlex</dt><dd>{zone.cropFlex?.packageCode}</dd></div>
+        <div><dt>Phí CropFlex</dt><dd>{formatVnd(zone.cropFlexFeeVnd)}</dd></div>
+      </>}
+      {zone.cropFlex?.policyVersionCode && <div><dt>Chính sách CropFlex</dt><dd>{zone.cropFlex.policyVersionCode}</dd></div>}
+      {zone.cropFlex?.supportLimitVnd > 0 && <div><dt>Hạn mức hỗ trợ</dt><dd>{formatVnd(zone.cropFlex.supportLimitVnd)}</dd></div>}
+    </dl>
+    {zone.devices.length === 0 && <p>Chưa có thiết bị trong nhóm này.</p>}
+    {zone.devices.length > 0 && <DataTable vietnamese caption={'Thiết bị tại ' + zone.name}
+      rows={zone.devices.map(({ snapshot, termTotalVnd }) => ({ ...snapshot, id: snapshot.publicContentId, termTotalVnd }))}
+      columns={[
+        { key: 'productName', header: 'Thiết bị', render: (value, device) => <>{value}{device.sku && <small> {device.sku}</small>}</> },
+        { key: 'quantity', header: 'Số lượng', align: 'end' },
+        { key: 'monthlyRentVnd', header: 'Đơn giá thuê/tháng', align: 'end', render: formatVnd },
+        { key: 'termTotalVnd', header: 'Thành tiền', align: 'end', render: formatVnd },
+      ]} />}
   </>
 }
 

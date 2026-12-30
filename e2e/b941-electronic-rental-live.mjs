@@ -39,14 +39,7 @@ try {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await page.screenshot({ path: join(output, 'live-' + (financialCase ? financialCase + '-' : '') + name + '-' + width + '.png') })
   }
-  const token = await admin.evaluate(() => JSON.parse(localStorage.getItem('smartfarm.api.session')).accessToken)
-  const template = await admin.request.get(origin + '/api/electronic-rentals/terms/template', { headers: { Authorization: 'Bearer ' + token } })
-  expect(template.ok()).toBe(true)
-  const terms = {
-    company: 'SmartFarm', address: 'Địa điểm trình diễn, Cần Thơ', representative: 'Đại diện trình diễn',
-    contact: 'support@example.test', taxId: '0000000000', terms: (await template.json()).data,
-  }
-  expect((await admin.request.post(origin + '/api/electronic-rentals/terms', { data: terms, headers: { Authorization: 'Bearer ' + token } })).ok()).toBe(true)
+
   const send = owner.getByRole('button', { name: 'Gửi thông tin để kiểm tra' })
   const identity = owner.getByLabel('CCCD', { exact: true })
   await identity.scrollIntoViewIfNeeded()

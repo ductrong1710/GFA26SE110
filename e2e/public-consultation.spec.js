@@ -1,4 +1,5 @@
 import { completeFixtureAccount, postFixtureAccount } from './account-mail.js'
+import { ensureRentalTemplate } from './rental-template.js'
 import { publishRentalFixture, verifyRentalReport } from './rental-report-flow.js'
 import { expect, test } from '@playwright/test'
 import { assertIsolatedApi, restrictBrowserApi } from './test-isolation.js'
@@ -209,6 +210,7 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
       title: 'UAV kiểm thử PUBLIC-MF01', monthlyRent: 10000, fromInventory: true })
     const uavGateway = await publishRentalFixture({ admin: adminAccount, read, write, suffix: 'PUBLIC-MF01-UAV-GATEWAY',
       title: 'UAV Gateway kiểm thử PUBLIC-MF01', monthlyRent: 4000, fromInventory: true })
+    await ensureRentalTemplate(request, api, adminAccount, testInfo)
     await verifyRentalReport({ ae, admin: adminAccount, engineer, request, api, path, detail, visit, version,
       auth, read, open: async () => { await admin.goto(detail + '?section=survey'); return admin },
       onSite: false, rental, secondaryRental, gateway, farmKit: [uav, uavGateway] })
@@ -239,10 +241,7 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
     const { contractId } = await read(adminAccount, gatePath)
     const contract = '/electronic-rentals/' + contractId
     expect((await read(owner, contract)).proposalId).toBe(plan.id)
-    await write(adminAccount, '/electronic-rentals/terms', {
-      company: 'SmartFarm', address: 'Địa điểm trình diễn, Đồng Tháp', representative: 'Đại diện trình diễn',
-      contact: 'support@example.test', taxId: '0000000000', terms: await read(adminAccount, '/electronic-rentals/terms/template'),
-    })
+
     await write(owner, contract + '/tenant', { name: 'Khách tư vấn', identityNumber: '000000000001',
       phone: '0901234567', email: customerEmail, address: 'Địa chỉ kiểm thử, Đồng Tháp' })
     const tenant = await read(adminAccount, contract + '/tenant')

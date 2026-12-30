@@ -2,11 +2,13 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import ZoneExpansionPage from '../src/features/rentals/pages/ZoneExpansion'
+import { PERMISSIONS } from '../src/app/config/permissions'
 import { api } from '../src/shared/api'
 import { estimateExpansionTerm } from '../src/features/rentals/utils/zoneExpansionTerm'
 
-vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ can: () => false }) }))
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+const can = vi.hoisted(() => vi.fn(() => false))
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ can }) }))
+afterEach(() => { cleanup(); can.mockReset(); vi.restoreAllMocks() })
 
 const endpoint = '/api/zone-expansions/5'
 const quote = {
@@ -20,12 +22,12 @@ const quote = {
 const request = { id: 5, farmName: 'Nông trại A', zoneName: 'Zone mới', contractId: 2, months: 1, days: 5,
   status: 'EstimatedQuote', estimate: quote, isOwner: true }
 
-function show(row, payments = []) {
+function show(row, payments = [], state) {
   const http = vi.spyOn(api, 'request').mockImplementation(async (_path, options) => {
     if (options.method === 'POST') return null
     return _path.endsWith('/payments') ? payments : row
   })
-  render(<MemoryRouter initialEntries={['/app/zone-expansions/5']}><Routes>
+  render(<MemoryRouter initialEntries={[{ pathname: '/app/zone-expansions/5', state }]}><Routes>
     <Route path="/app/zone-expansions/:id" element={<ZoneExpansionPage />} />
   </Routes></MemoryRouter>)
   return http
@@ -93,4 +95,20 @@ it('exposes the existing PayOS order when an accepted quote uses outdated terms'
 it('uses whole calendar months and leap days in the estimate preview', () => {
   expect(estimateExpansionTerm({ months: 1, days: 1, contractEndsAt: '2028-05-01T00:00:00Z' },
     new Date('2028-01-31T03:00:00Z'))).toEqual({ numerator: 32, denominator: 31 })
+})
+
+it('uses the actual farm and zone context when opening an expansion from a farm', async () => {
+  can.mockImplementation(permission => permission === PERMISSIONS.FARMS_VIEW)
+  show({ ...request, farmId: 8 }, [], { farmSearch: '?farmId=99&zoneId=3&page=2' })
+  const link = await screen.findByRole('link', { name: 'Nông trại A' })
+  expect(link.getAttribute('href')).toBe('/app/farms?farmId=8&page=2&zoneId=3')
+  expect(screen.getByRole('link', { name: 'Nông trại và khu vực' }).getAttribute('href')).toBe('/app/farms?page=2')
+})
+
+it('falls back to the permitted contract for a direct expansion link', async () => {
+  can.mockImplementation(permission => permission === PERMISSIONS.RENTALS_VIEW)
+  show(request)
+  const link = await screen.findByRole('link', { name: 'HĐ-2' })
+  expect(link.getAttribute('href')).toBe('/app/rental-contracts/electronic/2')
+  expect(screen.queryByRole('link', { name: 'Tư vấn' })).toBeNull()
 })

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
@@ -18,6 +18,7 @@ export function ZoneExpansionFarmAction({ farmId }) {
 
 function RequestDialog({ path, context, close }) {
   const navigate = useNavigate()
+  const { search } = useLocation()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function save(event) {
@@ -30,7 +31,7 @@ function RequestDialog({ path, context, close }) {
     setError('')
     try {
       const id = await api.request(path, { method: 'POST', body })
-      navigate(zoneExpansionPath(id))
+      navigate(zoneExpansionPath(id), { state: { farmSearch: search } })
     } catch (err) { setError(err.message) } finally { setBusy(false) }
   }
   return <ManagementDialog title="Đăng ký thuê cho khu vực mới" onClose={close} closeDisabled={busy}>

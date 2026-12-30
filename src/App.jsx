@@ -15,10 +15,10 @@ import { ManagementProvider } from './app/providers/ManagementProvider'
 import { OperationsProvider } from './app/providers/OperationsProvider'
 import NotFoundPage from './features/public/pages/NotFoundPage'
 import { appRoutes } from './app/routes/appRoutes'
-import { applicationPage, RentalContractSettings } from './app/routes/applicationPages'
+import { applicationPage } from './app/routes/applicationPages'
 import './App.css'
 
-const rentalSettingsPermissions = appRoutes.find(({ path }) => path === 'system/company')?.permissions ?? []
+
 
 export default function App() {
   return <>
@@ -41,10 +41,8 @@ export default function App() {
       <Route path="/app" element={<ProtectedRoute />}>
         <Route element={<OperationsProvider><ManagementProvider><AppShell /></ManagementProvider></OperationsProvider>}>
           <Route index element={<Navigate to="dashboard" replace />} />
-          <Route path="system/*" element={<ProtectedRoute permissions={rentalSettingsPermissions}>
-            <Suspense fallback={<p role="status">Đang tải dữ liệu...</p>}><RentalContractSettings /></Suspense>
-          </ProtectedRoute>} />
-          {appRoutes.filter(({ path }) => !path.startsWith('system/')).map(({ path, permissions }) => <Route key={path} path={path} element={
+          <Route path="system/company" element={<Navigate to="/app/system/contract-terms" replace />} />
+          {appRoutes.map(({ path, permissions }) => <Route key={path} path={path} element={
             <ProtectedRoute permissions={permissions}><Suspense fallback={<p role="status">Đang tải dữ liệu...</p>}>{applicationPage(path)}</Suspense></ProtectedRoute>
           } />)}
           <Route path="*" element={<NotFoundPage application />} />

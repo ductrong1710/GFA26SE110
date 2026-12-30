@@ -4,12 +4,12 @@ import L from 'leaflet'
 import { addMapTiles } from '../../../shared/utils/mapTiles'
 import 'leaflet/dist/leaflet.css'
 import '../../../shared/styles/boundary-map.css'
-import { validateLatitude, validateLongitude } from '../../../shared/utils/geo'
+import { hasPosition } from '../utils/sensorPositions'
 
 const MAP_MAX_ZOOM = 21
 
 export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDetails = {}, selectedZoneId, onSelect, onSelectNode,
-  activeNodeId, focusZoneRequest = 0, recenterToFarm = true, noFallback = true }) {
+  activeNodeId, pointFocusRequest, focusZoneRequest = 0, recenterToFarm = true, noFallback = true }) {
   const container = useRef(null)
   const mapRef = useRef(null)
   const farmBounds = useRef(null)
@@ -22,20 +22,24 @@ export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDe
   const selectedRef = useRef(selectedZoneId)
   const callbacks = useRef({ onSelect, onSelectNode })
   const previousFocusRequest = useRef(focusZoneRequest)
-  selectedRef.current = selectedZoneId
-  callbacks.current = { onSelect, onSelectNode }
+  const { latitude, longitude, boundary, boundaryReference } = farm ?? {}
+  useEffect(() => {
+    selectedRef.current = selectedZoneId
+    callbacks.current = { onSelect, onSelectNode }
+  }, [selectedZoneId, onSelect, onSelectNode])
 
   useEffect(() => {
     if (!container.current) return undefined
-    const hasCenter = validPosition(farm?.latitude, farm?.longitude)
+    const hasCenter = hasPosition({ latitude, longitude })
     const center = hasCenter
-      ? [Number(farm.latitude), Number(farm.longitude)] : [0, 0]
+      ? [Number(latitude), Number(longitude)] : [0, 0]
     const map = L.map(container.current, {
       zoomSnap: 0.25, minZoom: 2, maxZoom: MAP_MAX_ZOOM, zoomAnimation: false,
       wheelDebounceTime: 60,
     }).setView(center, hasCenter ? 15 : 2)
     mapRef.current = map
     addMapTiles(map)
+    map.createPane('zoneLabels').style.zIndex = '510'
     nodeLayer.current = L.layerGroup().addTo(map)
     geometryLayer.current = L.featureGroup().addTo(map)
 
@@ -61,6 +65,8 @@ export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDe
       }
     })
     observer.observe(container.current)
+    const zoneIndex = zoneLayers.current
+    const nodeIndex = nodeLayers.current
     return () => {
       observer.disconnect()
       map.remove()
@@ -70,10 +76,10 @@ export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDe
       farmBounds.current = null
       boundsSource.current = null
       pendingInitialFit.current = false
-      zoneLayers.current.clear()
-      nodeLayers.current.clear()
+      zoneIndex.clear()
+      nodeIndex.clear()
     }
-  }, [farm?.id, farm?.latitude, farm?.longitude, recenterToFarm])
+  }, [farm?.id, latitude, longitude, recenterToFarm])
 
   useEffect(() => {
     const map = mapRef.current
@@ -81,8 +87,8 @@ export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDe
     if (!map || !layer) return
     layer.clearLayers()
     zoneLayers.current.clear()
-    const farmPolygon = validPolygon(farm?.boundary)
-      ? L.geoJSON(farm.boundary, { style: { ...boundaryStyle(farmColor), opacity: 0.98, fillOpacity: 0.015, dashArray: farm.boundaryReference ? '8 6' : undefined } }).addTo(layer)
+    const farmPolygon = validPolygon(boundary)
+      ? L.geoJSON(boundary, { style: { ...boundaryStyle(farmColor), opacity: 0.98, fillOpacity: 0.015, dashArray: boundaryReference ? '8 6' : undefined } }).addTo(layer)
       : null
     zones.forEach(zone => {
       if (!validPolygon(zone.boundary)) return
@@ -90,7 +96,9 @@ export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDe
         style: boundaryStyle(zoneColor(zone), zone.id === selectedRef.current),
         onEachFeature: (_feature, item) => item.on('click', () => callbacks.current.onSelect?.(zone.id)),
       }).addTo(layer)
-      polygon.bindTooltip(zone.name, { permanent: true, interactive: false, className: 'farm-zone-map-label', direction: 'top', offset: [0, -12], opacity: 1 })
+      const label = document.createElement('span')
+      label.textContent = zone.name
+      polygon.bindTooltip(label, { pane: 'zoneLabels', permanent: true, interactive: false, className: 'farm-zone-map-label', direction: 'top', offset: [0, -26], opacity: 1 })
       zoneLayers.current.set(zone.id, { polygon, zone })
     })
     const bounds = farmPolygon?.getBounds()
@@ -105,8 +113,8 @@ export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDe
       recenterButton.title = 'Đưa bản đồ về ranh giới nông trại'
     }
     if (farmBounds.current?.isValid()) pendingInitialFit.current = !fitBoundsToMap(map, farmBounds.current)
-    else if (!noFallback && validPosition(farm?.latitude, farm?.longitude)) map.setView([Number(farm.latitude), Number(farm.longitude)], 16, { animate: false })
-  }, [farm?.id, farm?.boundary, zones, noFallback])
+    else if (!noFallback && hasPosition({ latitude, longitude })) map.setView([Number(latitude), Number(longitude)], 16, { animate: false })
+  }, [farm?.id, latitude, longitude, boundary, boundaryReference, zones, noFallback, recenterToFarm])
 
   useEffect(() => {
     const map = mapRef.current
@@ -132,38 +140,58 @@ export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDe
   useEffect(() => {
     const group = nodeLayer.current
     if (!group) return
+    if (!farmBounds.current && nodes.some(hasPosition)) {
+      const bounds = L.latLngBounds(nodes.filter(hasPosition).map(node => [Number(node.latitude), Number(node.longitude)]))
+      farmBounds.current = bounds
+      pendingInitialFit.current = !fitBoundsToMap(mapRef.current, bounds)
+    }
     const currentIds = new Set(nodes.map(node => node.id))
     for (const [id, entry] of nodeLayers.current) {
       if (!currentIds.has(id)) { group.removeLayer(entry.marker); nodeLayers.current.delete(id) }
     }
+    // Keep the geographic anchor fixed when multiple devices share one GPS fix.
+    const positions = Map.groupBy(nodes.filter(hasPosition), node => Number(node.latitude) + ',' + Number(node.longitude))
+    const offsets = new Map()
+    for (const group of positions.values()) {
+      group.forEach((point, index) => offsets.set(point.id, (index - (group.length - 1) / 2) * 40))
+    }
     nodes.forEach(node => {
-      if (!validPosition(node.latitude, node.longitude)) {
+      if (!hasPosition(node)) {
         const old = nodeLayers.current.get(node.id)
         if (old) { group.removeLayer(old.marker); nodeLayers.current.delete(node.id) }
         return
       }
       let entry = nodeLayers.current.get(node.id)
+      const offset = offsets.get(node.id)
       if (!entry) {
-        const marker = L.circleMarker([Number(node.latitude), Number(node.longitude)], markerStyle(node, node.zoneId === selectedZoneId, node.id === activeNodeId)).addTo(group)
-        entry = { marker, node }
+        const label = [node.name, node.deviceCode].filter(Boolean).join(' · ')
+        const marker = L.marker([Number(node.latitude), Number(node.longitude)], {
+          icon: pointIcon(node, offset), title: label, alt: label, riseOnHover: true,
+        }).addTo(group)
+        marker.getElement().setAttribute('aria-label', label)
+        entry = { marker, node, offset }
         nodeLayers.current.set(node.id, entry)
         marker.on('click', () => {
-          callbacks.current.onSelect?.(node.zoneId)
+          if (entry.node.zoneId !== selectedRef.current) callbacks.current.onSelect?.(entry.node.zoneId)
           callbacks.current.onSelectNode?.(node.id)
-          marker.openPopup()
         })
+      }
+      if (entry.offset !== offset) {
+        entry.marker.setIcon(pointIcon(node, offset))
+        entry.offset = offset
       }
       entry.node = node
       const details = nodeDetails[node.id] ?? []
       const content = createSensorCard(node, zones.find(zone => zone.id === node.zoneId)?.name, details)
-      entry.marker.setStyle(markerStyle(node, node.zoneId === selectedZoneId, node.id === activeNodeId))
+      const pin = entry.marker.getElement()
+      entry.marker.setZIndexOffset(node.id === activeNodeId ? 1000 : 0)
+      pin.classList.toggle('is-focused', node.id === activeNodeId)
+      pin.style.setProperty('--pin-ring', statusRing(node))
       entry.marker.setLatLng([Number(node.latitude), Number(node.longitude)])
-      entry.marker.unbindTooltip()
-      entry.marker.bindTooltip(content.cloneNode(true), { className: 'farm-sensor-tooltip', direction: 'top', opacity: 1, sticky: false })
       if (entry.marker.getPopup()) entry.marker.setPopupContent(content.cloneNode(true))
-      else entry.marker.bindPopup(content.cloneNode(true), { className: 'farm-sensor-popup', maxWidth: 340, minWidth: 260, autoPan: true })
+      else entry.marker.bindPopup(content.cloneNode(true), { className: 'farm-sensor-popup', maxWidth: 300, minWidth: 180, autoPan: true })
     })
-  }, [nodes, nodeDetails, zones, selectedZoneId, activeNodeId])
+  }, [nodes, nodeDetails, zones, selectedZoneId, activeNodeId, farm?.id, latitude, longitude, recenterToFarm])
 
   useEffect(() => {
     if (activeNodeId == null) return
@@ -172,18 +200,18 @@ export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDe
     const location = entry.marker.getLatLng()
     if (!mapRef.current.getBounds().pad(-0.08).contains(location)) mapRef.current.panTo(location, { animate: false })
     entry.marker.openPopup()
-  }, [activeNodeId])
+  }, [activeNodeId, pointFocusRequest])
 
-  const hasGeometry = validPolygon(farm?.boundary) || zones.some(zone => validPolygon(zone.boundary))
+  const hasGeometry = validPolygon(boundary) || zones.some(zone => validPolygon(zone.boundary))
   return <div className="farm-monitoring-map__canvas">
     <div className="boundary-map farm-monitoring-map__leaflet" ref={container} aria-label="Bản đồ ranh giới Farm, Zone và vị trí thiết bị" />
-    {!hasGeometry && <div className="farm-monitoring-map__empty" role="status"><strong>Chưa có ranh giới bản đồ</strong><span>Bản đồ sẽ hiển thị sau khi hình học thực tế được Admin duyệt.</span></div>}
-    {!validPolygon(farm?.boundary) && zones.some(zone => validPolygon(zone.boundary)) && <p className="farm-monitoring-map__source">Chưa có ranh giới Farm hợp lệ; khung bản đồ đang căn theo ranh giới Zone.</p>}
+    {!hasGeometry && !nodes.some(hasPosition) && <div className="farm-monitoring-map__empty" role="status"><strong>Chưa có ranh giới bản đồ</strong><span>Bản đồ sẽ hiển thị sau khi hình học thực tế được Admin duyệt.</span></div>}
+    {!validPolygon(boundary) && zones.some(zone => validPolygon(zone.boundary)) && <p className="farm-monitoring-map__source">Chưa có ranh giới Farm hợp lệ; khung bản đồ đang căn theo ranh giới Zone.</p>}
     <div className="farm-monitoring-map__legend" aria-label="Chú giải bản đồ">
       <span><i style={{ borderColor: farmColor }} />Nông trại</span>
       {zones.filter(zone => zone.boundary).map(zone => <span key={zone.id}><i style={{ borderColor: zoneColor(zone) }} />{zone.name}</span>)}
       {[...new Map(nodes.map(node => [sensorType(node), sensorColor(node)]))].map(([type, color]) =>
-        <span key={type}><i className="farm-map-legend__sensor" style={{ background: color }} />{type}</span>)}
+        <span key={type}><i className="farm-map-legend__sensor" style={{ background: color }} />{type === 'Sensor Gateway' ? 'GW · Gateway' : 'CB · ' + type}</span>)}
     </div>
   </div>
 }
@@ -195,10 +223,6 @@ function fitBoundsToMap(map, bounds, animation = {}) {
   const padding = [Math.max(16, Math.round(size.x * 0.05)), Math.max(16, Math.round(size.y * 0.05))]
   map.fitBounds(bounds, { padding, maxZoom: MAP_MAX_ZOOM, animate: false, ...animation })
   return true
-}
-
-function validPosition(latitude, longitude) {
-  return validateLatitude(latitude) && validateLongitude(longitude)
 }
 
 function validPolygon(value) {
@@ -213,9 +237,11 @@ function zoneBounds(zones) {
 }
 
 
-function markerStyle(node, selected, active) {
-  const color = sensorColor(node)
-  return { radius: active ? 11 : selected ? 9 : 8, color: statusRing(node), weight: active ? 3 : 2, fillColor: color, fillOpacity: 1 }
+function pointIcon(node, offset) {
+  const badge = document.createElement('span')
+  badge.textContent = sensorType(node) === 'Sensor Gateway' ? 'GW' : 'CB'
+  badge.style.backgroundColor = sensorColor(node)
+  return L.divIcon({ className: 'farm-device-pin', html: badge, iconSize: [32, 32], iconAnchor: [16 - offset, 16], popupAnchor: [offset, -16] })
 }
 
 function createSensorCard(node, zoneName, readings) {
@@ -226,12 +252,14 @@ function createSensorCard(node, zoneName, readings) {
   const name = document.createElement('strong')
   name.textContent = node.name || node.deviceCode || 'Thiết bị cảm biến'
   const status = document.createElement('span')
+  const physical = node.deploymentRole === 'SENSOR'
   const online = Boolean(node.isActive && node.status === 'ONLINE')
   status.className = online ? 'is-online' : 'is-offline'
   status.textContent = !node.isActive ? 'Đã tắt' : online ? 'Trực tuyến' : node.status === 'OFFLINE' ? 'Mất kết nối' : 'Chưa xác định'
-  heading.append(name, status)
+  heading.append(name)
+  if (!physical) heading.append(status)
   const subtitle = document.createElement('small')
-  subtitle.textContent = [zoneName, node.deviceCode].filter(Boolean).join(' · ')
+  subtitle.textContent = [zoneName, physical ? 'Gateway ' + node.gatewayCode : node.deviceCode, node.latitude + ', ' + node.longitude].filter(Boolean).join(' · ')
   card.append(heading, subtitle)
   const metrics = document.createElement('div')
   metrics.className = 'farm-map-sensor-card__metrics'

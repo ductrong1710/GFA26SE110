@@ -106,7 +106,7 @@ test('FarmOwner keeps list page and gets a warning before leaving a new request'
   await page.getByRole('link', { name: 'Tạo yêu cầu tư vấn cho vườn mới' }).click()
   await expect(page.getByLabel('Số điện thoại')).toHaveValue('0900000000')
   await page.getByLabel('Vị trí vườn').fill('Địa chỉ chưa gửi')
-  await page.getByRole('link', { name: 'Quay lại danh sách' }).click()
+  await page.getByRole('navigation', { name: 'Đường dẫn' }).getByRole('link', { name: 'Yêu cầu tư vấn' }).click()
   const dialog = page.getByRole('dialog', { name: 'Yêu cầu chưa gửi' })
   await expect(dialog).toBeVisible()
   await dialog.getByRole('button', { name: 'Tiếp tục nhập' }).click()

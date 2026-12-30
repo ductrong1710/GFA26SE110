@@ -1,7 +1,9 @@
-import { expect, test } from '@playwright/test'
+import { createReadStream } from 'node:fs'
+import { test, expect } from '@playwright/test'
 import { assertIsolatedApi } from './test-isolation.js'
+import { edit } from './rental-template.js'
 
-test('Saves all nineteen V3 articles with the demonstration tax ID and reloads the same version from PostgreSQL', async ({ page, request }, testInfo) => {
+test('Admin downloads a Word template and reviews version history on PostgreSQL', async ({ page, request }, info) => {
   const origin = process.env.E2E_API_URL
   await assertIsolatedApi(origin)
   const login = await request.post(origin + '/api/auth/login', { data: {
@@ -9,104 +11,102 @@ test('Saves all nineteen V3 articles with the demonstration tax ID and reloads t
   } })
   expect(login.ok()).toBe(true)
   const session = (await login.json()).data
-  const headers = { Authorization: 'Bearer ' + session.accessToken }
-  const endpoint = '/api/electronic-rentals/terms'
-  async function read(path) {
-    const response = await request.get(origin + path, { headers })
-    expect(response.ok()).toBe(true)
-    return (await response.json()).data
-  }
-  let templateRequests = 0
-  page.on('request', req => { if (new URL(req.url()).pathname === endpoint + '/template') templateRequests++ })
-  const template = await read(endpoint + '/template')
-  const initial = await read(endpoint)
-  expect(initial).toBeNull()
-  expect(template.trim().length).toBeGreaterThan(10000)
-  expect([...template.matchAll(/^Điều (\d+)\./gm)].map(match => +match[1])).toEqual(Array.from({ length: 19 }, (_, index) => index + 1))
   await page.addInitScript(credentials => localStorage.setItem('smartfarm.api.session', JSON.stringify(credentials)), session)
   await page.setViewportSize({ width: 1440, height: 960 })
-  await page.goto('/app/system/contract-terms')
-  await expect(page.getByRole('button', { name: /Nạp mẫu/ })).toHaveCount(0)
-  const draft = page.getByRole('textbox', { name: 'Điều khoản đã được phê duyệt' })
-  const submittedTerms = template.trim().replace(/\r\n/g, '\n')
-  const textareaTerms = submittedTerms.replace(/\r\n/g, '\n')
-  await draft.fill(textareaTerms)
-  await expect(draft).toHaveValue(textareaTerms)
-  const save = page.getByRole('button', { name: 'Lưu phiên bản mới' })
-  await save.click()
-  await expect(page.getByRole('alert').filter({ hasText: 'Cần nhập tên doanh nghiệp.' })).toBeVisible()
-  const company = 'SmartFarm trình diễn'
-  const address = 'Cần Thơ'
-  const representative = 'Đại diện kiểm thử'
-  const contact = 'terms@example.test'
-  await page.getByLabel('Tên doanh nghiệp').fill(company)
-  await page.getByLabel('Địa chỉ đăng ký').fill(address)
-  await page.getByLabel('Người đại diện và chức vụ').fill(representative)
-  await page.getByLabel('Thông tin liên hệ (email, số điện thoại)', { exact: true }).fill(contact)
-  await expect(page.getByLabel(/Mã số thuế/)).toHaveValue('')
-  await save.click()
-  await expect(page.getByRole('alert').filter({ hasText: 'Cần nhập mã số thuế.' })).toBeVisible()
-  const taxId = '0000000000'
-  await page.getByLabel(/Mã số thuế/).fill(taxId)
-  const response = page.waitForResponse(reply => new URL(reply.url()).pathname === endpoint && reply.request().method() === 'POST')
-  await save.click()
-  const saved = await response
-  expect(saved.status()).toBe(200)
-  expect(saved.request().postDataJSON()).toEqual({ company, address, representative, contact, taxId, expectedVersion: 0, terms: submittedTerms })
-  const id = (await saved.json()).data
-  await expect(page.getByText('Đã lưu phiên bản #' + id + '.')).toBeVisible()
-  const stored = await read(endpoint + '/' + id)
-  expect(stored).toMatchObject({ id, company, address, representative, contact, taxId, terms: submittedTerms })
-  await page.screenshot({ path: testInfo.outputPath('terms-saved-desktop.png') })
-  await page.setViewportSize({ width: 390, height: 900 })
+  await page.goto('/app/system/company')
+  await expect(page).toHaveURL(/system\/contract-terms$/)
+  await expect(page.getByText('Chưa có mẫu hợp đồng')).toBeVisible()
+  const file = info.outputPath('template.docx')
+  async function download() {
+    const pending = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Tải mẫu Word' }).click()
+    const doc = await pending
+    expect(doc.suggestedFilename()).toBe('Mau_hop_dong_SmartFarm.docx')
+    await doc.saveAs(file)
+  }
+  await download()
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('empty.png') })
+  edit(file, { sf_company: 'Nông nghiệp Ánh Dương', sf_address: 'Cần Thơ', sf_tax_id: '1234567890',
+    sf_representative: 'Nguyễn An · Giám đốc', sf_contact: 'admin@example.test' })
+  const picker = page.locator('input[accept=".docx"]')
+  const publish = page.getByRole('button', { name: 'Xác nhận phát hành' })
+  const dialog = page.getByRole('dialog')
+  await picker.setInputFiles(file)
+  await expect(dialog.getByText('Nông nghiệp Ánh Dương')).toBeVisible()
+  await expect(publish).toBeEnabled()
+  await publish.click()
+  await expect(page.getByText('Đã phát hành phiên bản #1.')).toBeVisible()
   await page.reload()
-  await expect(page.getByText('Phiên bản #' + id + ' ·', { exact: false })).toBeVisible()
-  await page.getByRole('button', { name: 'Xem toàn bộ nội dung' }).click()
-  await expect(page.getByRole('heading', { name: /^Điều \d+\./u })).toHaveCount(19)
-  await page.getByRole('heading', { name: /^Điều 19\./u }).scrollIntoViewIfNeeded()
-  await page.screenshot({ path: testInfo.outputPath('terms-reloaded-mobile.png') })
-  await page.getByRole('button', { name: 'Chỉnh sửa', exact: true }).click()
-  await expect(draft).toHaveValue(textareaTerms)
-  const reviewed = textareaTerms.replace('Phiên bản điều khoản V3.0', 'Điều khoản áp dụng hiện hành')
-    + '\n\nĐiều 20. Trao đổi thông tin\n\nHai bên dùng thông tin liên hệ đã xác nhận.'
-  await draft.fill(reviewed)
-  const revision = page.waitForResponse(reply => new URL(reply.url()).pathname === endpoint && reply.request().method() === 'POST')
-  await save.click()
-  const revised = await revision
-  expect(revised.status()).toBe(200)
-  expect(revised.request().postDataJSON()).toMatchObject({ expectedVersion: id, terms: reviewed })
-  const revisedId = (await revised.json()).data
-  await expect(page.getByText('Đã lưu phiên bản #' + revisedId + '.')).toBeVisible()
-  await expect(page.locator('.rental-terms-section summary')).toHaveCount(20)
-  await expect(page.locator('.rental-terms-section summary').last()).toHaveText('Điều 20. Trao đổi thông tin')
-  expect((await read(endpoint + '/' + id)).terms).toBe(submittedTerms)
-  await page.getByRole('button', { name: 'Tạo phiên bản mới' }).click()
-  await expect(draft).toHaveValue('')
-  await expect(page.getByLabel('Tên doanh nghiệp')).toHaveCount(0)
-  const invalidTerms = 'Điều 2. Sai số thứ tự\nThiết bị theo phương án thuê.'
-  await draft.fill(invalidTerms)
-  await save.click()
-  await expect(page.getByRole('alert').filter({ hasText: /đánh số liên tục/i })).toBeVisible()
-  await expect(draft).toHaveValue(invalidTerms)
-  expect((await read(endpoint)).id).toBe(revisedId)
-  const fresh = 'Điều 1. Phạm vi thuê\nThiết bị theo phương án đã duyệt.'
-  await draft.fill(fresh)
-  const post = page.waitForResponse(reply => new URL(reply.url()).pathname === endpoint && reply.request().method() === 'POST')
-  await save.click()
-  const created = await post
-  expect(created.status()).toBe(200)
-  expect(created.request().postDataJSON()).toEqual({ company, address, representative, contact, taxId, expectedVersion: revisedId, terms: fresh })
-  const freshId = (await created.json()).data
-  expect(freshId).toBeGreaterThan(revisedId)
-  await expect(page.getByText('Đã lưu phiên bản #' + freshId + '.')).toBeVisible()
-  await expect(draft).toHaveCount(0)
-  expect((await read(endpoint + '/' + revisedId)).terms).toBe(reviewed)
-  expect((await read(endpoint + '/history')).map(item => item.id)).toEqual([freshId, revisedId, id])
-  await page.getByRole('button', { name: 'Xem điều khoản' }).first().click()
-  await expect(page.locator('.rental-history-detail')).toContainText('Điều 20. Trao đổi thông tin')
-  await page.getByRole('button', { name: 'Chỉnh sửa', exact: true }).click()
-  await expect(draft).toHaveValue(fresh)
-  expect(templateRequests).toBe(0)
-  await page.getByRole('link', { name: /Thông tin doanh nghiệp Thông tin pháp lý/ }).click()
-  await expect(page.getByRole('textbox', { name: /Mã số thuế/ })).toHaveValue(taxId)
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 940 })
+    await expect(page.getByText('Nông nghiệp Ánh Dương')).toBeVisible()
+    await expect(page.locator('.rental-terms-section')).toHaveCount(19)
+    await page.locator('main').evaluate(main => main.scrollTop = 0)
+    await page.screenshot({ animations: 'disabled', path: info.outputPath('current-' + width + '.png') })
+    await page.getByRole('button', { name: 'Xem bản #1' }).click()
+    const drawer = page.getByRole('dialog')
+    await expect(drawer.getByText('Nông nghiệp Ánh Dương')).toBeVisible()
+    await drawer.getByRole('button', { name: 'Xem toàn bộ nội dung' }).click()
+    await expect(drawer.locator('.rental-terms-document-clause')).toHaveCount(19)
+    await page.screenshot({ animations: 'disabled', path: info.outputPath('history-' + width + '.png') })
+    await page.keyboard.press('Escape')
+    await expect(drawer).not.toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  await download()
+  await picker.setInputFiles(file)
+  await expect(dialog.getByText('Không có thay đổi so với mẫu hiện hành.')).toBeVisible()
+  await expect(publish).toBeDisabled()
+  await picker.setInputFiles({ name: 'broken.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('not a zip') })
+  await expect(dialog.getByText(/Không đọc được tệp Word/)).toBeVisible()
+  await expect(publish).toBeDisabled()
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('invalid.png') })
+  edit(file, { sf_deposit_rate: '40%', sf_company: 'Hợp tác xã Bình Minh' })
+  await picker.setInputFiles(file)
+  await expect(dialog.getByText('Hợp tác xã Bình Minh', { exact: false }).first()).toBeVisible()
+  await expect(publish).toBeDisabled()
+  await dialog.getByRole('textbox').fill('Cập nhật tỷ lệ theo mẫu đã duyệt')
+  await expect(publish).toBeEnabled()
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 940 })
+    await expect(dialog.getByText(/30% → 40%/)).toBeVisible()
+    await page.screenshot({ animations: 'disabled', path: info.outputPath('preview-' + width + '.png') })
+  }
+  await publish.click()
+  await expect(page.getByText('Đã phát hành phiên bản #2.')).toBeVisible()
+  await page.reload()
+  await expect(page.locator('.sf-rate')).toContainText('40%')
+  await expect(page.locator('.sf-company')).toContainText('Hợp tác xã Bình Minh')
+  await page.getByRole('button', { name: 'Xem bản #1' }).click()
+  await expect(dialog.locator('.sf-rate')).toContainText('30%')
+  await expect(dialog.locator('.sf-company')).toContainText('Nông nghiệp Ánh Dương')
+  await page.keyboard.press('Escape')
+  await expect(dialog).not.toBeVisible()
+  await download()
+  edit(file, { sf_company: 'Hợp tác xã Bình Minh mới' })
+  const pending = page.waitForResponse(r => r.url().endsWith('/terms/import/preview'))
+  await picker.setInputFiles(file)
+  const preview = (await (await pending).json()).data
+  await expect(publish).toBeEnabled()
+  await expect(dialog.getByRole('textbox')).toHaveCount(0)
+  // A competing session publishes the same change after this browser preview.
+  const other = await request.post(origin + '/api/electronic-rentals/terms/import/publish', {
+    headers: { Authorization: 'Bearer ' + session.accessToken },
+    multipart: { file: createReadStream(file), sourceSha256: preview.sourceSha256,
+      expectedTermsVersionId: String(preview.currentTermsVersionId),
+      expectedDepositPolicyVersionId: String(preview.currentDepositPolicyVersionId) },
+  })
+  expect(other.ok()).toBe(true)
+  await publish.click()
+  await expect(dialog.getByText(/đã thay đổi.*xem trước lại/i)).toBeVisible()
+  await expect(publish).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Xem trước lại' }).click()
+  await expect(dialog.getByText('Không có thay đổi so với mẫu hiện hành.')).toBeVisible()
+  await expect(publish).toBeDisabled()
+  await page.goto('/app/service-pricing')
+  await expect(page.getByRole('tab', { name: 'Biểu phí kỹ thuật' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /Đặt cọc/ })).toHaveCount(0)
+  await page.goto('/app/rental-contracts')
+  await expect(page.getByText('Hợp đồng điện tử', { exact: true }).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Cấu hình điều khoản' })).toHaveCount(0)
 })

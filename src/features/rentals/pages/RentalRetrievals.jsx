@@ -52,7 +52,8 @@ function Overview({ admin, rental }) {
   const query = useApiQuery(retrievalApi, signal => api.request(retrievalApi, { signal }))
   const data = query.data
   return <>
-    <PageHeader title="Thu hồi thiết bị" description={admin ? 'Kiểm tra kỳ thuê, phân công KTV và theo dõi từng số sê-ri về kho.' :
+    <PageHeader title={admin && rental ? 'Phạm vi thu hồi HĐ-' + rental : 'Thu hồi thiết bị'}
+      breadcrumbs={admin && rental ? [{ to: route, label: 'Thu hồi thiết bị' }] : undefined} description={admin ? 'Kiểm tra kỳ thuê, phân công KTV và theo dõi từng số sê-ri về kho.' :
       'Xem lịch công tác và ghi nhận tình trạng thiết bị tại nông trại.'} />
     <ApiState vietnamese {...query} />
     {admin && rental && <Scope rental={rental} />}
@@ -288,8 +289,8 @@ function Work({ id, admin }) {
   const row = query.data
   const open = (action, item) => setDialog({ action, item })
   return <>
-    <PageHeader title={row ? row.farm + ' · Chuyến #' + row.id : 'Chi tiết chuyến thu hồi'}
-      actions={<Link to={route}>Danh sách thu hồi</Link>} />
+    <PageHeader title={row ? row.farm + ' · Chuyến #' + row.id : 'Chuyến thu hồi #' + id}
+      breadcrumbs={[{ to: route, label: 'Thu hồi thiết bị' }]} />
     <ApiState vietnamese {...query} />
     {row && <>
       <SectionCard title="Lịch và tiến độ">

@@ -5,7 +5,7 @@ import FarmMonitoringMap from './FarmMonitoringMap'
 
 export default function FarmZoneMap({ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, acceptance = false, reference, placement, locationEditor, activePointId, pointFocusRequest, onPointSelect, livePointDetails, recenterToFarm = false, showZonePicker = true, lockToBounds = false, monitoring = false, onSelectNode, activeNodeId, focusZoneRequest }) {
   const patternId = useId()
-  if (monitoring) return <FarmMonitoringMap {...{ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, onSelectNode, activeNodeId, focusZoneRequest, recenterToFarm }} />
+  if (monitoring) return <FarmMonitoringMap {...{ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, onSelectNode, activeNodeId, pointFocusRequest, focusZoneRequest, recenterToFarm }} />
   if (acceptance || reference || farm?.boundary || zones.some(zone => zone.boundary)) return <GeographicFarmMap {...{ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, acceptance, reference, placement, locationEditor, activePointId, pointFocusRequest, onPointSelect, livePointDetails, recenterToFarm, showZonePicker, lockToBounds }} />
   const rows = Math.ceil(zones.length / 2)
   return <div className="farm-zone-map">

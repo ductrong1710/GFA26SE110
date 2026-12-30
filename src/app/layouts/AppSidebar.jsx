@@ -13,7 +13,7 @@ const sections = [
   ['Dịch vụ và sự cố', 'clipboardList', ['service-jobs', 'maintenance-schedules', 'device-incidents']],
   ['Cây trồng', 'layers', ['crop-seasons', 'crop-support', 'crop-conversions']],
   ['Quản trị', 'userCog', ['users', 'inventory', 'site-visit-offices', 'service-pricing', 'settings']],
-  ['Cấu hình hệ thống', 'settings', ['system/company', 'system/contract-terms']],
+  ['Cấu hình hệ thống', 'settings', ['system/contract-terms']],
 ]
 
 const ownerSections = [

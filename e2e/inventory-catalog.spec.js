@@ -1,3 +1,4 @@
+import { ensureRentalTemplate } from './rental-template.js'
 import { postFixtureAccount } from './account-mail.js'
 import { expect, test } from '@playwright/test'
 import { publishFarmKitFixture, farmKitProposal } from './rental-report-flow.js'
@@ -13,6 +14,7 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
   expect(login.ok()).toBeTruthy()
   const { data: account } = await login.json()
   const headers = { Authorization: 'Bearer ' + account.accessToken }
+  await ensureRentalTemplate(request, origin, account, test.info())
   const sku = 'BROWSER-' + Date.now()
   const imported = await request.post(origin + '/api/admin/inventory/imports', {
     headers, data: { quantity: 1, entries: [{ sku, batchCode: 'LOT', title: 'Cảm biến kiểm thử',

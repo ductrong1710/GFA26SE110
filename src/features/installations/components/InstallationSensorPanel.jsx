@@ -1,3 +1,5 @@
+import ChannelHistory from '../../sensors/components/ChannelHistory'
+import ManagementDialog from '../../../shared/components/ManagementDialog'
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import Icon from '../../../shared/components/Icon'
 import { displayVietnameseTime as time } from '../../../shared/utils/display'
@@ -36,18 +38,21 @@ function SensorCard({ device, gateway, zone, pin, active, select, basis }) {
       <button type="button" className="sensor-focus" onClick={() => select(device.serialId)} disabled={!located(device)}>
         <Icon name="sensor" size={16} />{title(device)}
       </button>
-      <button type="button" className="sensor-history" aria-haspopup="dialog" onClick={() => setHistory(true)}>
+      {(!device.operational || !!readings.length) && <button type="button" className="sensor-history" aria-haspopup="dialog" onClick={() => setHistory(true)}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
           <path d="M3 4v16h18M6 15l5-6 4 3 6-8" /></svg>Lịch sử đo
-      </button>
+      </button>}
     </header>
     <small>{identify(device) && <span>{device.serial}</span>}
       {pin && <span>{identify(device) && ' · '}Chân {pin}</span>}
       {!located(device) && <span>{(identify(device) || pin) && ' · '}Chưa xác nhận vị trí</span>}</small>
-    {valid.length ? <dl>{readings.map(row => <Measure key={channelKey(row)} row={row} mixed={mixed} />)}</dl> : <p>Chưa có số đo</p>}
+    {valid.length || (device.operational && readings.length) ? <dl>{readings.map(row => <Measure key={channelKey(row)} row={row} mixed={mixed} />)}</dl> : <p>Chưa có số đo</p>}
     {!mixed && first && <footer>{first.measuredAt && <small>{time(first.measuredAt)}</small>}
       {first.simulated && <small className="sample-label">Dữ liệu giả lập</small>}</footer>}
-    {history && <Suspense fallback={<small>Đang mở lịch sử…</small>}>
+    {history && device.operational && <ManagementDialog title="Lịch sử đo" description={[device.name, device.serial, zone.name].filter(Boolean).join(' · ')} onClose={() => setHistory(false)}>
+      <ChannelHistory vietnamese channels={readings.map(row => ({ id: row.id, channelCode: measurementLabels[row.measurementCode] || row.name || row.channelCode }))} />
+    </ManagementDialog>}
+    {history && !device.operational && <Suspense fallback={<small>Đang mở lịch sử…</small>}>
       <History {...{ device, gateway, zone, pin, basis, readings }} onClose={() => setHistory(false)} />
     </Suspense>}
   </article>
@@ -95,7 +100,7 @@ export default function InstallationSensorPanel({ view, selectedZone, wiring, se
             <details open>
               <summary data-serial={gateway.serialId} data-active={active === gateway.serialId}>
                 <Icon name="sensor" size={17} /><span>{title(gateway)}
-                  <small>{[identify(gateway), sensors.length + ' cảm biến'].filter(Boolean).join(' · ')}</small></span>
+                  <small>{[identify(gateway), sensors.filter(s => !s.unlocatedChannels).length + ' cảm biến', gateway.connection].filter(Boolean).join(' · ')}</small></span>
                 <Icon name="down" size={17} />
               </summary>
               {sensors.map(device => card(device, gateway))}
