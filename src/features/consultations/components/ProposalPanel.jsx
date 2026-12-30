@@ -185,7 +185,7 @@ function ApprovedRentalDetails({ proposal, interactive }) {
   const active = groups.find(group => group.sourceZoneKey === selectedKey) ?? groups[0]
   return <>
     <dl className="consultation-visit__facts consultation-proposal__totals">
-      <div><dt>Tổng tiền thuê</dt><dd>{formatVnd(proposal.rentalTotalVnd)}</dd></div>
+      {!interactive && <div><dt>Tổng tiền thuê</dt><dd>{formatVnd(proposal.rentalTotalVnd)}</dd></div>}
       {proposal.cropFlexFeeVnd > 0 && <div><dt>Tổng phí CropFlex</dt><dd>{formatVnd(proposal.cropFlexFeeVnd)}</dd></div>}
       <div><dt>Tổng chi phí thuê</dt><dd>{formatVnd(proposal.totalVnd)}</dd></div>
     </dl>

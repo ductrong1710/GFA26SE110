@@ -151,13 +151,16 @@
 .farm-member-picker__menu button[aria-selected='true'] { color: var(--ui-primary); background: #e5f1e9; }
 .farm-member-picker__menu small { color: var(--ui-muted); overflow-wrap: anywhere; }
 .farm-zone-detail-anchor { scroll-margin-top: 24px; }
-.farm-survey-detail-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; max-width: 1600px; margin: 0 auto; }
+.farm-survey-detail-page { max-width: 1600px; margin: 0 auto; }
+.farm-survey-detail-page > .app-ui-section-card { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.farm-survey-detail-page > .app-ui-section-card + .app-ui-section-card { border-top: 1px solid var(--ui-border); }
+.farm-survey-detail-page > .smartfarm-breadcrumb { margin: 0; padding: var(--ui-card-padding) var(--ui-card-padding) 0; }
 .boundary-map .leaflet-top.leaflet-left { z-index: 700; }
 .boundary-actions button[aria-pressed='true'] { border-color: var(--ui-primary); color: var(--ui-primary); background: #eaf4ed; box-shadow: inset 0 0 0 1px var(--ui-primary); }
 .boundary-actions__hint { margin: 12px 0 6px; color: var(--ui-muted); font-size: 12px; }
 .management-dialog.proposal-version-dialog { width: min(1080px, calc(100vw - 32px)); max-width: 1080px; max-height: calc(100dvh - 32px); padding: 0; overflow: auto; }
 .management-dialog.proposal-version-dialog > header { position: sticky; z-index: 2; top: 0; padding: 16px 22px; border-bottom: 1px solid var(--ui-border); background: #fff; }
-.proposal-version-dialog .consultation-proposal__detail { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 16px; padding: 22px; }
+.management-dialog.proposal-version-dialog > .consultation-proposal__detail { width: 100%; max-width: none; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 16px; padding: 22px; }
 .proposal-version-dialog .app-ui-status-badge { justify-self: start; }
 .proposal-version-dialog .consultation-proposal__detail > p { margin: 0; line-height: 1.65; }
 .proposal-version-dialog .consultation-visit__facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; }
@@ -169,7 +172,7 @@
 .survey-snapshot header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .survey-snapshot h3, .management-dialog.proposal-version-dialog h2 { font-weight: 650; color: var(--ui-primary); }
 .survey-snapshot a { color: var(--ui-primary); text-decoration: underline; text-underline-offset: 3px; }
-.survey-snapshot dl, .proposal-version-dialog .consultation-proposal__totals {
+.survey-snapshot dl {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 14px;
 }
 .survey-snapshot > dl { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 16px; background: #f3f8f5; border-radius: 10px; }
@@ -188,7 +191,13 @@
 .proposal-version-dialog .proposal-scope .consultation-visit__facts > div {
   padding: 0; border: 0; background: transparent;
 }
-.proposal-version-dialog .consultation-proposal__totals dd { font-size: 17px; font-variant-numeric: tabular-nums; }
+.proposal-version-dialog .consultation-proposal__detail > .consultation-proposal__totals {
+  display: flex; flex-wrap: wrap; width: 100%; gap: 10px;
+}
+.proposal-version-dialog .consultation-proposal__totals > div {
+  display: flex; align-items: center; justify-content: space-between; flex: 1 1 260px; flex-wrap: wrap; gap: 4px 12px;
+}
+.proposal-version-dialog .consultation-proposal__totals dd { margin: 0; font-size: 17px; font-variant-numeric: tabular-nums; }
 .proposal-version-dialog .consultation-proposal__totals > div:last-child { background: #155c43; color: white; }
 .proposal-version-dialog .consultation-proposal__totals > div:last-child dt { color: #d6f1e5; }
 .proposal-version-dialog .proposal-equipment, .proposal-version-dialog .proposal-scope { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
@@ -244,7 +253,7 @@
 @media (max-width: 900px) { .farms-layout { grid-template-columns: minmax(0, 1fr); } .farm-hierarchy nav { max-height: 300px; overflow: auto; } }
 @media (max-width: 700px) { .admin-grid { grid-template-columns: minmax(0, 1fr); } .admin-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .farm-detail-grid { grid-template-columns: minmax(0, 1fr); } .farm-summary-grid { grid-template-columns: minmax(0, 1fr); } .farm-report-list > li { align-items: flex-start; flex-direction: column; } .admin-user-activity li { flex-wrap: wrap; } .admin-user-activity time { margin-left: 50px; } }
 @media (max-width: 700px) { .farm-monitoring-map { padding: 10px; } .farm-monitoring-map .boundary-map { height: min(68vh, 620px); min-height: 440px; } .farm-monitoring-map__legend { gap: 7px 10px; padding: 7px; } .farm-monitoring-map__legend > span { font-size: 12px; } }
-@media (max-width: 640px) { .management-dialog.proposal-version-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); } .proposal-version-dialog .consultation-proposal__detail { gap: 12px; padding: 16px; } .proposal-version-dialog .consultation-visit__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 640px) { .management-dialog.proposal-version-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); } .management-dialog.proposal-version-dialog > .consultation-proposal__detail { gap: 12px; padding: 16px; } .proposal-version-dialog .consultation-visit__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .proposal-version-dialog .consultation-visit__facts > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .proposal-version-dialog .proposal-scope .consultation-visit__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .proposal-version-dialog .consultation-proposal__totals dd { font-size: 14px; } }

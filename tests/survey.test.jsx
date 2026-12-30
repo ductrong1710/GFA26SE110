@@ -58,7 +58,7 @@ it('opens linked surveys from a farm without exposing survey editing', async () 
   fireEvent.click(link)
   expect(await screen.findByRole('heading', { name: 'Khảo sát và hướng dẫn thiết bị · Yêu cầu #42' })).toBeTruthy()
   expect(screen.getByLabelText('Current route').textContent).toBe('/app/farms/8/surveys/42')
-  expect(screen.getByText('Rice farm · xem các phiên bản khảo sát của AE và phương án thiết bị do Admin lập, duyệt.')).toBeTruthy()
+  expect(screen.queryByText(/xem các phiên bản khảo sát của AE/)).toBeNull()
   const trail = screen.getByRole('navigation', { name: 'Đường dẫn' })
   expect(within(trail).getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')])).toEqual([
     ['Nông trại và khu vực', '/app/farms'], ['Rice farm', '/app/farms?farmId=8'],
@@ -170,6 +170,8 @@ it('switches between all approved zones and shared farm equipment in the dialog'
   </AuthContext.Provider>)
   fireEvent.click(await screen.findByRole('button', { name: 'Xem phương án 1' }))
   const dialog = within(await screen.findByRole('dialog'))
+  expect(dialog.queryByText('Tổng tiền thuê')).toBeNull()
+  expect(dialog.getByText('Tổng chi phí thuê')).toBeTruthy()
   expect(dialog.getByText('Cảm biến A')).toBeTruthy()
   fireEvent.click(dialog.getByRole('button', { name: /Zone B/ }))
   expect(dialog.getByText('Cảm biến B')).toBeTruthy()
