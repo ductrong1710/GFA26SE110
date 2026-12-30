@@ -79,7 +79,7 @@ public sealed class SensorService(FarmAccessService access, ISensorRepository re
     {
         await pages.ValidateAndThrowAsync(query, ct);
         await RequireNodeAsync(nodeId, ct);
-        return await repository.ListChannelsAsync(nodeId, query, ct);
+        return await repository.ListChannelsAsync(nodeId, query, (await access.GetScopeAsync(ct)).IsAdministrator, ct);
     }
     public async Task<SensorChannelResponse> CreateChannelAsync(int nodeId, SensorChannelRequest request, CancellationToken ct)
     {

@@ -601,6 +601,18 @@ Xung đột revision thì tải lại bản khảo sát trước khi lưu. Khi o
 
 **Căn cứ kiểm tra source.** ConsultationRepository.AddSurveyAsync; FarmSurveyConfiguration; ConsultationsController; ConsultationSurveyPage.jsx; SurveyVerificationTests.cs, survey.test.jsx.
 
+#### Tra cứu khảo sát và phương án từ hồ sơ nông trại
+
+**Tác nhân và điều kiện.** Admin hoặc chủ nông trại còn quyền truy cập mở yêu cầu đã liên kết với nông trại. Màn hình chỉ đọc, không nhập liệu và không thay đổi hồ sơ hay số tiền.
+
+1. Trong **Nông trại và khu vực**, chọn nông trại và mở hồ sơ khảo sát. Thanh điều hướng cho phép về nông trại với khu vực và trang lịch sử đã chọn, hoặc về trang danh sách trước đó.
+2. Chọn **Xem phiên bản** để mở hộp thoại chi tiết gồm tên nông trại, thời điểm ghi nhận, thông tin và ảnh của lần khảo sát. Đóng bằng nút × hoặc phím Esc để trở về nút vừa chọn trên cùng trang lịch sử. Mỗi khu vực có tên, cây trồng, tuổi cây và ghi nhận. Với bản ghi chuyển từ báo cáo có vị trí bắt đầu bằng tên khu vực và đúng hai dòng ghi nhận, giao diện tách tình trạng cây và ghi chú kỹ thuật. Các ghi nhận khác giữ nguyên văn. Tên khu vực hiện tại chưa xuất hiện trong phiên bản được liệt kê riêng. Việc so khớp theo tên không xác định được khu vực đã đổi tên.
+3. Chọn **Xem phương án**. Với phương án từ báo cáo đã duyệt, kiểm tra tổng tiền thuê, phí CropFlex nếu có và tổng chi phí. Chọn từng khu vực hoặc **Thiết bị dùng chung** nếu có để xem kỳ thuê, đơn giá, số lượng và thành tiền. Đóng hộp thoại để về lịch sử.
+
+**Ngoại lệ.** Mã không hợp lệ hiển thị cảnh báo và đường về danh sách. Khi không có dữ liệu, kiểm tra lại yêu cầu đã chọn. Nếu API từ chối truy cập, kiểm tra quyền và liên kết nông trại trước khi thử lại. Không suy ra thiết bị hoặc khu vực từ phần chênh lệch giữa các khoản tiền.
+
+**Kiểm chứng.** TESTED trên Frontend với API giả lập bằng `tests/survey.test.jsx` và Edge ở 1440, 768, 390 px. Đã kiểm tra mở và đóng hộp thoại khảo sát, khôi phục tiêu điểm, chuyển nhóm thiết bị, quay lại theo cấp, dữ liệu rỗng và lỗi quyền. UNVERIFIED với bản giao diện mới trên Docker nghiệp vụ. Đối chiếu `SurveyZoneResponse`, `ProposalResponse.Zones`, `ProposalResponse.FarmEquipment` và [API](../api/API.md).
+
 <a id="uc-005"></a>
 
 ### MF01-UC-005 · Lập phương án thuê và tính phí
@@ -3730,3 +3742,77 @@ Thay quy tắc bắt buộc cả hai ACK trực tiếp trong luồng lắp mới
 2. Ghép ESP với Pi, chờ Pi xác nhận cụm và ESP áp dụng đúng cấu hình. Không cấp thêm khóa Backend cho ESP do Pi quản lý.
 3. KTV kiểm thử bay. Khi đồng bộ, Backend kiểm tra biên nhận APPLIED hiện hành và số đo xác thực đúng phiên. Nếu sai phiên bản hoặc thiếu biên nhận, kiểm tra kết nối, đồng bộ lại và kiểm thử lại. Báo cáo dùng cùng điều kiện xác nhận. Không ghi ACK trực tiếp thay ESP. Luồng cũ xác nhận trực tiếp vẫn yêu cầu ACK.
 Kiểm chứng giao diện tách biệt với dữ liệu mô phỏng. Chưa xác minh trên phần cứng hoặc toàn bộ ứng dụng.
+
+## BE-01 — Đối chiếu phiên bản hợp đồng lịch sử
+
+Khi nâng cấp từ TrimUnusedEntityFields, người vận hành kiểm tra lại hồ sơ trước khi áp dụng LinkRentalTermsAndDepositPolicies. Migration đối chiếu tài liệu, hợp đồng, giao dịch cọc thành công, giữ kho Confirmed và chính sách thực tế trong cùng giao dịch. Kiểm tra cả số tiền, tỷ lệ và mã kiểm tra PDF. Hồ sơ không có tài liệu, có nhiều tài liệu, có giao dịch chưa giải quyết hoặc bằng chứng không khớp cần rà soát riêng. Không thay đổi dữ liệu gốc. Hạ phiên bản chỉ bỏ các liên kết và ràng buộc vừa thêm.
+
+BE-01 chỉ đối chiếu dữ liệu tại thời điểm chạy migration. Việc chốt đồng thời mẫu và chính sách cho khoản cọc mới còn PENDING. Trong thời gian chuyển tiếp, các đường ghi cũ có thể tạo bản ghi chưa có liên kết. Cần đối chiếu lại trước khi chuyển sang dùng các liên kết để phát hành tài liệu.
+
+TESTED trên PostgreSQL 18 cách ly bằng RentalVersionMigrationTests. Kiểm tra nâng và hạ schema, dữ liệu CropFlex, hồ sơ đã nghiệm thu và xác minh số dư nhưng chưa kích hoạt, PDF và chứng từ qua HTTP. Bỏ qua tài liệu bị thu hồi, sai hash hoặc còn thiếu. Chưa áp dụng migration lên Development.
+
+## BE-02 — Tạo và đọc mẫu Word
+
+IMPLEMENTED ở Backend. Admin cần có điều khoản và chính sách cọc hiện hành. Backend đọc cả hai trong một truy vấn, tạo DOCX trong bộ nhớ với sáu ô văn bản và một vùng điều khoản nhiều đoạn. Người soạn sửa trực tiếp trong từng vùng, giữ nguyên nhãn, nhập số Điều và số khoản bằng văn bản. Không cần bật thẻ Developer. Khi đọc, chỉ chấp nhận mẫu .docx tối đa 2 MiB, tối đa 128 mục ZIP và 12 MiB sau giải nén. Từ chối mẫu thiếu hoặc trùng tag, tài liệu hỏng, nội dung nhúng, đánh số tự động trong đoạn, thay đổi chưa duyệt và nội dung ngoài cấu trúc hỗ trợ. Không lưu tệp hoặc tạo phiên bản.
+
+BE-03 đã cung cấp API xem trước. BE-04 bổ sung phát hành đồng bộ qua Word. FE-03 kết thúc giai đoạn chuyển đổi và chặn ghi thủ công.
+
+TESTED bằng RentalTemplateDocxTests trên PostgreSQL cách ly, với giao dịch chỉ đọc sau bước chuẩn bị dữ liệu. Đối chiếu đủ bảy trường, thay tỷ lệ, thay thông tin doanh nghiệp, thêm và bớt Điều, mất nhận diện giữ cọc, lỗi cấu trúc, tệp hỏng và giới hạn đầu vào. Mẫu kiểm chứng từ dữ liệu hiện hành đã mở bằng Microsoft Word 16.0 và đọc lại thành công sau khi sửa tỷ lệ trên bản sao.
+
+TESTED trong BE-02. Tải mẫu không có dòng phiên bản và đọc lại mẫu cũ có số phiên bản khác đều trả HasChanges = false nếu bảy trường nghiệp vụ không đổi. Khi thay đổi nội dung Điều, doanh nghiệp hoặc tỷ lệ cọc, kết quả là true. BE-04 kiểm tra lại trước khi ghi, bỏ qua bản trùng và dùng số phiên bản do Backend cấp khi phát hành thành công. FE sẽ hiển thị phiên bản từ Backend.
+
+## BE-03 — Admin tải mẫu và xem trước thay đổi
+
+IMPLEMENTED. Khi đã có điều khoản và chính sách cọc, Admin đăng nhập và gọi `GET /api/electronic-rentals/terms/import/template`. Admin chỉnh sửa bảy vùng của mẫu, gửi lại một tệp ở trường `file` qua `POST /api/electronic-rentals/terms/import/preview`. Backend kiểm tra mẫu theo BE-02 rồi trả đầy đủ nội dung, tỷ lệ theo điểm cơ bản, số Điều, kết quả nhận diện giữ cọc và danh sách trường thay đổi. Nếu danh sách trống, HasChanges bằng false. Bước xem trước kết thúc tại đây.
+
+Từ chối người chưa đăng nhập hoặc thiếu quyền Admin. Báo xung đột nếu thiếu cấu hình hiện hành. Báo lỗi để Admin sửa tệp khi sai cấu trúc, sai dữ liệu hoặc mất nhận diện giữ cọc. Không lưu tệp, tạo phiên bản hoặc tác động hợp đồng đã phát hành.
+
+TESTED với RentalTemplateDocxTests qua HTTP trên PostgreSQL cách ly. Đối chiếu dữ liệu trước và sau tải mẫu, xem trước và từ chối tệp lỗi. Kiểm tra lại cùng tệp sau khi lần lượt cập nhật chính sách và điều khoản bằng luồng hiện có. SHA-256 giữ nguyên, ID và danh sách thay đổi phản ánh đúng từng lần cập nhật.
+
+## BE-04 — Admin xác nhận phát hành
+
+IMPLEMENTED ở Backend trên schema BE-01. Sau khi xem trước thành công, Admin gửi lại tệp, SHA-256 và hai ID hiện hành qua `POST /api/electronic-rentals/terms/import/publish`. Nếu đổi tỷ lệ cọc, Admin ghi lý do. Backend kiểm tra quyền, đọc và xác thực lại tệp, khóa policy rồi khóa điều khoản và đối chiếu phiên bản trong cùng transaction. Tệp khác hoặc phiên bản cũ trả 409 và yêu cầu xem trước lại. Dữ liệu sai hoặc mất nhận diện giữ cọc trả 400. Khi không có thay đổi, trả published bằng false và giữ nguyên cả hai phiên bản.
+
+Mỗi thay đổi thực tế tạo một bản điều khoản gắn policy tương ứng. Chỉ tạo policy mới nếu đổi tỷ lệ. Lưu người thực hiện và thời điểm, trả hai ID sau commit. Nếu một bước lỗi, rollback toàn bộ. Không lưu Word hoặc cập nhật các hợp đồng đã phát hành.
+
+## BE-05 và BE-06 — Cố định mẫu và khởi tạo
+
+IMPLEMENTED. Trước khi duyệt báo cáo có giữ kho hoặc giữ kho từ phương án đã duyệt, cần có bản điều khoản liên kết đúng policy hiện hành. Transaction giữ kho lấy khóa advisory chia sẻ trước khi đọc cặp phiên bản. Phát hành Word lấy khóa độc quyền tương ứng trước khi khóa bảng điều khoản. Nếu thiếu hoặc lệch liên kết, hủy lượt tạo cọc và thông báo cho Admin. Khi khôi phục từ cọc cũ, giữ nguyên liên kết gốc và số tiền.
+
+Admin xem Bên A và phát hành PDF theo điều khoản của cọc đã thanh toán. Nếu chưa xác minh được thì dừng phát hành, kể cả khi đã có mẫu mới hơn. PDF đã phát hành giữ chứng từ và nội dung đã ký.
+
+Khi chưa có điều khoản, Admin tải mẫu chuẩn từ hệ thống, thay năm ô thông tin doanh nghiệp, xem trước và xác nhận. Yêu cầu đã xem trước với ID điều khoản bằng 0 chỉ hợp lệ khi chưa có bản nào trong transaction. Không tạo dữ liệu khi tải hoặc xem trước. Với lịch sử chưa có bằng chứng về policy, hiển thị “Chưa xác minh”.
+
+TESTED trên PostgreSQL cách ly qua RentalTemplatePublicationTests và RentalVersionMigrationTests. Kiểm tra phát hành đồng thời, lỗi ghi từng bảng, quyền, tệp thay đổi, phiên bản cũ, đọc lịch sử và đối chiếu dữ liệu tài chính, PDF, chứng từ trước và sau phát hành.
+
+## FE-01 đến FE-03 — Mẫu hợp đồng điện tử
+
+IMPLEMENTED. Admin mở /app/system/contract-terms. URL /app/system/company chuyển hướng về đây.
+
+### FE-01 — Một màn hình quản lý cho Admin
+
+Rà soát toàn bộ trang, menu, tab, nút, popup, URL, component và nơi gọi API liên quan đến doanh nghiệp, điều khoản và tỷ lệ cọc. Ghi nhận các phần dùng chung và nghiệp vụ phụ thuộc trước khi bỏ bất kỳ thành phần nào. Thiết kế một màn hình “Mẫu hợp đồng điện tử” hiển thị phiên bản hiện hành do Backend cấp, thông tin doanh nghiệp, tỷ lệ cọc và toàn bộ điều khoản ở dạng chỉ đọc. Cho phép xem lịch sử và chi tiết từng phiên bản. Nếu chưa xác minh được tỷ lệ lịch sử, hiển thị rõ trạng thái đó.
+
+### FE-02 — Import Word, xem trước và phát hành
+
+Trên cùng màn hình, Admin tải mẫu Word hiện hành, chỉnh sửa trong Word và chọn import. Hiển thị toàn bộ nội dung xem trước, trường thay đổi, số Điều và kết quả nhận diện giữ cọc. Chỉ yêu cầu lý do khi đổi tỷ lệ. Không cho phát hành khi dữ liệu không đổi hoặc không hợp lệ. Nếu phiên bản đã thay đổi, yêu cầu xem trước lại. Sau khi xác nhận phát hành thành công, tải lại phiên bản và lịch sử từ Backend. Mọi chỉnh sửa của Admin đi qua Word.
+
+### FE-03 — Chuyển đổi và kiểm thử hồi quy
+
+Đã thay thế cơ chế ghi độc lập. Admin gọi POST /api/electronic-rentals/terms, POST /api/electronic-rentals/terms/initialize hoặc PUT /api/admin/rental-deposit-policies/current nhận 410. Gỡ màn hình cấu hình doanh nghiệp riêng, tab tỷ lệ cọc trong cấu hình giá dịch vụ, form nhập và sửa điều khoản, nút tạo điều khoản bằng văn bản, popup sửa độc lập cùng các menu, nút và liên kết dư thừa. Chuyển URL cũ sang màn hình mới khi cần. Rà soát lại giao diện và thử gọi trực tiếp API cũ để xác minh chỉ còn một cơ chế quản lý.
+
+Giữ dữ liệu doanh nghiệp, điều khoản, chính sách cọc, lịch sử và các API đọc còn được sử dụng. Kiểm thử đơn giá thuê thiết bị, các cấu hình giá dịch vụ khác, báo giá, tính cọc, PayOS, PDF, giao diện và quy trình hợp đồng khách hàng, lắp đặt, nghiệm thu, kích hoạt, gia hạn và thu hồi.
+
+### Kiểm chứng chuyển đổi Word trên môi trường cách ly
+
+TESTED. RentalTemplateDocxTests, RentalTemplatePublicationTests, RentalVersionMigrationTests, RentalDepositPolicyTests và PaidInstallationWorkflowTests kiểm tra tải, nhập, kiểm tra nội dung, tạo bản đầu tiên, tranh chấp, rollback, liên kết và giữ nguyên PDF. Các kiểm thử gửi trực tiếp ba yêu cầu ghi thủ công bằng tài khoản Admin nhận 410. OnlineConsultationReportTests và PayOsRentalDepositTests kiểm tra chốt mẫu khi giữ kho, thay đổi mẫu trước khi ký, khôi phục cọc và đối soát. Ba nhóm PostgreSQL gồm 92 ca riêng biệt đã đạt, bao gồm gia hạn, bổ sung thiết bị, thu hồi và quyền thu thập dữ liệu theo Zone.
+
+Edge kết nối API thử và PostgreSQL tạm. rental-terms-postgres.spec.js kiểm tra chuyển hướng URL, trạng thái trống, phát hành lần đầu, tệp lỗi, mẫu không đổi, thay đổi doanh nghiệp và tỷ lệ, lịch sử, phiên bản cũ và yêu cầu xem trước lại. Kiểm tra kích thước 390, 768 và 1440 px. public-consultation.spec.js kiểm tra tiếp nhận tư vấn, hợp đồng, kích hoạt, phụ lục, sửa chữa, gia hạn và thu hồi theo Zone. PayOS dùng provider kiểm thử. Các ca b941-electronic-rental.spec.js và pricing-history-comparison.spec.js kiểm tra giao diện bằng phản hồi giả lập. Chưa triển khai lên Development.
+
+## Vị trí cảm biến trên bản đồ nông trại
+
+Người có quyền xem kênh của thiết bị mở Nông trại và khu vực, chọn nông trại và Zone, rồi chọn Xem vị trí cảm biến. Bản đồ Admin dùng chấm vàng cho bộ thu và màu theo loại cho từng cảm biến. Vị trí bộ thu lấy từ lần lắp còn hiệu lực của gateway đã đăng ký trong cùng Zone, vì tọa độ nút đo có thể trùng một cảm biến. Các kênh cùng một lần lắp cảm biến dùng chung một điểm. Thao tác chỉ đọc, không đổi trạng thái thiết bị hay hợp đồng.
+
+Cảm biến phải có tọa độ, còn liên kết với kênh và thuộc cùng bộ thu và Zone. Công việc lắp đặt đã được duyệt hoặc thiết bị đã gắn với hợp đồng được kích hoạt. Admin cũng xem được vị trí sau nghiệm thu khi chờ xác nhận hợp đồng hoặc thanh toán số dư. Màn hình nông trại lấy số đo vận hành theo kênh trong 12 giờ gần nhất và tra cứu lịch sử theo thời gian, không dùng số đo mẫu nghiệm thu. Khi thiếu tọa độ hoặc liên kết đã được giải phóng, hệ thống không dùng vị trí bộ thu thay thế. Thiết bị mất kết nối vẫn có thể có vị trí đã ghi nhận.
+
+Kiểm thử PostgreSQL `ChannelMapUsesInstalledSensorCoordinatesAndDropsReleasedBindings` xác nhận tọa độ lấy từ lần lắp cảm biến và bị ẩn sau khi gỡ liên kết.

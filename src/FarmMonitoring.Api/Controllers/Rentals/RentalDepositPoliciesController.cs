@@ -1,7 +1,6 @@
 using FarmMonitoring.Api.Authorization;
 using FarmMonitoring.Api.Contracts;
 using FarmMonitoring.Application.Features.Consultations;
-using FarmMonitoring.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -11,7 +10,7 @@ namespace FarmMonitoring.Api.Controllers;
 [Authorize(Policy = AccessPolicies.ManageUsers)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/admin/rental-deposit-policies")]
-public sealed class RentalDepositPoliciesController(IRentalDepositPolicies policies, ICurrentUser current) : ControllerBase
+public sealed class RentalDepositPoliciesController(IRentalDepositPolicies policies) : ControllerBase
 {
     [HttpGet]
     public async Task<ApiResponse<IReadOnlyList<RentalDepositPolicy>>> History(CancellationToken ct) =>
@@ -22,6 +21,6 @@ public sealed class RentalDepositPoliciesController(IRentalDepositPolicies polic
         ApiResponse<RentalDepositPolicy>.Ok(await policies.CurrentAsync(ct));
 
     [HttpPut("current")]
-    public async Task<ApiResponse<RentalDepositPolicy>> Update(UpdateRentalDepositPolicy request, CancellationToken ct) =>
-        ApiResponse<RentalDepositPolicy>.Ok(await policies.UpdateAsync(request, current.UserId!.Value, ct));
+    public IActionResult ManualPolicyRetired() =>
+        StatusCode(StatusCodes.Status410Gone, ApiError.Create(HttpContext, "Hãy nhập mẫu Word tại Mẫu hợp đồng điện tử."));
 }

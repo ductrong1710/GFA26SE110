@@ -534,6 +534,24 @@
       "sourceCases": 9
     },
     {
+      "name": "FarmMonitoring.IntegrationTests.RentalTemplateDocxTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.RentalTemplateDocxTests"
+      ],
+      "weight": 140,
+      "sourceCases": 12
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.RentalVersionMigrationTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.RentalVersionMigrationTests"
+      ],
+      "weight": 1,
+      "sourceCases": 1
+    },
+    {
       "name": "FarmMonitoring.IntegrationTests.ReportTests",
       "collection": "PostgreSQL Auth",
       "classes": [

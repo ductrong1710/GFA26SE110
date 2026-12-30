@@ -29,6 +29,9 @@ internal sealed class RentalDepositConfiguration : IEntityTypeConfiguration<Rent
         builder.HasKey(x => x.HoldId);
         builder.Property(x => x.HoldId).HasColumnName("hold_id");
         builder.Property(x => x.PolicyVersionId).HasColumnName("policy_version_id");
+        builder.Property(x => x.TermsVersionId).HasColumnName("terms_version_id");
+        builder.HasIndex(x => x.TermsVersionId);
+        builder.HasOne<RentalTermsVersion>().WithMany().HasForeignKey(x => x.TermsVersionId).OnDelete(DeleteBehavior.Restrict);
         builder.Property(x => x.RateBps).HasColumnName("rate_bps");
         builder.Property(x => x.RentalVnd).HasColumnName("rental_vnd");
         builder.Property(x => x.CropFlexFeeVnd).HasColumnName("crop_flex_fee_vnd");

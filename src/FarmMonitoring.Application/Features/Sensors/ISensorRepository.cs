@@ -14,7 +14,7 @@ public interface ISensorRepository
     Task<bool> HasReadingsAsync(int channelId, CancellationToken ct);
     Task<PagedResult<SensorTypeResponse>> ListTypesAsync(PageQuery query, CancellationToken ct);
     Task<PagedResult<SensorNodeResponse>> ListNodesAsync(SensorNodeQuery query, FarmAccessScope scope, CancellationToken ct);
-    Task<PagedResult<SensorChannelResponse>> ListChannelsAsync(int nodeId, PageQuery query, CancellationToken ct);
+    Task<PagedResult<SensorChannelResponse>> ListChannelsAsync(int nodeId, PageQuery query, bool isAdministrator, CancellationToken ct);
     Task<SensorNode?> FindNodeAsync(int id, CancellationToken ct);
     Task<SensorChannel?> FindChannelAsync(int id, CancellationToken ct);
     Task<bool> TypeExistsAsync(int id, CancellationToken ct);

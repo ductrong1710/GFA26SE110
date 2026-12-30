@@ -21,6 +21,58 @@ namespace FarmMonitoring.IntegrationTests;
 public sealed class RentalEntitlementTests(ApiFactory factory)
 {
     [Fact]
+    public async Task ChannelMapUsesInstalledSensorCoordinatesForRegisteredGatewayInsteadOfNode()
+    {
+        var fixture = await SeedMf01FarmGraphAsync();
+        var gateways = await SeedRegisteredGatewaysAsync(fixture);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var setup = await db.Set<InstallationDeviceSetup>().SingleAsync(s => s.GatewayId == gateways.GatewayA);
+        setup.Latitude = 10.111111m;
+        setup.Longitude = 106.222222m;
+        await db.SaveChangesAsync();
+        var repository = new SensorRepository(db, TimeProvider.System);
+        var page = await repository.ListNodesAsync(new FarmMonitoring.Application.Features.Sensors.SensorNodeQuery { FarmId = fixture.FarmId },
+            new FarmMonitoring.Application.Features.Farms.FarmAccessScope(fixture.AdminId, true), default);
+        var node = page.Items.Single(n => n.Id == fixture.ZoneANodeId);
+        Assert.Equal(setup.Id, node.InstalledGateway?.SetupId);
+        Assert.Equal(setup.Latitude, node.InstalledGateway?.Latitude);
+        Assert.Equal(setup.Longitude, node.InstalledGateway?.Longitude);
+        Assert.NotEqual(setup.Id, page.Items.Single(n => n.Id == fixture.ZoneBNodeId).InstalledGateway?.SetupId);
+    }
+
+    [Fact]
+    public async Task ChannelMapUsesInstalledSensorCoordinatesAndDropsReleasedBindings()
+    {
+        var fixture = await SeedMf01FarmGraphAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var setup = await db.Set<InstallationDeviceSetup>().Include(s => s.Channels).Include(s => s.StockSerial.Device)
+            .SingleAsync(s => s.Id == fixture.ZoneASetupId);
+        var product = await db.Set<InventoryDeviceType>().SingleAsync(p => p.Id == setup.StockSerial.Device.ProductId);
+        product.DeploymentRole = "SENSOR";
+        setup.Latitude = 10.123456m;
+        setup.Longitude = 106.123456m;
+        await db.SaveChangesAsync();
+        var repository = new SensorRepository(db, TimeProvider.System);
+        async Task<FarmMonitoring.Application.Features.Sensors.InstalledSensorPosition?> Position(bool admin = false) =>
+            Assert.Single((await repository.ListChannelsAsync(fixture.ZoneANodeId, new PageQuery(), admin, default)).Items).InstalledSensor;
+        var position = Assert.IsType<FarmMonitoring.Application.Features.Sensors.InstalledSensorPosition>(await Position());
+        Assert.Equal(setup.Id, position.SetupId);
+        Assert.Equal(10.123456m, position.Latitude);
+        Assert.Equal(106.123456m, position.Longitude);
+        Assert.Equal(setup.StockSerial.Device.DeviceCode, position.Serial);
+        var job = await db.Set<InstallationStockReport>().Where(r => r.Id == setup.StockSerial.ReportId).Select(r => r.Job).SingleAsync();
+        job.Status = InstallationJobStatus.AWAITING_RENTAL_BALANCE;
+        await db.SaveChangesAsync();
+        Assert.Null(await Position());
+        Assert.Equal(setup.Id, (await Position(true))?.SetupId);
+        Assert.Single(setup.Channels).ReleasedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        Assert.Null(await Position(true));
+    }
+
+    [Fact]
     public async Task InstallationTestDeadlineSurvivesNewContextsAndRejectsLateCompletion()
     {
         var fixture = await SeedMf01FarmGraphAsync();

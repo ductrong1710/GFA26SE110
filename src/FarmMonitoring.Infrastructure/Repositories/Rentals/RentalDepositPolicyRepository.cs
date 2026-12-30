@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
-public sealed class RentalDepositPolicyRepository(AppDbContext db, TimeProvider clock) : IRentalDepositPolicies
+public sealed class RentalDepositPolicyRepository(AppDbContext db) : IRentalDepositPolicies
 {
     private const long AdvisoryLock = 47102205;
 
@@ -28,25 +28,36 @@ public sealed class RentalDepositPolicyRepository(AppDbContext db, TimeProvider 
         return await db.Set<RentalDepositPolicyVersion>().AsNoTracking().OrderByDescending(policy => policy.Id).FirstAsync(ct);
     }
 
-    public async Task<RentalDepositPolicy> UpdateAsync(UpdateRentalDepositPolicy request, int actor, CancellationToken ct)
+    internal static async Task<(RentalDepositPolicyVersion Policy, int TermsId)> LockTemplateAsync(
+        AppDbContext db, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Cần giao dịch để chốt mẫu hợp đồng.");
+        // The shared policy lock excludes Word publication until the deposit commits.
+        var policy = await LockCurrentAsync(db, ct);
+        var terms = await db.Set<RentalTermsVersion>().AsNoTracking().OrderByDescending(t => t.Id)
+            .Select(t => new { t.Id, t.DepositPolicyVersionId }).FirstOrDefaultAsync(ct);
+        if (terms == null || terms.DepositPolicyVersionId != policy.Id)
+            throw new ConflictException("Cần phát hành mẫu hợp đồng khớp với chính sách đặt cọc trước khi giữ kho.");
+        return (policy, terms.Id);
+    }
+
+    internal static Task LockForUpdateAsync(AppDbContext db, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({AdvisoryLock})", ct);
+
+    internal static string ValidateChange(UpdateRentalDepositPolicy request)
     {
         var reason = request.ChangeReason?.Trim();
         if (request.ExpectedVersion <= 0 || request.RateBps is < 1 or > 10000 || string.IsNullOrEmpty(reason) || reason.Length > 500)
             throw new ValidationException("Nhập tỷ lệ đặt cọc từ 0,01% đến 100% và lý do thay đổi tối đa 500 ký tự.");
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({AdvisoryLock})", ct);
-        var current = await CurrentAsync(ct);
-        if (current.Id != request.ExpectedVersion)
-            throw new ConflictException("Chính sách đặt cọc đã thay đổi. Hãy tải lại phiên bản hiện hành.");
-        if (current.RateBps != request.RateBps)
-        {
-            db.Add(new RentalDepositPolicyVersion { Id = checked(current.Id + 1), RateBps = request.RateBps,
-                EffectiveAt = clock.GetUtcNow(), CreatedByUserId = actor, ChangeReason = reason });
-            await db.SaveChangesAsync(ct);
-            current = await CurrentAsync(ct);
-        }
-        await transaction.CommitAsync(ct);
-        return current;
+        return reason;
     }
+
+    internal static RentalDepositPolicyVersion NextVersion(UpdateRentalDepositPolicy request, string reason,
+        int actor, DateTimeOffset now) => new()
+    {
+        Id = checked(request.ExpectedVersion + 1), RateBps = request.RateBps,
+        EffectiveAt = now, CreatedByUserId = actor, ChangeReason = reason
+    };
 }

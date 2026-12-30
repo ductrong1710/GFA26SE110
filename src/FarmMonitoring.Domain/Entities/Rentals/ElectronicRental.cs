@@ -34,6 +34,8 @@ public sealed class RentalTermsVersion
     public const int FirstWeekVideoPolicy = 1;
 
     public int VideoPolicyVersion { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? DepositPolicyVersionId { get; init; }
     public bool NonPaymentForfeiture { get; set; }
     public int Id { get; set; }
     public string Company { get; set; } = "";

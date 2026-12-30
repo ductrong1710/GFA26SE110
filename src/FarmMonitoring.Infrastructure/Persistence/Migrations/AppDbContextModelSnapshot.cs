@@ -5533,9 +5533,15 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("rental_vnd");
 
+                    b.Property<int?>("TermsVersionId")
+                        .HasColumnType("integer")
+                        .HasColumnName("terms_version_id");
+
                     b.HasKey("HoldId");
 
                     b.HasIndex("PolicyVersionId");
+
+                    b.HasIndex("TermsVersionId");
 
                     b.ToTable("rental_deposits", null, t =>
                         {
@@ -6442,6 +6448,10 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int?>("DepositPolicyVersionId")
+                        .HasColumnType("integer")
+                        .HasColumnName("deposit_policy_version_id");
+
                     b.Property<bool>("NonPaymentForfeiture")
                         .HasColumnType("boolean");
 
@@ -6465,6 +6475,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AuthorId");
+
+                    b.HasIndex("DepositPolicyVersionId");
 
                     b.ToTable("rental_terms_versions", (string)null);
                 });
@@ -11669,6 +11681,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("FarmMonitoring.Domain.Entities.RentalTermsVersion", null)
+                        .WithMany()
+                        .HasForeignKey("TermsVersionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Hold");
                 });
 
@@ -12021,6 +12038,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasForeignKey("AuthorId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.RentalDepositPolicyVersion", null)
+                        .WithMany()
+                        .HasForeignKey("DepositPolicyVersionId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.RentalZoneExpansion", b =>

@@ -32,6 +32,9 @@ public sealed class RentalTermsVersionConfiguration : IEntityTypeConfiguration<R
     public void Configure(EntityTypeBuilder<RentalTermsVersion> b)
     {
         b.ToTable("rental_terms_versions");
+        b.Property(x => x.DepositPolicyVersionId).HasColumnName("deposit_policy_version_id");
+        b.HasIndex(x => x.DepositPolicyVersionId);
+        b.HasOne<RentalDepositPolicyVersion>().WithMany().HasForeignKey(x => x.DepositPolicyVersionId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.VideoPolicyVersion).HasDefaultValue(0);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.Restrict);
     }

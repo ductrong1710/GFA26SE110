@@ -297,8 +297,8 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
         }
         if (!await db.Set<RentalDeposit>().AnyAsync(row => row.HoldId == hold.Id, ct))
         {
-            var policy = await RentalDepositPolicyRepository.LockCurrentAsync(db, ct);
-            var deposit = RentalDepositCalculator.Establish(policy, zones, clock.GetUtcNow(), farm);
+            var (policy, termsId) = await RentalDepositPolicyRepository.LockTemplateAsync(db, ct);
+            var deposit = RentalDepositCalculator.Establish(policy, zones, clock.GetUtcNow(), farm, termsId);
             deposit.HoldId = hold.Id;
             db.Add(deposit);
             await db.SaveChangesAsync(ct);
@@ -520,12 +520,12 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
             await ZoneExpansionRepository.CreateEstimateAsync(db, expansion, proposal, zones.Single(), content.Zones.Single().Boundary, now, ct);
         else if (holdStock)
         {
-            var policy = await RentalDepositPolicyRepository.LockCurrentAsync(db, ct);
+            var (policy, termsId) = await RentalDepositPolicyRepository.LockTemplateAsync(db, ct);
             if (expectedDepositPolicyVersionId is int expected && policy.Id != expected)
                 throw new ConflictException("Chính sách đặt cọc đã thay đổi. Tải lại số tiền dự kiến trước khi duyệt.");
             var hold = await RentalStock.HoldAsync(db, proposal, zones, now, ct, shared);
             if (shared is not null) hold.ExpiresAt = now.Add(PayOsService.RentalLinkLifetime);
-            var deposit = RentalDepositCalculator.Establish(policy, zones, now, shared);
+            var deposit = RentalDepositCalculator.Establish(policy, zones, now, shared, termsId);
             deposit.Hold = hold;
             db.Add(deposit);
         }
