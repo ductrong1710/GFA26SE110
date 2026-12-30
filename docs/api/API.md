@@ -2428,3 +2428,9 @@ Endpoint bootstrap và quy trình tái cấp phát cũ vẫn hoạt động riê
 ## MF01 — Xác nhận ESP8266 qua Raspberry Pi khi kiểm thử bay
 
 GET device-setup bổ sung checks[].code = piManagedEsp (WAITING hoặc SUCCESS) cho ESP8266 do Pi quản lý. Nếu đã lưu đấu nối trong bản nháp nhưng thiếu SetupSensors, setupPending yêu cầu kiểm tra driver và lưu lại. piCredential vẫn báo riêng khóa Pi. installationTest chỉ báo SUCCESS cho kết quả Synchronized hiện hành, đủ số đo đạt. Không thay đổi trường ACK trực tiếp hoặc định dạng sự kiện.
+
+### BE-01 — Rental version links
+
+The nullable links on RentalDeposit and RentalTermsVersion are internal persistence fields.
+GET /api/electronic-rentals/terms and the version detail keep their existing response shape.
+The manual write endpoints remain available. This migration adds no Word import endpoint.

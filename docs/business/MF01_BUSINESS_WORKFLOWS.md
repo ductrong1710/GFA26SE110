@@ -3730,3 +3730,11 @@ Thay quy tắc bắt buộc cả hai ACK trực tiếp trong luồng lắp mới
 2. Ghép ESP với Pi, chờ Pi xác nhận cụm và ESP áp dụng đúng cấu hình. Không cấp thêm khóa Backend cho ESP do Pi quản lý.
 3. KTV kiểm thử bay. Khi đồng bộ, Backend kiểm tra biên nhận APPLIED hiện hành và số đo xác thực đúng phiên. Nếu sai phiên bản hoặc thiếu biên nhận, kiểm tra kết nối, đồng bộ lại và kiểm thử lại. Báo cáo dùng cùng điều kiện xác nhận. Không ghi ACK trực tiếp thay ESP. Luồng cũ xác nhận trực tiếp vẫn yêu cầu ACK.
 Kiểm chứng giao diện tách biệt với dữ liệu mô phỏng. Chưa xác minh trên phần cứng hoặc toàn bộ ứng dụng.
+
+## BE-01 — Đối chiếu phiên bản hợp đồng lịch sử
+
+Khi nâng cấp từ TrimUnusedEntityFields, người vận hành kiểm tra lại hồ sơ trước khi áp dụng LinkRentalTermsAndDepositPolicies. Migration đối chiếu tài liệu, hợp đồng, giao dịch cọc thành công, giữ kho Confirmed và chính sách thực tế trong cùng giao dịch. Kiểm tra cả số tiền, tỷ lệ và mã kiểm tra PDF. Hồ sơ không có tài liệu, có nhiều tài liệu, có giao dịch chưa giải quyết hoặc bằng chứng không khớp cần rà soát riêng. Không thay đổi dữ liệu gốc. Hạ phiên bản chỉ bỏ các liên kết và ràng buộc vừa thêm.
+
+BE-01 chỉ đối chiếu dữ liệu tại thời điểm chạy migration. Việc chốt đồng thời mẫu và chính sách cho khoản cọc mới còn PENDING. Trong thời gian chuyển tiếp, các đường ghi cũ có thể tạo bản ghi chưa có liên kết. Cần đối chiếu lại trước khi chuyển sang dùng các liên kết để phát hành tài liệu.
+
+TESTED trên PostgreSQL 18 cách ly bằng RentalVersionMigrationTests. Kiểm tra nâng và hạ schema, dữ liệu CropFlex, hồ sơ đã nghiệm thu và xác minh số dư nhưng chưa kích hoạt, PDF và chứng từ qua HTTP. Bỏ qua tài liệu bị thu hồi, sai hash hoặc còn thiếu. Chưa áp dụng migration lên Development.

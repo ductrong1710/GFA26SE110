@@ -14,6 +14,8 @@ public sealed class RentalDeposit
     public int HoldId { get; set; }
     public RentalStockHold Hold { get; set; } = null!;
     public int PolicyVersionId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? TermsVersionId { get; init; }
     public int RateBps { get; init; }
     public long RentalVnd { get; init; }
     public long CropFlexFeeVnd { get; init; }

@@ -1438,3 +1438,7 @@ Danh sách dựa vào đăng ký, có bằng chứng loại ESP8266 từ hồ s�
 ## MF01 — Xác nhận ESP8266 qua Raspberry Pi khi kiểm thử bay
 
 Thay thế yêu cầu ACK ESP trực tiếp cho kiểm thử bay lắp mới MF01 có SetupSensors qua Pi. Bắt buộc Pi có khóa còn hiệu lực, ACK cụm hiện hành, đăng ký còn hiệu lực, firmware thật và biên nhận APPLIED mới nhất đúng Pi, ESP, node, phiên bản, hash và cấu hình cảm biến v2. Ghép nối, SAVED và số liệu mẫu không đủ để xác nhận đã bay. Cấu hình trực tiếp cũ vẫn cần ACK ESP.
+
+### BE-01 — Liên kết lịch sử hợp đồng
+
+Chỉ ghi nhận mẫu đã sử dụng khi một tài liệu duy nhất còn hiệu lực có PDF khớp SHA-256 và liên kết tới đúng khoản cọc đã xác minh của phương án. Không suy ra phiên bản theo ngày tạo hoặc cấu hình hiện hành. Chỉ gắn chính sách cho mẫu khi mọi tài liệu dùng mẫu đều đủ bằng chứng và các khoản cọc cùng tham chiếu một chính sách. NULL biểu thị chưa xác minh. Không tính lại tiền, thay tài liệu hay thay đổi quyết định giữ cọc.
