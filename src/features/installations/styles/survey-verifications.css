@@ -46,3 +46,15 @@
     max-width: 100%;
   }
 }
+
+.survey-comparisons__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 1rem;
+  margin: 0 0 1rem;
+  padding-block: 1rem;
+  border-block: 1px solid var(--ui-border);
+  overflow-wrap: anywhere;
+}
+.survey-comparisons__facts dt { color: var(--ui-muted); }
+.survey-comparisons__facts dd { margin: .3rem 0 0; font-weight: 600; }

@@ -385,3 +385,20 @@ it('shows the submitted survey comparison without editing or loading the field w
   expect(request.mock.calls[0][0]).toBe('/api/installation-jobs/survey-verifications/2')
   expect(request.mock.calls.some(([path]) => path.includes('/field'))).toBe(false)
 })
+
+it('opens a pending verification without inventing a submission date and retains the list filters', async () => {
+  const row = { id: 1, consultationId: 2, customerName: 'Ngọc', farmName: 'Vườn điều', submittedAt: null }
+  const path = '/app/survey-verifications'
+  const request = vi.spyOn(api, 'request').mockResolvedValueOnce({ items: [row] })
+    .mockResolvedValueOnce({ farmName: row.farmName, surveyVerification: null })
+  render(<MemoryRouter initialEntries={[path + '?page=2&search=abc']}><Routes>
+    <Route path={path} element={<SurveyVerificationsPage />} />
+    <Route path={path + '/:jobId'} element={<SurveyVerificationsPage />} />
+  </Routes></MemoryRouter>)
+  await screen.findByText('Chưa gửi')
+  fireEvent.click(screen.getByRole('link', { name: 'Chi tiết' }))
+  await screen.findByText(/Kỹ thuật viên chưa gửi báo cáo/)
+  expect(screen.getByText('Chi tiết xác minh hồ sơ #2')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Kết quả xác minh' }).getAttribute('href')).toBe(path + '?page=2&search=abc')
+  expect(request.mock.calls[1][0]).toBe('/api/installation-jobs/survey-verifications/1')
+})

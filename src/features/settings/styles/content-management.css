@@ -5,7 +5,7 @@
 .inventory-page .app-ui-data-table th { background: var(--ui-subtle); }
 .inventory-page .content-table-actions .app-ui-button { font-size: .75rem; }
 
-.app-main:has(> .inventory-overview) { padding-inline: min(24px, var(--app-content-padding)); }
+.app-main:has(> .app-page-surface > .inventory-overview) { padding-inline: min(24px, var(--app-content-padding)); }
 .app-ui.app-ui-page.inventory-overview {
   width: 100%;
   max-width: none;

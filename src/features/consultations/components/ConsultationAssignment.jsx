@@ -135,7 +135,8 @@ export function AssignmentRequestDialog({ id, end, requestId, onSaved, onClose, 
   }
 
   const description = review ? 'Xác nhận kết thúc hồ sơ tư vấn vì khách hàng không còn nhu cầu thuê thiết bị.'
-    : end ? 'Khách hàng không còn nhu cầu thuê thiết bị. Vui lòng cung cấp lý do để quản trị viên xem xét kết thúc hồ sơ.' : undefined
+    : end ? 'Khách hàng không còn nhu cầu thuê thiết bị. Vui lòng cung cấp lý do để quản trị viên xem xét kết thúc hồ sơ.'
+      : 'Nếu được duyệt, hồ sơ sẽ về danh sách chờ phân công để quản trị viên giao cho kỹ sư khác. Nếu khách không còn nhu cầu, hãy chọn “Yêu cầu kết thúc tư vấn”.'
   return <ManagementDialog title={title} description={description} closeLabel="Đóng hộp thoại" closeDisabled={pending}
     onClose={() => { if (!busy.current) onClose() }} initialFocusRef={reasonField} fallbackFocusRef={fallbackFocusRef}>
     <form className="management-form" onSubmit={save}>

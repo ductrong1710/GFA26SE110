@@ -4,7 +4,7 @@
   overflow: clip;
 }
 
-.app-main:has(> .consultation-dashboard:is([data-admin-detail], [data-engineer-detail])) {
+.app-main:has(> .app-page-surface > .consultation-dashboard:is([data-admin-detail], [data-engineer-detail])) {
   overflow-anchor: none;
 }
 

@@ -86,12 +86,14 @@ export default function AppShell() {
       <AppTopbar menuButtonRef={menuButtonRef} drawerOpen={showDrawer} onOpenMenu={() => setDrawerOpen(true)} />
       <div className="app-breadcrumb-slot" ref={setBreadcrumbTarget} />
       <main ref={mainRef} id="app-main" className="app-main" tabIndex={-1}>
-        <ApiState key={real.key} loading={real.loading} error={real.error} reload={real.reload} />
-        <AppPageBoundary key={`${location.pathname}:${activeRole}`}>
-          <BreadcrumbTarget.Provider value={breadcrumbTarget}>
-            <Outlet context={{ currentFarm, selectFarm: setFarmId, farmWorkspace, changeFarmRecord }} />
-          </BreadcrumbTarget.Provider>
-        </AppPageBoundary>
+        <div className="app-page-surface">
+          <ApiState key={real.key} loading={real.loading} error={real.error} reload={real.reload} />
+          <AppPageBoundary key={`${location.pathname}:${activeRole}`}>
+            <BreadcrumbTarget.Provider value={breadcrumbTarget}>
+              <Outlet context={{ currentFarm, selectFarm: setFarmId, farmWorkspace, changeFarmRecord }} />
+            </BreadcrumbTarget.Provider>
+          </AppPageBoundary>
+        </div>
       </main>
     </div>
   </div>
