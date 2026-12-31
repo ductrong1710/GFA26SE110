@@ -149,6 +149,9 @@ public sealed class SiteVisitLeadTimePolicy(SiteVisitLeadTimeSettings settings)
         }
     }
 
+    public static bool NeedsNewAppointment(bool affected, DateTimeOffset? departure, DateTimeOffset now) =>
+        affected && departure <= now;
+
     public static bool TryCalculateExpectedDepartureAt(SiteVisitProposal proposal, out DateTimeOffset expectedDepartureAt)
     {
         if (proposal.ProposedAt is not { } appointment || proposal.DrivingDurationSeconds is not > 0m)

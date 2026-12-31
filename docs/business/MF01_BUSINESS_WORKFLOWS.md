@@ -356,6 +356,8 @@ Phân biệt từ chối lần giao và yêu cầu trả hồ sơ đã nhận. [
 
 ##### Kết quả và bàn giao
 
+AE đang phụ trách được xem bảng đối chiếu khảo sát với kết quả xác minh từ báo cáo hiện trường mới nhất đã gửi trong chi tiết công việc lắp đặt. Quyền này không bao gồm bản nháp, chỉnh sửa hay duyệt báo cáo.
+
 **Điểm vào và thao tác.** Admin mở hồ sơ NEW hoặc cần phân công lại, chọn AE đang hoạt động và kiểm lịch nếu đã có lịch đi vườn.
 
 **Dữ liệu, trạng thái và bàn giao.** Backend khóa khi kiểm trần 10 hồ sơ đang mở, ghi lần giao, chuyển PENDING_ACCEPTANCE và thông báo AE vào hồ sơ. Tiếp bước 03.
@@ -3856,7 +3858,7 @@ Nhân viên chọn DECLINED và ghi lý do. Hệ thống giữ lịch nếu còn
 1. Admin, AE và KTV xem cùng tình trạng trên hồ sơ được phép. Nếu qua giờ xuất phát dự kiến mà chưa tới hẹn, nhân viên vẫn đi được khi đủ điều kiện loại chuyến. Đúng giờ hẹn mà chưa đi thì khóa xuất phát. Lịch mới do nhân viên chốt sau khi khách đồng ý và máy chủ kiểm tra. Không cần Admin duyệt.
 2. Chuyến trước chiếm ngày Việt Nam tiếp theo thì đánh dấu kế hoạch bị ảnh hưởng. Gửi cảnh báo đến Admin và nhân viên. Nếu không có lịch bị ảnh hưởng thì không phát cảnh báo điều phối. Đã về HQ vẫn tính ngày thực tế đã đi.
 3. Hướng A. Nhân viên có thể đặt lại nhiệm vụ kế tiếp vào ngày trống dù chuyến cũ còn mở. Nếu cùng ngày hiện tại và cùng nhiệm vụ, xác nhận số phút chuẩn bị còn lại. Khi đổi ngày tính đủ lại. Ghi bằng chứng và giữ biên nhận, hợp đồng, phiếu, số lượng và serial. Có thể lặp với phiên bản mới.
-4. Hướng B. Admin chọn người đủ điều kiện trước khi lịch không còn khả thi. Có thể khai kế hoạch chuẩn bị riêng kèm căn cứ cho người thay thế khi bị ảnh hưởng. Kiểm tra lại thời lượng di chuyển, lịch và điều kiện tiếp nhận. Không lấy xác nhận đã chuẩn bị của người cũ. Lắp đặt vẫn giữ người chịu trách nhiệm cho tới khi tiếp nhận thành công. Khi từ chối hoặc hết hạn, chọn lại nếu còn khả thi. Không đổi người trên chuyến đã đi.
+4. Hướng B. Với lịch khảo sát bị ảnh hưởng, AE đang phụ trách có thể chủ động hẹn lại. Admin có thể yêu cầu AE đó liên hệ khách hoặc chuyển hồ sơ cho AE khác. Từ giờ xuất phát dự kiến, người mới nhận hồ sơ để hẹn lại, không được khởi hành theo lịch cũ. Trước giờ xuất phát, Admin có thể chọn người đủ điều kiện giữ lịch. Có thể khai kế hoạch chuẩn bị riêng kèm căn cứ cho người thay thế khi bị ảnh hưởng. Kiểm tra lại thời lượng di chuyển, lịch và điều kiện tiếp nhận. Không lấy xác nhận đã chuẩn bị của người cũ. Lắp đặt vẫn giữ người chịu trách nhiệm cho tới khi tiếp nhận thành công. Khi từ chối hoặc hết hạn, chọn lại nếu còn khả thi. Không đổi người trên chuyến đã đi.
 5. Ngoại lệ. Khách từ chối thì ghi lý do và báo Admin. Xung đột ngày công tác, thay đổi phiên bản, thiếu quyền, thiếu thiết bị hoặc không đủ hạn hợp đồng thì không được vượt điều kiện tương ứng. Không tự hủy, hoàn tiền hay tạo lại giao dịch. Khách đã trả phí thuê bổ sung nhưng không gia hạn nằm ngoài RS-01 và RS-02.
 6. **TESTED** SiteVisitRoutePolicyTests, SiteVisitTests, PaidInstallationWorkflowTests và RentalRetrievalTests kiểm tra biên giờ, quyền, ca qua đêm, tiếp nhận, tranh chấp và bảo toàn dữ liệu trên PostgreSQL tạm. **PENDING** UI, tải lớn và xác minh bàn giao vật lý.
 

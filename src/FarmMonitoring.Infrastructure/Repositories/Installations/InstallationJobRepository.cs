@@ -13,6 +13,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvider clock, ISiteVisitRepository sites,
     ISiteVisitRoutingClient routing) : IInstallationJobRepository
 {
+    private sealed record VerificationSnapshot(SurveyVerificationView? Verification);
     private static readonly JsonSerializerOptions TripJson = new(JsonSerializerDefaults.Web);
     private async Task<string[]> RolesAsync(int actorId, CancellationToken ct) => await db.UserRoles
         .Where(x => x.UserId == actorId && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
@@ -84,6 +85,16 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
             roles.Contains(RoleNames.Technician) && row.TechnicianId == actorId;
         var survey = row.InstallationRequest.SurveyZoneLinksJson is not null
             ? await ReadSurveyAsync(proposal, managesJob, ct) : null;
+        SurveyVerificationView? verification = null;
+        if (roles.Contains(RoleNames.FarmEngineer) && proposal?.Consultation.EngineerId == actorId)
+        {
+            var report = await db.InstallationReports.AsNoTracking()
+                .Where(r => r.JobId == id && r.FieldTripId != null && r.FieldSnapshotJson != null)
+                .OrderByDescending(r => r.Revision).Select(r => new { r.Id, r.FieldSnapshotJson }).FirstOrDefaultAsync(ct);
+            if (report?.FieldSnapshotJson is { } json &&
+                JsonSerializer.Deserialize<VerificationSnapshot>(json, TripJson)?.Verification is { } submitted)
+                verification = submitted with { ReportId = report.Id };
+        }
         var customerAcceptance = (survey is not null || row.InstallationRequest.RentalSupplementId != null ||
             row.InstallationRequest.CropConversionEstimateId != null) && await db.Set<InstallationAcceptance>().AnyAsync(x => x.JobId == id, ct);
         return new(row.Id, row.InstallationRequestId, row.InstallationRequest.FarmId, row.TechnicianId, row.ScheduledAt, row.Status.CurrentStatus().ToString(), row.Revision,
@@ -94,7 +105,7 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
             row.ScheduledEndAt > row.ScheduledAt ? row.ScheduledEndAt : row.ScheduledAt.AddHours(2),
             row.AcceptanceDeadlineAt, proposal?.RequestedInstallationAt, survey,
             row.TripPlanJson is { } plan ? JsonSerializer.Deserialize<InstallationTripPlan>(plan, TripJson) : null, technicianName, customerAcceptance,
-            row.AcceptanceDeadlineAt is not null && managesJob ? await ProgressAsync(row, ct) : null);
+            row.AcceptanceDeadlineAt is not null && managesJob ? await ProgressAsync(row, ct) : null) { SurveyVerification = verification };
     }
 
     public async Task<InstallationTripPlan> PreviewTripAsync(int requestId, int actorId, InstallationTripRequest request, CancellationToken ct)

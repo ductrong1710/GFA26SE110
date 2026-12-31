@@ -41,7 +41,10 @@ public sealed record JobDetail(int Id, int InstallationRequestId, int FarmId, in
     DateTimeOffset ScheduledEndAt, DateTimeOffset? AcceptanceDeadlineAt, DateTimeOffset? RequestedInstallationAt, JobSurvey? Survey,
     InstallationTripPlan? Trip = null, string? TechnicianName = null, bool HasCustomerAcceptance = false,
     InstallationProgress? Progress = null)
-{ public Mf01ScheduleView? Schedule { get; init; } }
+{
+    public Mf01ScheduleView? Schedule { get; init; }
+    public SurveyVerificationView? SurveyVerification { get; init; }
+}
 public sealed record InstallationProgress(string Stage, string Responsible, string Instruction,
     string? Acceptance, bool? ContractConfirmed, bool? PaymentVerified, bool? Activated, int OutstandingReturns);
 public sealed record InstallationTaskRow(int Id, int? JobId, string Farm, string? Technician, string Action, int? ReportId);

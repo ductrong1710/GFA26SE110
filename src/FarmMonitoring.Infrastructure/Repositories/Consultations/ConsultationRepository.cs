@@ -217,13 +217,23 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
         if (!selected.CanAssign) throw new ConflictException(selected.BlockedReason!);
         var visit = await db.Set<SiteVisitProposal>().Where(p => p.ConsultationId == id)
             .OrderByDescending(p => p.Revision).FirstOrDefaultAsync(ct);
+        var handoff = false;
         if (!cropReconsultation && adjustment is null && visit is { ScheduledAt: not null, ProposedAt: { } appointment, ReviewStatus: "APPROVED" or "RESCHEDULE_REQUESTED" })
         {
             await LockEngineerCalendarAsync(engineerId, ct);
             if (visit.DepartedAt != null || !SiteVisitLeadTimePolicy.TryResolveWorkStartAt(visit, out var start) ||
                 request.ExpectedScheduleRevision.HasValue && request.ExpectedScheduleRevision != visit.Revision)
                 throw new ConflictException("Lịch đã thay đổi hoặc không còn đủ thời gian chuẩn bị.");
-            if (SiteVisitLeadTimePolicy.TryCalculateExpectedDepartureAt(visit, out var departure) &&
+            handoff = await TransferForReschedulingAsync(visit, ct);
+            if (handoff)
+            {
+                if (request.ExpectedScheduleRevision != visit.Revision || request.ReplacementPreparationMinutes != null ||
+                    string.IsNullOrWhiteSpace(request.ReplacementReason))
+                    throw new ConflictException("Hãy tải lại lịch và ghi lý do phân công người mới hẹn lại với khách.");
+                visit.AffectedAt ??= clock.GetUtcNow();
+                visit.ReviewStatus = "RESCHEDULE_REQUESTED";
+            }
+            else if (SiteVisitLeadTimePolicy.TryCalculateExpectedDepartureAt(visit, out var departure) &&
                 visit.PreparationDurationSeconds is > 0)
                 visit.WorkStartAt = await new Mf01ScheduleRepository(db, clock).ReplacementStartAsync("survey", id,
                     departure, departure.AddSeconds(-(double)visit.PreparationDurationSeconds.Value),
@@ -237,8 +247,9 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
                 Action = "REASSIGNED", ActorId = administratorId, PreviousEmployeeId = previousEngineerId,
                 EmployeeId = engineerId, At = clock.GetUtcNow(), AppointmentAt = appointment, PreviousAt = appointment,
                 Note = Mf01ScheduleRepository.ReplacementNote(request.ReplacementReason, request.ReplacementPreparationMinutes) });
-            await RequireAvailableEngineerAsync(id, engineerId, visit.WorkStartAt ?? appointment,
-                visit.ExpectedReturnAt ?? appointment, true, ct);
+            if (!handoff)
+                await RequireAvailableEngineerAsync(id, engineerId, visit.WorkStartAt ?? appointment,
+                    visit.ExpectedReturnAt ?? appointment, true, ct);
         }
         var formerEngineerId = previousEngineerId ?? currentPreferred;
         if (row.Status == ConsultationStatus.NEEDS_REASSIGNMENT)
@@ -267,7 +278,7 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
                 $"Bạn được phân công tư vấn lại hồ sơ tư vấn #{id}. Hạn phản hồi: {deadline:u}. Mở hồ sơ: {link}", now, ct);
         else
             await WorkflowNotifications.AddForUserAsync(db, engineerId, "Yêu cầu tư vấn được phân công",
-                $"Bạn được phân công xử lý yêu cầu tư vấn #{id}{(adjustment is null ? "" : " (điều chỉnh phương án thuê)")}. Hạn phản hồi: {deadline:u}. Mở hồ sơ: {link}", now, ct, retryEmail: true);
+                $"Bạn được phân công xử lý yêu cầu tư vấn #{id}{(adjustment is null ? "" : " (điều chỉnh phương án thuê)")}. {(handoff ? "Sau khi tiếp nhận, hãy liên hệ khách để hẹn lịch khảo sát mới. " : "")}Hạn phản hồi: {deadline:u}. Mở hồ sơ: {link}", now, ct, retryEmail: true);
         if (previousEngineerId is int previous && previous != engineerId)
             await WorkflowNotifications.AddForUserAsync(db, previous, "Lượt phân công tư vấn đã được hủy",
                 replacingPending
