@@ -55,7 +55,8 @@ await using var factory = farmScenario?.BrowserFixtureFactory ?? new ApiFactory
         File.Move(file + ".tmp", file);
     }
 };
-await factory.InitializeAsync();
+if (farmScenario is not null) await farmScenario.InitializeAsync();
+else await factory.InitializeAsync();
 var adminEmail = factory.SeedAccounts ? factory.SeedAdminEmail : "paid-browser-admin@example.test";
 var adminPassword = factory.SeedAccounts ? "Test-password-123!" : Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 if (!factory.SeedAccounts)
