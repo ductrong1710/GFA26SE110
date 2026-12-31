@@ -27,6 +27,15 @@ internal static class FarmAccessQuery
         x.UserId == userId && x.User.IsActive && x.User.UserRoles.Any(r =>
             r.Role.Name == RoleNames.FarmOwner)).Select(x => x.FarmId);
 
+    // Legacy farms without an electronic rental keep the existing active-farm rule.
+    public static IQueryable<int> AwaitingActivation(AppDbContext db, int ownerId, DateTimeOffset now)
+    {
+        var active = ActiveElectronicRentals(db, new FarmAccessScope(ownerId, false), now);
+        return db.Set<ElectronicRental>().Where(r => r.Request != null && r.Request.OwnerId == ownerId &&
+            r.ActivatedAt == null && r.CancellationJson == null &&
+            !active.Any(a => a.Request!.FarmId == r.Request.FarmId)).Select(r => r.Request!.FarmId);
+    }
+
     public static IQueryable<ElectronicRental> ActiveElectronicRentals(AppDbContext db, FarmAccessScope scope, DateTimeOffset now)
     {
         var farms = AssignedFarmIds(db, scope.UserId);

@@ -13,6 +13,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvider clock, ISiteVisitRepository sites,
     ISiteVisitRoutingClient routing) : IInstallationJobRepository
 {
+    private sealed record VerificationSnapshot(SurveyVerificationView? Verification);
     private static readonly JsonSerializerOptions TripJson = new(JsonSerializerDefaults.Web);
     private async Task<string[]> RolesAsync(int actorId, CancellationToken ct) => await db.UserRoles
         .Where(x => x.UserId == actorId && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
@@ -20,13 +21,51 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
     {
         var admin = roles.Contains(RoleNames.FarmAdministrator);
         var tech = roles.Contains(RoleNames.Technician);
-        var engineer = roles.Contains(RoleNames.FarmEngineer);
         var farms = FarmAccessQuery.AssignedFarmIds(db, actorId);
         return db.InstallationJobs.AsNoTracking().Where(x => admin || tech && x.TechnicianId == actorId &&
             x.Status != InstallationJobStatus.DECLINED && x.Status != InstallationJobStatus.ACCEPTANCE_EXPIRED ||
-            engineer && x.InstallationRequest.Proposal.Consultation.EngineerId == actorId ||
             x.InstallationRequest.OwnerId == actorId && farms.Contains(x.InstallationRequest.FarmId));
     }
+    private async Task<IQueryable<InstallationJob>> EngineerJobsAsync(int actor, CancellationToken ct)
+    {
+        if (!(await RolesAsync(actor, ct)).Contains(RoleNames.FarmEngineer)) throw AccessDeniedException.OutsideScope();
+        return db.InstallationJobs.AsNoTracking().Where(j =>
+            j.InstallationRequest.Proposal.Consultation.EngineerId == actor);
+    }
+
+    public async Task<PagedResult<SurveyVerificationRow>> VerificationsAsync(int actor, PageQuery query, CancellationToken ct)
+    {
+        var jobs = await EngineerJobsAsync(actor, ct);
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var term = query.Search.Trim().ToLower();
+            jobs = jobs.Where(j => j.InstallationRequest.Farm.Name.ToLower().Contains(term) ||
+                j.InstallationRequest.Proposal.Consultation.CustomerName.ToLower().Contains(term));
+        }
+        var count = await jobs.CountAsync(ct);
+        var items = await jobs.OrderByDescending(j => j.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
+            .Select(j => new SurveyVerificationRow(j.Id, j.InstallationRequest.Proposal.ConsultationId,
+                j.InstallationRequest.Proposal.Consultation.CustomerName, j.InstallationRequest.Farm.Name,
+                db.InstallationReports.Where(r => r.JobId == j.Id && r.FieldTripId != null && r.FieldSnapshotJson != null)
+                    .OrderByDescending(r => r.Revision).Select(r => (DateTimeOffset?)r.CreatedAt).FirstOrDefault()))
+            .ToArrayAsync(ct);
+        return new(items, count, query.Page, query.PageSize);
+    }
+
+    public async Task<SurveyComparison> VerificationAsync(int actor, int id, CancellationToken ct)
+    {
+        var jobs = await EngineerJobsAsync(actor, ct);
+        var row = await jobs.Where(j => j.Id == id).Select(j => new
+        {
+            j.InstallationRequest.Farm.Name,
+            Report = db.InstallationReports.Where(r => r.JobId == j.Id && r.FieldTripId != null && r.FieldSnapshotJson != null)
+                .OrderByDescending(r => r.Revision).Select(r => new { r.Id, r.FieldSnapshotJson }).FirstOrDefault()
+        }).SingleOrDefaultAsync(ct) ?? throw AccessDeniedException.OutsideScope();
+        var verification = row.Report?.FieldSnapshotJson is { } json
+            ? JsonSerializer.Deserialize<VerificationSnapshot>(json, TripJson)?.Verification : null;
+        return new(row.Name, verification is null ? null : verification with { ReportId = row.Report!.Id });
+    }
+
     public async Task<PagedResult<JobSummary>> ListAsync(int actorId, InstallationJobListQuery query, CancellationToken ct)
     {
         var rows = Scoped(actorId, await RolesAsync(actorId, ct));

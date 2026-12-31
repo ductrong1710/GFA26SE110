@@ -7,6 +7,18 @@ namespace FarmMonitoring.UnitTests;
 public sealed class SiteVisitRoutePolicyTests
 {
     [Theory]
+    [InlineData(true, -1, true)]
+    [InlineData(true, 0, true)]
+    [InlineData(true, 1, false)]
+    [InlineData(false, -1, false)]
+    public void Only_affected_surveys_at_or_after_departure_transfer_for_rescheduling(bool affected, int minutes, bool expected)
+    {
+        var now = DateTimeOffset.UtcNow;
+        Assert.Equal(expected, SiteVisitLeadTimePolicy.NeedsNewAppointment(affected, now.AddMinutes(minutes), now));
+        Assert.False(SiteVisitLeadTimePolicy.NeedsNewAppointment(affected, null, now));
+    }
+
+    [Theory]
     [InlineData(null, 8, 0, false)]
     [InlineData(0, 10, 0, true)]
     [InlineData(30, 9, 30, true)]

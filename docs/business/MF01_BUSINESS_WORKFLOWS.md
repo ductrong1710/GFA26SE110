@@ -191,7 +191,9 @@ Xem [MF01-UC-029](#uc-029) để kiểm quyền đọc, cursor và retry fronten
 
 ##### Luồng thay thế 01.1 · Khách đã có tài khoản FarmOwner
 
-Khách đăng nhập, mở **Yêu cầu tư vấn** và chọn tạo yêu cầu cho vườn mới. Backend lấy tên và email từ tài khoản, gợi ý số từ hồ sơ hợp lệ đã gắn đúng OwnerId. Khách nhập hoặc sửa số cho riêng yêu cầu mới. Khi gửi, Backend kiểm lại toàn bộ dữ liệu, lưu OwnerId và chuyển khách đến hồ sơ vừa tạo. Thông tin đăng nhập và hồ sơ cũ giữ nguyên.
+Khách đăng nhập, mở **Lịch sử tư vấn** và chọn **Tạo yêu cầu** cho vườn mới. Khách cũng có thể mở biểu mẫu từ **Gửi yêu cầu**. Backend lấy tên và email từ tài khoản, gợi ý số từ hồ sơ hợp lệ đã gắn đúng OwnerId. Khách nhập hoặc sửa số cho riêng yêu cầu mới. Khi gửi, Backend kiểm lại toàn bộ dữ liệu, lưu OwnerId và chuyển khách đến hồ sơ vừa tạo. Thông tin đăng nhập và hồ sơ cũ giữ nguyên.
+
+Danh sách và chi tiết chỉ hiển thị hồ sơ gắn với OwnerId của người xem. NEW, PENDING_ACCEPTANCE và NEEDS_REASSIGNMENT hiển thị **Đang chờ tiếp nhận**. IN_PROGRESS hiển thị **Đang tư vấn** khi công việc còn mở theo OpenConsultations, kể cả khi đang điều chỉnh. Khi công việc đã hoàn tất theo quy tắc của kỹ sư, API của chủ nông trại trả COMPLETED (**Hoàn thành**) mà vẫn giữ trạng thái nội bộ. COMPLETED và CANCELLED lần lượt hiển thị **Hoàn thành** và **Đã hủy**. Đã triển khai trong ConsultationRepository, kiểm thử danh sách và chi tiết trong ConsultationTests.New_garden_consultation_uses_the_authenticated_owner_without_creating_a_farm.
 
 ##### Luồng thay thế 01.2 · Mở biểu mẫu từ trang thiết bị
 
@@ -355,6 +357,10 @@ Với hồ sơ onsite đã có lịch, danh sách ứng viên cho biết vướn
 Phân biệt từ chối lần giao và yêu cầu trả hồ sơ đã nhận. [Chi tiết MF01-UC-002](#uc-002).
 
 ##### Kết quả và bàn giao
+
+Chủ nông trại xem vị trí gateway và cảm biến đã nghiệm thu trong lúc chờ thanh toán hoặc xác nhận hợp đồng. Hệ thống vẫn kiểm tra quyền truy cập nông trại, các liên kết thiết bị còn hiệu lực và quyền đọc số đo.
+
+AE đang phụ trách được xem bảng đối chiếu khảo sát với kết quả xác minh từ báo cáo hiện trường mới nhất đã gửi tại mục **Kết quả xác minh**. AE không có quyền xem danh sách yêu cầu lắp đặt, công việc kỹ thuật hay hợp đồng thuê theo vai trò này. Quyền này không bao gồm bản nháp, chỉnh sửa hay duyệt báo cáo.
 
 **Điểm vào và thao tác.** Admin mở hồ sơ NEW hoặc cần phân công lại, chọn AE đang hoạt động và kiểm lịch nếu đã có lịch đi vườn.
 
@@ -3204,6 +3210,26 @@ Hủy trước kích hoạt tạo yêu cầu và snapshot serial. B9.8 kiểm l�
 
 ### MF01-UC-028 · Bảo trì, bảo hành và MF03
 
+**Xem trước và lịch sử (IMPLEMENTED).** Chủ vườn có hợp đồng điện tử chờ kích hoạt và chưa có hợp đồng điện tử đang hiệu lực trên nông trại đó được chọn nông trại, khu vực và thiết bị đã nghiệm thu thuộc quyền mình. Quy tắc này thay cho việc ẩn nông trại đang chờ kích hoạt trong biểu mẫu sự cố và cây trồng.
+
+1. Mở Gửi yêu cầu, chọn báo sự cố hoặc hỗ trợ cây trồng. Có thể chọn dữ liệu và xem trước khi hợp đồng chưa kích hoạt. Hệ thống khóa gửi và báo “Hợp đồng chưa kích hoạt”. Chủ vườn mở lại biểu mẫu sau khi kích hoạt. Không tạo phiếu hay thông báo trong lúc bị chặn.
+2. Sau kích hoạt, kiểm tra lại điều kiện hiện có. Ảnh hoặc video sự cố dùng chung một ô chọn tệp. Hỗ trợ cây trồng chỉ nhận ảnh.
+3. Từ Lịch sử yêu cầu, chọn loại, chọn nông trại nếu thuê khu vực mới, rồi mở Chi tiết. Hệ thống đọc dữ liệu theo quyền hiện tại từ bốn API nghiệp vụ. Không thay đổi trạng thái yêu cầu khi xem.
+
+**TESTED.** Kiểm thử thành phần owner-requests, crop-support và device-incidents. Đã đọc thử danh mục nông trại chờ kích hoạt bằng FarmRepository. Chưa gửi yêu cầu thực trên dữ liệu dùng chung.
+
+**Báo sự cố từ Gửi yêu cầu (IMPLEMENTED).** Thay bước chọn hợp đồng thủ công trên biểu mẫu chung. Chủ nông trại có quyền trên nông trại đang hoạt động thực hiện các bước sau.
+
+1. Chọn nông trại và khu vực hoặc toàn nông trại. Hệ thống tra các hợp đồng và thiết bị đủ điều kiện theo quyền hiện tại. Đổi khu vực xóa lựa chọn thiết bị.
+2. Chọn thiết bị theo tên và số sê-ri. Nếu chưa xác định được, chọn “Chưa xác định thiết bị” để gửi theo nông trại. Thiết bị cấp nông trại vẫn hiện khi lọc khu vực.
+3. Có thể để trống mô tả (tối đa 4.000 ký tự), gửi tối đa 5 ảnh PNG/JPEG (2 MiB mỗi ảnh) hoặc 1 video MP4 (10 MiB). Tệp sai định dạng hoặc quá dung lượng bị từ chối, chủ vườn chọn lại trước khi gửi.
+4. API kiểm tra lại quyền, thiết bị và phạm vi thuê. Nếu không hợp lệ, giữ bản nháp để chủ vườn kiểm tra lại. Nếu hợp lệ, lưu sự cố OPEN và minh chứng, thông báo quản trị viên. Không thay đổi trạng thái hợp đồng.
+
+**Gia hạn.** Trong chi tiết hợp đồng đã kích hoạt, khối gia hạn nằm ngay sau thời hạn thuê. Mốc nhắc 7 ngày tính riêng theo ngày hết hạn từng khu vực. Đường dẫn nhắc chọn sẵn khu vực. Nút Gia hạn ngay phụ thuộc quyền canRequest hiện có.
+
+**Kiểm thử.** TESTED ở mức thành phần với device-incidents.test.jsx, rental-contracts.test.jsx và DeviceIncidentTests. UNVERIFIED với video từ thiết bị thực và thông báo theo lịch chạy nền.
+
+
 **Phân loại** PARTIALLY_IMPLEMENTED\
 **Tác nhân chính và phối hợp** FarmOwner/Admin/KTV\
 **Mục đích, trigger và tiền điều kiện** Báo sự cố hoặc tới kỳ bảo trì.\
@@ -3856,6 +3882,17 @@ Nhân viên chọn DECLINED và ghi lý do. Hệ thống giữ lịch nếu còn
 1. Admin, AE và KTV xem cùng tình trạng trên hồ sơ được phép. Nếu qua giờ xuất phát dự kiến mà chưa tới hẹn, nhân viên vẫn đi được khi đủ điều kiện loại chuyến. Đúng giờ hẹn mà chưa đi thì khóa xuất phát. Lịch mới do nhân viên chốt sau khi khách đồng ý và máy chủ kiểm tra. Không cần Admin duyệt.
 2. Chuyến trước chiếm ngày Việt Nam tiếp theo thì đánh dấu kế hoạch bị ảnh hưởng. Gửi cảnh báo đến Admin và nhân viên. Nếu không có lịch bị ảnh hưởng thì không phát cảnh báo điều phối. Đã về HQ vẫn tính ngày thực tế đã đi.
 3. Hướng A. Nhân viên có thể đặt lại nhiệm vụ kế tiếp vào ngày trống dù chuyến cũ còn mở. Nếu cùng ngày hiện tại và cùng nhiệm vụ, xác nhận số phút chuẩn bị còn lại. Khi đổi ngày tính đủ lại. Ghi bằng chứng và giữ biên nhận, hợp đồng, phiếu, số lượng và serial. Có thể lặp với phiên bản mới.
-4. Hướng B. Admin chọn người đủ điều kiện trước khi lịch không còn khả thi. Có thể khai kế hoạch chuẩn bị riêng kèm căn cứ cho người thay thế khi bị ảnh hưởng. Kiểm tra lại thời lượng di chuyển, lịch và điều kiện tiếp nhận. Không lấy xác nhận đã chuẩn bị của người cũ. Lắp đặt vẫn giữ người chịu trách nhiệm cho tới khi tiếp nhận thành công. Khi từ chối hoặc hết hạn, chọn lại nếu còn khả thi. Không đổi người trên chuyến đã đi.
+4. Hướng B. Với lịch khảo sát bị ảnh hưởng, AE đang phụ trách có thể chủ động hẹn lại. Admin có thể yêu cầu AE đó liên hệ khách hoặc chuyển hồ sơ cho AE khác. Từ giờ xuất phát dự kiến, người mới nhận hồ sơ để hẹn lại, không được khởi hành theo lịch cũ. Trước giờ xuất phát, Admin có thể chọn người đủ điều kiện giữ lịch. Có thể khai kế hoạch chuẩn bị riêng kèm căn cứ cho người thay thế khi bị ảnh hưởng. Kiểm tra lại thời lượng di chuyển, lịch và điều kiện tiếp nhận. Không lấy xác nhận đã chuẩn bị của người cũ. Lắp đặt vẫn giữ người chịu trách nhiệm cho tới khi tiếp nhận thành công. Khi từ chối hoặc hết hạn, chọn lại nếu còn khả thi. Không đổi người trên chuyến đã đi.
 5. Ngoại lệ. Khách từ chối thì ghi lý do và báo Admin. Xung đột ngày công tác, thay đổi phiên bản, thiếu quyền, thiếu thiết bị hoặc không đủ hạn hợp đồng thì không được vượt điều kiện tương ứng. Không tự hủy, hoàn tiền hay tạo lại giao dịch. Khách đã trả phí thuê bổ sung nhưng không gia hạn nằm ngoài RS-01 và RS-02.
 6. **TESTED** SiteVisitRoutePolicyTests, SiteVisitTests, PaidInstallationWorkflowTests và RentalRetrievalTests kiểm tra biên giờ, quyền, ca qua đêm, tiếp nhận, tranh chấp và bảo toàn dữ liệu trên PostgreSQL tạm. **PENDING** UI, tải lớn và xác minh bàn giao vật lý.
+
+### MF01-UC-032 · Điều phối lịch trước khi đi trên giao diện
+
+**IMPLEMENTED FE · RS-02.** Áp dụng cùng MF01-UC-031 cho Admin và người được giao khảo sát, lắp đặt hoặc thu hồi. Điều kiện đầu vào là hồ sơ có lịch MF01 trong phạm vi tài khoản.
+
+1. Mở danh sách nghiệp vụ. Riêng danh sách tư vấn Admin dùng tab Cần xử lý lịch thay cho bộ lọc tình trạng. Cột Trạng thái ưu tiên hồ sơ đã kết thúc, cảnh báo lịch và tiến độ chuyến đi, sau đó đến báo cáo hoặc bước xử lý hồ sơ. Lịch khảo sát giữ giờ hẹn khi chuyến đi đã hoàn thành. Tư vấn trực tuyến không có cuộc hẹn tại vườn hiển thị Trực tuyến. Các danh sách khác vẫn lọc theo tình trạng chính hoặc việc cần xử lý. Dùng Chi tiết để kiểm tra giờ Việt Nam, các cảnh báo, người phụ trách và lịch sử. Nhãn lịch tách khỏi trạng thái hồ sơ. Không cộng cảnh báo phụ lần thứ hai.
+2. Trước khi đi, nhân viên có quyền hẹn lại chọn kết quả liên hệ. Khi khách đồng ý, chọn ngày giờ, xem trước rồi xác nhận. Nếu cả hai lịch cùng ngày hiện tại ở Việt Nam, có thể nhập số phút chuẩn bị còn lại, nguyên không âm, trong định mức. Để trống tính đủ, nhập 0 khi đã chuẩn bị xong. Khi khách từ chối, nhập lý do thay cho giờ mới. Ghi chú tối đa 1000 ký tự. Không thêm bước duyệt hoặc thu phí.
+3. Admin có thể yêu cầu liên hệ khách hoặc chọn Phân công lại theo quyền riêng. Giữ giờ hẹn và kiểm tra thời gian người mới với máy chủ. Khi phải lập kế hoạch thay thế, nhập thời gian chuẩn bị của người mới và lý do. Không sao chép số phút còn lại của người cũ.
+4. Khi lưu thành công, tải lại lịch, quyền và lịch sử. Cảnh báo mới ưu tiên trước nhãn đã chốt. Không cấp lại thiết bị do đổi giờ. Nếu lịch thay đổi đồng thời, bỏ bản xem trước, tải lại và yêu cầu kiểm tra trước khi thao tác lại. Nếu mất quyền, đóng thao tác và tải lại phạm vi hiện hành. Khi máy chủ từ chối vì trùng lịch, thiếu thời gian, biên nhận hoặc hợp đồng, không tự chuyển sang luồng khác.
+
+Bằng chứng kiểm thử FE nằm trong `tests/mf01-schedule.test.jsx`, `e2e/affected-site-visit.spec.js` và `e2e/rs02-return-visit-scheduling.spec.js`.

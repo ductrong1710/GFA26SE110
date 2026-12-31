@@ -17,6 +17,14 @@ public sealed class InstallationJobsController(InstallationJobService service, M
 {
     private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
 
+    [HttpGet("survey-verifications")]
+    public async Task<ApiPageResponse<SurveyVerificationRow>> Verifications([FromQuery] PageQuery query, CancellationToken ct) =>
+        ApiPageResponse<SurveyVerificationRow>.From(await service.VerificationsAsync(query, ct));
+
+    [HttpGet("survey-verifications/{id:int}")]
+    public async Task<ApiResponse<SurveyComparison>> Verification(int id, CancellationToken ct) =>
+        ApiResponse<SurveyComparison>.Ok(await service.VerificationAsync(id, ct));
+
     [HttpGet]
     public async Task<ActionResult<ApiPageResponse<JobSummary>>> List([FromQuery] InstallationJobListQuery query, CancellationToken ct)
     {

@@ -113,12 +113,20 @@ public sealed partial class ConsultationRepository
                 .OrderByDescending(p => p.Revision).FirstOrDefaultAsync(ct);
             if (visit is { ScheduledAt: not null, DepartedAt: null, ProposedAt: { } appointment, ReviewStatus: not "WITHDRAWN" })
             {
-                if ((visit.WorkStartAt ?? appointment) <= now) throw new ConflictException("Không còn đủ thời gian chuẩn bị khảo sát. Hãy yêu cầu điều phối lại.");
-                await LockEngineerCalendarAsync(engineerId, ct);
-                await RequireAvailableEngineerAsync(row.Id, engineerId, visit.WorkStartAt ?? appointment,
-                    visit.ExpectedReturnAt ?? appointment, true, ct);
-                visit.AffectedAt = null;
-                visit.ReviewStatus = "APPROVED";
+                if (SiteVisitLeadTimePolicy.TryCalculateExpectedDepartureAt(visit, out var departure) &&
+                    SiteVisitLeadTimePolicy.NeedsNewAppointment(visit.AffectedAt != null, departure, now))
+                {
+                    visit.ReviewStatus = "RESCHEDULE_REQUESTED";
+                }
+                else
+                {
+                    if ((visit.WorkStartAt ?? appointment) <= now) throw new ConflictException("Không còn đủ thời gian chuẩn bị khảo sát. Hãy yêu cầu điều phối lại.");
+                    await LockEngineerCalendarAsync(engineerId, ct);
+                    await RequireAvailableEngineerAsync(row.Id, engineerId, visit.WorkStartAt ?? appointment,
+                        visit.ExpectedReturnAt ?? appointment, true, ct);
+                    visit.AffectedAt = null;
+                    visit.ReviewStatus = "APPROVED";
+                }
             }
         }
         var transfer = await Mf01Journal.Events(db, "survey", row.Id).Where(e => e.Source == null)

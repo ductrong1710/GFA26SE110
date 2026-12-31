@@ -13,7 +13,7 @@ public partial class DeviceIncidentTests
     [Fact]
     public async Task Eligible_assignments_are_filtered_before_paging_in_assignment_id_order()
     {
-        var farm = await new RentalEntitlementTests(factory).SeedMf01FarmGraphAsync();
+        var farm = await SeedActivatedIncidentFarmAsync();
         using var owner = await Login(factory.SeedOwnerEmail);
         using var admin = await Login(factory.SeedAdminEmail);
         await using var scope = factory.Services.CreateAsyncScope();
@@ -98,7 +98,7 @@ public partial class DeviceIncidentTests
     [Fact]
     public async Task Eligible_assignments_require_an_administrator_a_valid_page_and_an_existing_incident()
     {
-        var farm = await new RentalEntitlementTests(factory).SeedMf01FarmGraphAsync();
+        var farm = await SeedActivatedIncidentFarmAsync();
         using var admin = await Login(factory.SeedAdminEmail);
         using var owner = await Login(factory.SeedOwnerEmail);
         var (email, _) = await CreateAssignmentTechnicianAsync(admin);
@@ -122,7 +122,7 @@ public partial class DeviceIncidentTests
     [Fact]
     public async Task Job_creation_rechecks_the_selected_assignment_and_preserves_the_report()
     {
-        var farm = await new RentalEntitlementTests(factory).SeedMf01FarmGraphAsync();
+        var farm = await SeedActivatedIncidentFarmAsync();
         using var admin = await Login(factory.SeedAdminEmail);
         using var owner = await Login(factory.SeedOwnerEmail);
         var (_, technicianId) = await CreateAssignmentTechnicianAsync(admin);
@@ -160,6 +160,17 @@ public partial class DeviceIncidentTests
         foreach (var field in new[] { "farmId", "description", "rentalDeviceAssignmentId", "deviceCode", "status" })
             Assert.Equal(before.GetProperty(field).GetRawText(), after.GetProperty(field).GetRawText());
         Assert.Empty((await Data(await admin.GetAsync(listPath))).EnumerateArray());
+    }
+
+    private async Task<RentalEntitlementTests.Mf01Fixture> SeedActivatedIncidentFarmAsync()
+    {
+        var farm = await new RentalEntitlementTests(factory).SeedMf01FarmGraphAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var rental = await db.Set<ElectronicRental>().SingleAsync(x => x.Id == farm.ElectronicRentalId);
+        rental.ActivatedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        return farm;
     }
 
     private static async Task<string> ReportUnknownDeviceAsync(HttpClient owner, int farmId)

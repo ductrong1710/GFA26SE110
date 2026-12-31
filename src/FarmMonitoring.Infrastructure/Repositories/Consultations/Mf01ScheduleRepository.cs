@@ -1,4 +1,5 @@
 using System.Data;
+using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
@@ -295,8 +296,10 @@ public sealed class Mf01ScheduleRepository(AppDbContext db, TimeProvider clock)
         if (row.Kind == "survey" && !row.Eligible && row.Ready) blocked.Add("CHECK_RESCHEDULE_ELIGIBILITY");
         if (row.MissionBusy) blocked.Add("MISSION_BLOCKS_SCHEDULE_CHANGE");
         var canReschedule = !access.Admin && row.Eligible && !row.MissionBusy;
+        var handoff = row.Kind == "survey" && SiteVisitLeadTimePolicy.NeedsNewAppointment(row.Affected, row.Departure, now);
         var canReassign = access.Admin && (row.Eligible || row.Replace || row.Pending) && !row.Review && !row.MissionBusy &&
-            (row.Affected ? row.Departure : row.FullStart ?? row.Start) > now;
+            (handoff || (row.Affected ? row.Departure : row.FullStart ?? row.Start) > now);
+        if (canReassign && handoff) warnings.Add("REASSIGN_TO_RESCHEDULE");
         if (access.Admin && !canReassign && (row.FullStart ?? row.Start) <= now) blocked.Add("NEW_TIME_REQUIRED_FOR_REASSIGNMENT");
         if (canDepart) actions.Add("DEPART");
         if (canReschedule) actions.Add("RESCHEDULE");
@@ -330,7 +333,7 @@ public sealed class Mf01ScheduleRepository(AppDbContext db, TimeProvider clock)
             row.Revision, row.EventId, row.Appointment, row.Start, row.Departure, row.Return, row.Condition,
             warnings, access.Admin ? row.AdminAction : row.EmployeeAction, row.Priority, next,
             actions, blocked, access.Admin || !row.Pending && !row.Replace ? row.Source : null, canDepart, canReschedule, canReassign, now, refresh, late, overdue,
-            canReassign && row.FullStart <= now, row.Deadline);
+            canReassign && !handoff && row.FullStart <= now, row.Deadline);
     }
 
     public async Task<object> HistoryAsync(int actor, string kind, int id, long? before, CancellationToken ct)

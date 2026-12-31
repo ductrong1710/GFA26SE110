@@ -23,6 +23,27 @@ public sealed class FarmRepository(AppDbContext db) : IFarmRepository
             .Select(x => new FarmResponse(x.Id, x.Name, x.Description, x.Latitude, x.Longitude, x.IsActive, x.CreatedAt, x.UpdatedAt, BoundaryGeometry.Deserialize(x.BoundaryGeoJson))).ToArrayAsync(ct);
         if (items.Length != 0)
         {
+            if (!scope.IsAdministrator)
+            {
+                var ids = items.Select(x => x.Id).ToArray();
+                var pending = await FarmAccessQuery.AwaitingActivation(db, scope.UserId, DateTimeOffset.UtcNow)
+                    .Where(id => ids.Contains(id)).Distinct().ToArrayAsync(ct);
+                if (pending.Length > 0)
+                {
+                    var devices = await (from setup in db.Set<InstallationDeviceSetup>().AsNoTracking()
+                        let job = setup.StockSerial.Report.Job
+                        let request = job.InstallationRequest
+                        join product in db.Set<InventoryDeviceType>() on setup.StockSerial.Device.ProductId equals product.Id
+                        where request.OwnerId == scope.UserId && pending.Contains(request.FarmId) &&
+                            setup.ReleasedAt == null && setup.StockSerial.ReleasedAt == null &&
+                            db.Set<InstallationAcceptance>().Where(a => a.JobId == job.Id).OrderByDescending(a => a.Id)
+                                .Select(a => a.Outcome == InstallationAcceptanceOutcome.Accepted).FirstOrDefault()
+                        select new { request.FarmId, Device = new SupportDevicePreview(setup.Id, setup.ZoneId,
+                            product.Title, setup.StockSerial.Device.DeviceCode) }).ToArrayAsync(ct);
+                    items = items.Select(f => pending.Contains(f.Id) ? f with { AwaitingActivation = true,
+                        SupportDevices = devices.Where(d => d.FarmId == f.Id).Select(d => d.Device).ToArray() } : f).ToArray();
+                }
+            }
             var policies = await BoundaryPoliciesAsync(items.Select(x => x.Id).ToArray(), ct);
             items = items.Select(x => policies.TryGetValue(x.Id, out var state)
                 ? WithBoundaryPolicy(x, state, scope.IsAdministrator) : x).ToArray();

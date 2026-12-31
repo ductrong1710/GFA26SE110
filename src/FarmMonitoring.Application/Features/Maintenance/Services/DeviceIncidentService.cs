@@ -9,7 +9,7 @@ using FluentValidation;
 
 namespace FarmMonitoring.Application.Features.TechnicalSupport;
 
-public sealed record CreateDeviceIncidentRequest(int? RentalDeviceAssignmentId, string Description, int? MissionId = null, EvidenceImageData[]? Images = null,
+public sealed record CreateDeviceIncidentRequest(int? RentalDeviceAssignmentId, string Description = "", int? MissionId = null, EvidenceImageData[]? Images = null,
     int? FarmId = null, int? RentalContractId = null, int? StockSerialId = null, int? ZoneId = null,
     int? ReportedZoneId = null, [property: JsonConverter(typeof(DetectedAtConverter))] DateTimeOffset? DetectedAt = null,
     string? SymptomCode = null, string? ReportedImpact = null, string? ClientRequestId = null);
@@ -52,7 +52,7 @@ public sealed class CreateDeviceIncidentValidator : AbstractValidator<CreateDevi
         RuleFor(x => x).Must(x => x.StockSerialId is null && x.RentalContractId is null && x.ZoneId is null ||
             x.StockSerialId > 0 && x.RentalContractId > 0 && x.RentalDeviceAssignmentId is null)
             .WithMessage("Hãy chọn đúng hợp đồng và thiết bị cần báo sự cố.");
-        RuleFor(x => x.Description).NotEmpty().MaximumLength(4000);
+        RuleFor(x => x.Description).MaximumLength(4000);
         RuleFor(x => x.ReportedZoneId).GreaterThan(0).WithMessage("Mã khu vực quan sát phải là số dương.");
         RuleFor(x => x.DetectedAt).Must(value => value is null || value <= clock.GetUtcNow())
             .WithMessage("Thời điểm phát hiện không được ở tương lai.");
@@ -93,10 +93,10 @@ public sealed class DeviceIncidentService(IDeviceIncidentRepository repository, 
     public async Task<(DeviceIncidentDetail Incident, bool Created)> CreateAsync(CreateDeviceIncidentRequest request, CancellationToken ct)
     {
         await creates.ValidateAndThrowAsync(request, ct);
-        var images = EvidenceImages.Decode(request.Images);
+        var images = IncidentEvidence.Decode(request.Images);
         request = request with
         {
-            Description = request.Description.Trim(),
+            Description = string.IsNullOrWhiteSpace(request.Description) ? "Không có mô tả" : request.Description.Trim(),
             ReportedImpact = string.IsNullOrWhiteSpace(request.ReportedImpact) ? null : request.ReportedImpact.Trim(),
             DetectedAt = request.DetectedAt?.ToUniversalTime(),
             ClientRequestId = request.ClientRequestId?.Trim()

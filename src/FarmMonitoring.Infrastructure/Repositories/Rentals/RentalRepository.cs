@@ -12,12 +12,11 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
     private async Task<IQueryable<RentalContract>> ScopeAsync(int actor, CancellationToken ct)
     {
         var roles = await db.UserRoles.Where(x => x.UserId == actor && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
-        var admin = roles.Contains(RoleNames.FarmAdministrator); var engineer = roles.Contains(RoleNames.FarmEngineer);
-        if (!admin && !engineer && !roles.Contains(RoleNames.FarmOwner)) throw new AccessDeniedException("Bạn không có quyền truy cập hợp đồng thuê này.");
+        var admin = roles.Contains(RoleNames.FarmAdministrator);
+        if (!admin && !roles.Contains(RoleNames.FarmOwner)) throw new AccessDeniedException("Bạn không có quyền truy cập hợp đồng thuê này.");
         var farms = FarmAccessQuery.AssignedFarmIds(db, actor);
         return db.RentalContracts.AsNoTracking().Where(x => !db.Set<ElectronicRental>().Any(e => e.RentalContractId == x.Id) &&
-            (admin || x.OwnerId == actor && farms.Contains(x.FarmId) ||
-                engineer && x.InstallationJob.InstallationRequest.Proposal.Consultation.EngineerId == actor));
+            (admin || x.OwnerId == actor && farms.Contains(x.FarmId)));
     }
     public async Task<PagedResult<RentalSummary>> ListAsync(int actorId, PageQuery query, DateTimeOffset now, CancellationToken ct)
     {

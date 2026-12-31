@@ -69,6 +69,13 @@ public sealed partial class ConsultationRepository
         return await OrdinaryReassignmentBlockAsync(row, ct);
     }
 
+    private async Task<bool> TransferForReschedulingAsync(SiteVisitProposal visit, CancellationToken ct)
+    {
+        if (!SiteVisitLeadTimePolicy.TryCalculateExpectedDepartureAt(visit, out var departure) ||
+            departure > clock.GetUtcNow()) return false;
+        return await new Mf01ScheduleRepository(db, clock).AffectedAsync("survey", visit.ConsultationId, ct);
+    }
+
     private async Task<string?> OrdinaryReassignmentBlockAsync(Consultation row, CancellationToken ct)
     {
         if (await IsCropReconsultingAsync(row.Id, ct))
@@ -98,8 +105,8 @@ public sealed partial class ConsultationRepository
         if (visit is { ScheduledAt: not null, ProposedAt: { } appointment, ReviewStatus: "APPROVED" or "RESCHEDULE_REQUESTED" })
         {
             if ((visit.WorkStartAt ?? appointment) <= clock.GetUtcNow() &&
-                (!SiteVisitLeadTimePolicy.TryCalculateExpectedDepartureAt(visit, out var departure) ||
-                 departure <= clock.GetUtcNow() || !await new Mf01ScheduleRepository(db, clock)
+                (!SiteVisitLeadTimePolicy.TryCalculateExpectedDepartureAt(visit, out _) ||
+                 !await new Mf01ScheduleRepository(db, clock)
                      .AffectedAsync("survey", row.Id, ct)))
                 return "Không còn đủ thời gian chuẩn bị. Hãy thống nhất lịch mới.";
             var versions = await db.Set<SiteVisitProposal>().Include(p => p.Payment).Include(p => p.PayOsTransactions)
@@ -155,6 +162,7 @@ public sealed partial class ConsultationRepository
             ? await db.Set<SiteVisitProposal>().AsNoTracking().Where(p => p.ConsultationId == lead.Id)
                 .OrderByDescending(p => p.Revision).FirstOrDefaultAsync(ct)
             : null;
+        var handoff = visit is not null && await TransferForReschedulingAsync(visit, ct);
         var candidates = new List<ConsultationAssignmentCandidate>();
         foreach (var user in engineers)
         {
@@ -165,7 +173,7 @@ public sealed partial class ConsultationRepository
             if (!adjusting && returned.TryGetValue(user.Id, out var returnReason)) reasons.Add(returnReason);
             var atCapacity = user.OpenCount >= AssignmentCapacity;
             if (atCapacity) reasons.Add("Đã đạt giới hạn công việc");
-            if (visit is { ScheduledAt: not null, ProposedAt: { } appointment, ReviewStatus: "APPROVED" or "RESCHEDULE_REQUESTED" } &&
+            if (!handoff && visit is { ScheduledAt: not null, ProposedAt: { } appointment, ReviewStatus: "APPROVED" or "RESCHEDULE_REQUESTED" } &&
                 await EngineerCalendarConflictAsync(lead.Id, user.Id, visit.WorkStartAt ?? appointment,
                     visit.ExpectedReturnAt ?? appointment, true, ct) is { } conflict)
                 reasons.Add(conflict);

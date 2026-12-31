@@ -123,6 +123,32 @@ public partial class DeviceIncidentTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Missing_or_blank_incident_description_is_saved_with_the_default_text()
+    {
+        using var owner = await Login(factory.SeedOwnerEmail);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var farm = new Farm { Name = "Optional description", CreatedAt = DateTimeOffset.UtcNow };
+        db.Farms.Add(farm);
+        await db.SaveChangesAsync();
+        await factory.AssignFarmAsync(farm.Id, factory.SeedOwnerEmail);
+
+        foreach (var request in new object[]
+        {
+            new { farmId = farm.Id },
+            new { farmId = farm.Id, description = "" },
+            new { farmId = farm.Id, description = " " }
+        })
+        {
+            using var response = await owner.PostAsJsonAsync(IntakePath, request);
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            var id = (await Data(response)).GetProperty("id").GetInt32();
+            var saved = await db.DeviceIncidents.AsNoTracking().SingleAsync(x => x.Id == id && x.FarmId == farm.Id);
+            Assert.Equal("Không có mô tả", saved.Description);
+        }
+    }
+
+    [Fact]
     public async Task Invalid_observations_and_evidence_leave_no_incident_or_notification()
     {
         using var owner = await Login("owner@example.com");
@@ -141,7 +167,7 @@ public partial class DeviceIncidentTests(ApiFactory factory)
         {
             valid with { detectedAt = "2020-06-01T09:00:00" }, valid with { detectedAt = "2020-06-01" },
             valid with { detectedAt = "invalid" }, valid with { detectedAt = DateTimeOffset.UtcNow.AddDays(1).ToString("O") },
-            valid with { description = " " }, valid with { description = new string('x', 4001) },
+            valid with { description = new string('x', 4001) },
             new { farmId = farm.Id, valid.description, symptomCode = "UNKNOWN" },
             new { farmId = farm.Id, valid.description, reportedZoneId = 0 },
             new { farmId = farm.Id, valid.description, reportedImpact = new string('x', 1001) },

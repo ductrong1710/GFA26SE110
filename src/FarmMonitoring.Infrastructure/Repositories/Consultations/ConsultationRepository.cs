@@ -52,9 +52,27 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
         {
             var assigned = await rows.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Skip(skip).Take(query.PageSize)
                 .Select(x => new ConsultationSummary(x.Id, x.ServiceNeed, x.Status.ToString(), x.CreatedAt,
-                    x.CustomerName, null, null, null, null, null, null, null, db.Set<RentalAdjustment>()
+                    x.CustomerName, null, null, x.Channel ?? x.PreferredChannel,
+                    reports.Where(r => r.ConsultationId == x.Id).OrderByDescending(r => r.Revision)
+                        .Select(r => r.Status.ToString()).FirstOrDefault(), null, null, null, db.Set<RentalAdjustment>()
                         .Where(a => a.ConsultationId == x.Id && a.Status != RentalAdjustmentStatus.COMPLETED)
                         .Select(a => a.Status.ToString()).FirstOrDefault())).ToArrayAsync(ct);
+            var ids = assigned.Where(x => x.Channel != "ONLINE").Select(x => x.Id).ToArray();
+            var visits = await db.Set<SiteVisitProposal>().Where(p => ids.Contains(p.ConsultationId))
+                .GroupBy(p => p.ConsultationId)
+                .Select(g => g.OrderByDescending(p => p.Revision).Select(p => new
+                {
+                    p.ConsultationId, p.Channel, p.ReviewStatus, p.ScheduledAt, p.ProposedAt, p.WorkStatus
+                }).First()).ToDictionaryAsync(p => p.ConsultationId, ct);
+            for (var i = 0; i < assigned.Length; i++)
+            {
+                if (visits.GetValueOrDefault(assigned[i].Id) is { Channel: "ON_SITE", ReviewStatus: "APPROVED" } visit)
+                    assigned[i] = assigned[i] with
+                    {
+                        SiteVisitAppointmentAt = visit.ScheduledAt != null ? visit.ProposedAt : null,
+                        SiteVisitWorkStatus = visit.WorkStatus
+                    };
+            }
             return new(assigned, await rows.CountAsync(ct), query.Page, query.PageSize);
         }
 
@@ -75,6 +93,10 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
                        select new
                        {
                            Lead = lead,
+                           Appointment = lead.Channel != "ONLINE" && visit != null && visit.Channel == "ON_SITE"
+                               && visit.ScheduledAt != null && visit.ReviewStatus == "APPROVED" ? visit.ProposedAt : null,
+                           WorkStatus = lead.Channel != "ONLINE" && visit != null && visit.Channel == "ON_SITE"
+                               && visit.ReviewStatus == "APPROVED" ? visit.WorkStatus : null,
                            Adjustment = db.Set<RentalAdjustment>().Where(x => x.ConsultationId == lead.Id && x.Status != RentalAdjustmentStatus.COMPLETED)
                                .Select(x => x.Status.ToString()).FirstOrDefault(),
                            Visit = lead.Channel == "ONLINE" || visit == null || visit.Channel != "ON_SITE" ? null
@@ -114,7 +136,11 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
                             .Where(h => h.Action == ConsultationAction.SURVEY_REPORT_SUBMITTED &&
                                 h.CreatedAt == r.SubmittedAt && h.UserId != null)
                             .OrderByDescending(h => h.Id).Select(h => h.UserId).FirstOrDefault() ?? r.EngineerId))
-                        .Select(user => user.FullName).FirstOrDefault()).FirstOrDefault(), x.Lead.OwnerId)).ToArrayAsync(ct);
+                        .Select(user => user.FullName).FirstOrDefault()).FirstOrDefault(), x.Lead.OwnerId)
+            {
+                SiteVisitAppointmentAt = x.Appointment,
+                SiteVisitWorkStatus = x.WorkStatus
+            }).ToArrayAsync(ct);
         return new(items, total, query.Page, query.PageSize);
     }
 
@@ -129,10 +155,15 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
             .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
             .Select(x => x.Phone).AsAsyncEnumerable();
 
-    private static IQueryable<OwnerConsultation> ToOwnerConsultations(IQueryable<Consultation> rows) =>
-        rows
+    private IQueryable<OwnerConsultation> ToOwnerConsultations(IQueryable<Consultation> rows)
+    {
+        var open = OpenConsultations();
+        return rows
             .Select(x => new OwnerConsultation(x.Id, x.FarmLocation, x.FarmArea, x.CropType,
-                x.ServiceNeed, x.Content, x.PreferredChannel, x.Status.ToString(), x.CreatedAt));
+                x.ServiceNeed, x.Content, x.PreferredChannel,
+                x.Status == ConsultationStatus.IN_PROGRESS && !open.Any(active => active.Id == x.Id)
+                    ? nameof(ConsultationStatus.COMPLETED) : x.Status.ToString(), x.CreatedAt));
+    }
 
     public async Task<PagedResult<OwnerConsultation>> OwnerConsultationsAsync(int ownerId, PageQuery query, CancellationToken ct)
     {
@@ -209,13 +240,23 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
         if (!selected.CanAssign) throw new ConflictException(selected.BlockedReason!);
         var visit = await db.Set<SiteVisitProposal>().Where(p => p.ConsultationId == id)
             .OrderByDescending(p => p.Revision).FirstOrDefaultAsync(ct);
+        var handoff = false;
         if (!cropReconsultation && adjustment is null && visit is { ScheduledAt: not null, ProposedAt: { } appointment, ReviewStatus: "APPROVED" or "RESCHEDULE_REQUESTED" })
         {
             await LockEngineerCalendarAsync(engineerId, ct);
             if (visit.DepartedAt != null || !SiteVisitLeadTimePolicy.TryResolveWorkStartAt(visit, out var start) ||
                 request.ExpectedScheduleRevision.HasValue && request.ExpectedScheduleRevision != visit.Revision)
                 throw new ConflictException("Lịch đã thay đổi hoặc không còn đủ thời gian chuẩn bị.");
-            if (SiteVisitLeadTimePolicy.TryCalculateExpectedDepartureAt(visit, out var departure) &&
+            handoff = await TransferForReschedulingAsync(visit, ct);
+            if (handoff)
+            {
+                if (request.ExpectedScheduleRevision != visit.Revision || request.ReplacementPreparationMinutes != null ||
+                    string.IsNullOrWhiteSpace(request.ReplacementReason))
+                    throw new ConflictException("Hãy tải lại lịch và ghi lý do phân công người mới hẹn lại với khách.");
+                visit.AffectedAt ??= clock.GetUtcNow();
+                visit.ReviewStatus = "RESCHEDULE_REQUESTED";
+            }
+            else if (SiteVisitLeadTimePolicy.TryCalculateExpectedDepartureAt(visit, out var departure) &&
                 visit.PreparationDurationSeconds is > 0)
                 visit.WorkStartAt = await new Mf01ScheduleRepository(db, clock).ReplacementStartAsync("survey", id,
                     departure, departure.AddSeconds(-(double)visit.PreparationDurationSeconds.Value),
@@ -229,8 +270,9 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
                 Action = "REASSIGNED", ActorId = administratorId, PreviousEmployeeId = previousEngineerId,
                 EmployeeId = engineerId, At = clock.GetUtcNow(), AppointmentAt = appointment, PreviousAt = appointment,
                 Note = Mf01ScheduleRepository.ReplacementNote(request.ReplacementReason, request.ReplacementPreparationMinutes) });
-            await RequireAvailableEngineerAsync(id, engineerId, visit.WorkStartAt ?? appointment,
-                visit.ExpectedReturnAt ?? appointment, true, ct);
+            if (!handoff)
+                await RequireAvailableEngineerAsync(id, engineerId, visit.WorkStartAt ?? appointment,
+                    visit.ExpectedReturnAt ?? appointment, true, ct);
         }
         var formerEngineerId = previousEngineerId ?? currentPreferred;
         if (row.Status == ConsultationStatus.NEEDS_REASSIGNMENT)
@@ -259,7 +301,7 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
                 $"Bạn được phân công tư vấn lại hồ sơ tư vấn #{id}. Hạn phản hồi: {deadline:u}. Mở hồ sơ: {link}", now, ct);
         else
             await WorkflowNotifications.AddForUserAsync(db, engineerId, "Yêu cầu tư vấn được phân công",
-                $"Bạn được phân công xử lý yêu cầu tư vấn #{id}{(adjustment is null ? "" : " (điều chỉnh phương án thuê)")}. Hạn phản hồi: {deadline:u}. Mở hồ sơ: {link}", now, ct, retryEmail: true);
+                $"Bạn được phân công xử lý yêu cầu tư vấn #{id}{(adjustment is null ? "" : " (điều chỉnh phương án thuê)")}. {(handoff ? "Sau khi tiếp nhận, hãy liên hệ khách để hẹn lịch khảo sát mới. " : "")}Hạn phản hồi: {deadline:u}. Mở hồ sơ: {link}", now, ct, retryEmail: true);
         if (previousEngineerId is int previous && previous != engineerId)
             await WorkflowNotifications.AddForUserAsync(db, previous, "Lượt phân công tư vấn đã được hủy",
                 replacingPending

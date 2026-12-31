@@ -48,13 +48,17 @@ public sealed class SensorRepository(AppDbContext db, TimeProvider clock) : ISen
             .Select(x => new SensorTypeResponse(x.Id, x.Code, x.Name, x.Unit, x.Description)).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }
-    private IQueryable<InstallationDeviceSetup> LocatedSetups(bool isAdministrator) =>
+    private IQueryable<InstallationDeviceSetup> LocatedSetups(FarmAccessScope scope) =>
         db.Set<InstallationDeviceSetup>().Where(setup => setup.ReleasedAt == null && setup.StockSerial.ReleasedAt == null &&
             setup.ZoneId != null && setup.Latitude != null && setup.Longitude != null &&
             (db.Set<InstallationStockReport>().Any(report => report.Id == setup.StockSerial.ReportId &&
                 (report.Job.Status == InstallationJobStatus.APPROVED ||
-                 isAdministrator && (report.Job.Status == InstallationJobStatus.AWAITING_RENTAL_BALANCE ||
-                                     report.Job.Status == InstallationJobStatus.AWAITING_CONTRACT_CONFIRMATION))) ||
+                 (report.Job.Status == InstallationJobStatus.AWAITING_RENTAL_BALANCE ||
+                  report.Job.Status == InstallationJobStatus.AWAITING_CONTRACT_CONFIRMATION) &&
+                 (scope.IsAdministrator || report.Job.InstallationRequest.OwnerId == scope.UserId &&
+                    db.Set<InstallationAcceptance>().Where(a => a.JobId == report.Job.Id)
+                        .OrderByDescending(a => a.Id).Select(a => a.Outcome == InstallationAcceptanceOutcome.Accepted)
+                        .FirstOrDefault()))) ||
              db.Set<RentalInstalledSerial>().Any(serial => serial.SetupId == setup.Id &&
                 db.Set<ElectronicRentalZone>().Any(zone => zone.Id == serial.RentalZoneId &&
                     zone.ZoneId == setup.ZoneId && zone.Rental.ActivatedAt != null))));
@@ -64,7 +68,7 @@ public sealed class SensorRepository(AppDbContext db, TimeProvider clock) : ISen
         var now = clock.GetUtcNow();
         // A logical node may carry the coordinates of one of its probes.
         var gateways = from registration in db.GatewaySensorRegistrations
-                       join setup in LocatedSetups(scope.IsAdministrator) on registration.SensorGatewayId equals setup.GatewayId
+                       join setup in LocatedSetups(scope) on registration.SensorGatewayId equals setup.GatewayId
                        where registration.RevokedAt == null && registration.SensorGateway.GatewayType == "SENSOR_GATEWAY"
                        select new { registration.SensorNodeId, setup.ZoneId, setup.Id, setup.StockSerial.Device.DeviceCode,
                            registration.SensorGateway.Name, setup.Latitude, setup.Longitude };
@@ -95,11 +99,11 @@ public sealed class SensorRepository(AppDbContext db, TimeProvider clock) : ISen
                     .FirstOrDefault())).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }
-    public async Task<PagedResult<SensorChannelResponse>> ListChannelsAsync(int nodeId, PageQuery query, bool isAdministrator, CancellationToken ct)
+    public async Task<PagedResult<SensorChannelResponse>> ListChannelsAsync(int nodeId, PageQuery query, FarmAccessScope scope, CancellationToken ct)
     {
         // A single physical sensor may supply several channels on the same gateway.
         var positions = from binding in db.Set<InstallationChannelBinding>()
-                        join setup in LocatedSetups(isAdministrator) on binding.SetupId equals setup.Id
+                        join setup in LocatedSetups(scope) on binding.SetupId equals setup.Id
                         join product in db.Set<InventoryDeviceType>() on setup.StockSerial.Device.ProductId equals product.Id
                         where binding.ReleasedAt == null && setup.SensorNodeId == nodeId && product.DeploymentRole == "SENSOR"
                         select new { binding.SensorChannelId, setup.ZoneId, setup.Id, product.Title, setup.StockSerial.Device.DeviceCode, setup.Latitude, setup.Longitude };

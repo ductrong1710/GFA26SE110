@@ -1821,9 +1821,10 @@ public sealed class SiteVisitTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Mf01_admin_replaces_engineer_before_contact_and_old_session_loses_access(bool affected)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Mf01_admin_replaces_engineer_before_contact_and_old_session_loses_access(bool affected, bool missedDeparture)
     {
         using var engineer = await Login("engineer@example.com");
         using var admin = await Login("admin@example.com");
@@ -1840,13 +1841,27 @@ public sealed class SiteVisitTests : IAsyncLifetime
         await db.SaveChangesAsync();
         if (affected)
         {
+            if (missedDeparture)
+            {
+                visit.WorkStartAt = DateTimeOffset.UtcNow.AddHours(-4);
+                visit.ProposedAt = visit.WorkStartAt.Value.AddHours(3);
+                visit.ExpectedReturnAt = visit.ProposedAt.Value.AddMinutes(visit.SurveyDurationMinutes!.Value)
+                    .AddSeconds((double)visit.ReturnDurationSeconds!.Value);
+                visit.PaymentDeadlineAt = visit.WorkStartAt;
+                visit.Payment.PaidAt = visit.WorkStartAt.Value.AddMinutes(-1);
+            }
             visit.AffectedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync();
         }
+        // Compare the persisted appointment on both sides of reassignment (PostgreSQL stores microseconds).
+        var fixtureAppointment = visit.ProposedAt;
+        await db.Entry(visit).ReloadAsync();
+        Assert.Equal(fixtureAppointment!.Value.UtcTicks / 10, visit.ProposedAt!.Value.UtcTicks / 10);
+        var originalAppointment = visit.ProposedAt;
         var input = new { engineerId = await ConsultationTestAssignment.EngineerIdAsync(next),
             expectedEngineerId = await ConsultationTestAssignment.EngineerIdAsync(engineer),
             expectedScheduleRevision = 1, expectedEventId = 0, replacementReason = "Điều phối trước khi liên hệ",
-            replacementPreparationMinutes = affected ? 30 : (int?)null };
+            replacementPreparationMinutes = affected && !missedDeparture ? 30 : (int?)null };
         if (affected)
         {
             foreach (var client in new[] { admin, engineer })
@@ -1865,9 +1880,16 @@ public sealed class SiteVisitTests : IAsyncLifetime
         using var assignment = await admin.PostAsJsonAsync(lead + "/assign", input);
         Assert.True(assignment.IsSuccessStatusCode, await assignment.Content.ReadAsStringAsync());
         await ConsultationTestAssignment.AcceptAsync(next, lead, assignment);
+        if (missedDeparture)
+        {
+            var detail = await Data(next.GetAsync($"/api/mf01/schedules/survey/{id}"));
+            Assert.True(detail.GetProperty("canReschedule").GetBoolean());
+            Assert.False(detail.GetProperty("canDepart").GetBoolean());
+            Assert.Equal("AFFECTED", detail.GetProperty("scheduleCondition").GetString());
+        }
         await Expect(HttpStatusCode.Forbidden, engineer.PostAsJsonAsync($"/api/mf01/schedules/survey/{id}/confirm",
             new { expectedRevision = 1, expectedEventId = 0, outcome = "DECLINED", note = "Phiên cũ" }));
-        Assert.Equal(visit.ProposedAt, (await db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>().AsNoTracking()
+        Assert.Equal(originalAppointment, (await db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>().AsNoTracking()
             .SingleAsync(p => p.ConsultationId == id)).ProposedAt);
     }
 
