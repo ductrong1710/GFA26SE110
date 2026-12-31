@@ -40,7 +40,7 @@ export const appRoutes = [
   { path: 'installation-requests/:requestId', title: 'Chi tiết yêu cầu lắp đặt', permissions: [P.INSTALLATIONS_VIEW] },
   { path: 'dashboard', title: 'Tổng quan', permissions: [P.DASHBOARD_VIEW] },
   { path: 'consultations', title: 'Tư vấn', permissions: [P.CONSULTATIONS_VIEW] },
-  { path: 'my-consultations', title: 'Yêu cầu tư vấn', permissions: [P.CONSULTATIONS_OWN] },
+  { path: 'my-consultations', title: 'Lịch sử tư vấn', permissions: [P.CONSULTATIONS_OWN] },
   { path: 'my-consultations/new', title: 'Tạo yêu cầu tư vấn cho vườn mới', permissions: [P.CONSULTATIONS_OWN] },
   { path: 'my-consultations/:id', title: 'Chi tiết yêu cầu tư vấn', permissions: [P.CONSULTATIONS_OWN] },
   { path: 'site-visit-calendar', title: 'Lịch công tác', permissions: [P.SITE_VISIT_CALENDAR] },

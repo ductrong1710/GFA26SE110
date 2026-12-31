@@ -34,10 +34,19 @@ export default function OwnerRequestsPage() {
     {history ? <RequestHistory farms={farms} types={types} /> : (
     <div className="owner-requests">
       <div className="owner-requests__choices">
-        {types.map(([key, title, description]) => <button key={key} type="button"
-          aria-pressed={type === key} onClick={() => setType(key)}>
-          <strong>{title}</strong><span>{description}</span>
-        </button>)}
+        <article>
+          <Link className="owner-requests__new" to="/app/my-consultations/new">
+            <strong>Tư vấn vườn mới</strong><span>Gửi thông tin vườn và nhu cầu tư vấn.</span>
+          </Link>
+          <Link className="owner-requests__history" to="/app/my-consultations">Lịch sử tư vấn</Link>
+        </article>
+        {types.map(([key, title, description]) => <article key={key}>
+          <button type="button" aria-pressed={type === key} onClick={() => setType(key)}>
+            <strong>{title}</strong><span>{description}</span>
+          </button>
+          <Link className="owner-requests__history" aria-label={'Xem lịch sử ' + title.toLowerCase()}
+            to={'?history=' + key}>Xem lịch sử</Link>
+        </article>)}
       </div>
       {rental && !farm && <p>Chưa có nông trại để đăng ký thuê.</p>}
       {rental && farm && <div className="owner-requests__fields">

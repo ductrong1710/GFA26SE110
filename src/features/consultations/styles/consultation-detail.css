@@ -1771,3 +1771,17 @@
   .consultation-sections button { flex: 0 0 auto; min-height: 44px; }
 }
 .rental-deposit-retained { padding: .75rem 1rem; border: 1px solid var(--ui-border); border-radius: .5rem; }
+
+.owner-consultation-preview {
+  display: -webkit-box;
+  max-width: 18rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.owner-consultation-content {
+  grid-column: 1 / -1;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

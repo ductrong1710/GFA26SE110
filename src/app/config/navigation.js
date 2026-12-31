@@ -7,7 +7,7 @@ export const navigation = [
   { path: '/app/requests', label: 'Gửi yêu cầu', icon: 'clipboardList', group: 'Workspace', permissions: [P.OWNER_REQUESTS] },
   { path: '/app/uav-services', label: 'Dịch vụ UAV', icon: 'drone', group: 'Operations', permissions: [P.UAV_SERVICES_VIEW] },
   { path: '/app/consultations', label: 'Tư vấn', icon: 'users', group: 'Workspace', permissions: [P.CONSULTATIONS_VIEW] },
-  { path: '/app/my-consultations', label: 'Yêu cầu tư vấn', icon: 'users', group: 'Workspace', permissions: [P.CONSULTATIONS_OWN] },
+  { path: '/app/my-consultations', label: 'Lịch sử tư vấn', icon: 'users', group: 'Workspace', permissions: [P.CONSULTATIONS_OWN] },
   { path: '/app/site-visit-calendar', label: 'Lịch công tác', icon: 'route', group: 'Workspace', permissions: [P.SITE_VISIT_CALENDAR] },
   { path: '/app/survey-verifications', label: 'Kết quả xác minh', icon: 'report', group: 'Workspace', permissions: [P.SURVEY_VERIFICATIONS] },
   { path: '/app/installation-requests', label: 'Yêu cầu lắp đặt', icon: 'mission', group: 'Operations', permissions: [P.INSTALLATIONS_VIEW] },
