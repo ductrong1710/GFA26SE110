@@ -3859,3 +3859,14 @@ Nhân viên chọn DECLINED và ghi lý do. Hệ thống giữ lịch nếu còn
 4. Hướng B. Admin chọn người đủ điều kiện trước khi lịch không còn khả thi. Có thể khai kế hoạch chuẩn bị riêng kèm căn cứ cho người thay thế khi bị ảnh hưởng. Kiểm tra lại thời lượng di chuyển, lịch và điều kiện tiếp nhận. Không lấy xác nhận đã chuẩn bị của người cũ. Lắp đặt vẫn giữ người chịu trách nhiệm cho tới khi tiếp nhận thành công. Khi từ chối hoặc hết hạn, chọn lại nếu còn khả thi. Không đổi người trên chuyến đã đi.
 5. Ngoại lệ. Khách từ chối thì ghi lý do và báo Admin. Xung đột ngày công tác, thay đổi phiên bản, thiếu quyền, thiếu thiết bị hoặc không đủ hạn hợp đồng thì không được vượt điều kiện tương ứng. Không tự hủy, hoàn tiền hay tạo lại giao dịch. Khách đã trả phí thuê bổ sung nhưng không gia hạn nằm ngoài RS-01 và RS-02.
 6. **TESTED** SiteVisitRoutePolicyTests, SiteVisitTests, PaidInstallationWorkflowTests và RentalRetrievalTests kiểm tra biên giờ, quyền, ca qua đêm, tiếp nhận, tranh chấp và bảo toàn dữ liệu trên PostgreSQL tạm. **PENDING** UI, tải lớn và xác minh bàn giao vật lý.
+
+### MF01-UC-032 · Điều phối lịch trước khi đi trên giao diện
+
+**IMPLEMENTED FE · RS-02.** Áp dụng cùng MF01-UC-031 cho Admin và người được giao khảo sát, lắp đặt hoặc thu hồi. Điều kiện đầu vào là hồ sơ có lịch MF01 trong phạm vi tài khoản.
+
+1. Mở danh sách nghiệp vụ. Lọc theo tình trạng chính hoặc việc cần xử lý. Dùng Chi tiết để kiểm tra giờ Việt Nam, các cảnh báo, người phụ trách và lịch sử. Nhãn lịch tách khỏi trạng thái hồ sơ. Không cộng cảnh báo phụ lần thứ hai.
+2. Trước khi đi, nhân viên có quyền hẹn lại chọn kết quả liên hệ. Khi khách đồng ý, chọn ngày giờ, xem trước rồi xác nhận. Nếu cả hai lịch cùng ngày hiện tại ở Việt Nam, có thể nhập số phút chuẩn bị còn lại, nguyên không âm, trong định mức. Để trống tính đủ, nhập 0 khi đã chuẩn bị xong. Khi khách từ chối, nhập lý do thay cho giờ mới. Ghi chú tối đa 1000 ký tự. Không thêm bước duyệt hoặc thu phí.
+3. Admin có thể yêu cầu liên hệ khách hoặc chọn Phân công lại theo quyền riêng. Giữ giờ hẹn và kiểm tra thời gian người mới với máy chủ. Khi phải lập kế hoạch thay thế, nhập thời gian chuẩn bị của người mới và lý do. Không sao chép số phút còn lại của người cũ.
+4. Khi lưu thành công, tải lại lịch, quyền và lịch sử. Cảnh báo mới ưu tiên trước nhãn đã chốt. Không cấp lại thiết bị do đổi giờ. Nếu lịch thay đổi đồng thời, bỏ bản xem trước, tải lại và yêu cầu kiểm tra trước khi thao tác lại. Nếu mất quyền, đóng thao tác và tải lại phạm vi hiện hành. Khi máy chủ từ chối vì trùng lịch, thiếu thời gian, biên nhận hoặc hợp đồng, không tự chuyển sang luồng khác.
+
+Bằng chứng kiểm thử FE nằm trong `tests/mf01-schedule.test.jsx`, `e2e/affected-site-visit.spec.js` và `e2e/rs02-return-visit-scheduling.spec.js`.

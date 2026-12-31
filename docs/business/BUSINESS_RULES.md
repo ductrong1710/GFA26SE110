@@ -1495,3 +1495,7 @@ Admin quản lý thông tin doanh nghiệp, tỷ lệ và điều khoản tại 
 1. Trễ xuất phát tính từ sau giờ đi dự kiến đến trước giờ hẹn. Không bắt buộc Admin xử lý. Đến giờ hẹn mà chưa đi phải hẹn lại trước khi đi. Cảnh báo mới ưu tiên hơn nhãn đã chốt. Cùng công việc có cùng tình trạng, bộ đếm cần xử lý và thao tác phụ thuộc vai trò. Xem bảng năm mã trong API RS-01.2.
 2. Mỗi người một chuyến hiện trường trên mỗi ngày Việt Nam bị chiếm. Chuyến qua ngày chỉ làm ảnh hưởng những ngày có căn cứ. Cho lập lại kế hoạch tương lai khi đang đi, giữ khóa xuất phát. Xác nhận chuẩn bị chỉ dùng cho cùng người và nhiệm vụ trong ngày hiện tại. Mặc định tính đủ. Điều phối lịch bị ảnh hưởng dựa trên kế hoạch người thay thế và hạn tiếp nhận còn hiệu lực.
 3. Không thay đổi SLA, bảo vệ kho, hiệu lực hợp đồng hay biên nhận. M5 đã trả phí nhưng không gia hạn nằm ngoài phạm vi. Không có quyết định xử lý phí mới.
+
+### MF01 · Điều phối trước khi đi trên FE (MF01-UC-032)
+
+Cùng một lịch dùng tình trạng chính từ máy chủ cho mọi người có quyền xem. Bộ đếm cần xử lý và quyền thao tác phụ thuộc từng tài khoản. Màu và đồng hồ không cấp quyền. Chỉ ghi bằng phiên bản đã xem, không gửi lại lệnh khi xung đột. Giữ nguyên ràng buộc biên nhận, hợp đồng, trách nhiệm kho và serial theo MF01-UC-031.
