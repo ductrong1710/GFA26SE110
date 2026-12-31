@@ -16,7 +16,11 @@
 .mf-badge { display: inline-flex; gap: 5px; align-items: center; border-radius: 14px; padding: 4px 9px;
   background: #fff3db; color: #b45309; font-size: 13px; line-height: 1.4; font-weight: 600; white-space: normal; }
 .mf-badge[data-condition=AFFECTED] { background: #fdece9; color: #b42318; }
-.mf-badge[data-condition=RESCHEDULED] { background: #e8f4ed; color: #166534; }
+.mf-badge[data-condition=AT_RISK] { background: #fff0df; color: #a54108; }
+.mf-badge[data-condition=OVERDUE] { background: #fce7f1; color: #99104b; }
+.mf-badge[data-condition=WAITING_RESCHEDULE] { background: #f2ebff; color: #6931a8; }
+.mf-badge[data-condition=PENDING_REVIEW] { background: #fff5cd; color: #795400; }
+.mf-badge[data-condition=RESCHEDULED] { background: #def6f6; color: #086568; }
 .mf-schedule summary { cursor: pointer; color: #146449; font-weight: 600; }
 .mf-schedule li { overflow-wrap: anywhere; margin: 6px 0; }
 .mf-form { display: grid; gap: 14px; padding: 16px; }

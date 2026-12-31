@@ -237,7 +237,8 @@ export function SchedulePanel({ schedule: s, reload, employee, children }) {
 
 export function ScheduleQueue({ kind, rows, reload, children, tabs }) {
   const [params, setParams] = useSearchParams()
-  const condition = !tabs && Object.hasOwn(labels, params.get('condition')) ? params.get('condition') : ''
+  const options = Object.entries(labels).filter(([code]) => kind !== 'installation' || code !== 'PENDING_REVIEW')
+  const condition = !tabs && options.some(([code]) => code === params.get('condition')) ? params.get('condition') : ''
   const action = params.get('needsAction') === 'true'
   const active = Boolean(action || condition)
   const page = Math.max(1, parseInt(params.get('schedulePage'), 10) || 1)
@@ -263,7 +264,7 @@ export function ScheduleQueue({ kind, rows, reload, children, tabs }) {
         onClick={() => update({ needsAction: !action })}>Cần xử lý lịch ({data?.needsActionCount ?? '—'})</button>
       <select aria-label="Tình trạng lịch" value={condition} onChange={e => update({ condition: e.target.value })}>
         <option value="">Tất cả tình trạng lịch</option>
-        {Object.entries(labels).map(([code, label]) => <option key={code} value={code}>{label} ({data?.counts?.[code] ?? '—'})</option>)}
+        {options.map(([code, label]) => <option key={code} value={code}>{label} ({data?.counts?.[code] ?? '—'})</option>)}
       </select>
       {active && <button type="button" className={button} onClick={() => update({ needsAction: false, condition: '' })}>Bỏ lọc lịch</button>}
       {result.error && <button type="button" className={button} onClick={result.reload}>Tải lại lịch</button>}

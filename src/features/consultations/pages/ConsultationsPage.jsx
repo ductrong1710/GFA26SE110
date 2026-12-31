@@ -8,7 +8,7 @@ import { useApiQuery } from '../../../shared/hooks/useApiQuery'
 import Icon from '../../../shared/components/Icon'
 import { useAuth } from '../../../app/providers/AuthContext'
 import { PERMISSIONS as P } from '../../../app/config/permissions'
-import { DataTable, EmptyState, PageHeader, TablePagination } from '../../../shared/ui'
+import { DataTable, EmptyState, PageHeader, StatusBadge, TablePagination } from '../../../shared/ui'
 import { displayVietnameseTime as displayTime } from '../../../shared/utils/display'
 import '../../../shared/styles/management.css'
 import '../styles/consultation-detail.css'
@@ -196,7 +196,9 @@ function ConsultationListDetailLink({ id }) {
 }
 
 function ConsultationListStatus({ status, label = statusLabels[status] ?? 'Không xác định' }) {
-  const tone = status === 'IN_PROGRESS' ? 'info' : ['Pending', 'Returned', 'NEW', 'NEEDS_REASSIGNMENT', 'PENDING_ACCEPTANCE'].includes(status) ? 'warning'
-    : ['COMPLETED', 'SURVEY_COMPLETED', 'Approved'].includes(status) ? 'success' : 'neutral'
-  return <span className="consultation-list-status" data-status={status} data-tone={tone}><span>{label}</span></span>
+  const tone = ['COMPLETED', 'SURVEY_COMPLETED', 'Approved'].includes(status) ? 'success'
+    : ['CANCELLED', 'Returned', 'NEEDS_REASSIGNMENT'].includes(status) ? 'danger'
+    : ['NEW', 'PENDING_ACCEPTANCE', 'Pending', 'WAITING_DEPARTURE', 'WAITING_RETURN', 'UNINITIALIZED'].includes(status) ? 'warning'
+    : 'info'
+  return <StatusBadge status={status} label={label} tone={tone} />
 }

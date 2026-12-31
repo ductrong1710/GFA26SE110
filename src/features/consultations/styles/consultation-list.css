@@ -221,29 +221,6 @@
 
 .consultation-list-unassigned { color: var(--ui-muted); }
 
-.consultation-list-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--ui-muted);
-}
-
-.consultation-list-status::before {
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border-radius: 50%;
-  background: #8a948d;
-  content: "";
-}
-
-.consultation-list-status[data-tone="info"] { color: #1759a7; }
-.consultation-list-status[data-tone="info"]::before { background: #246aca; }
-.consultation-list-status[data-tone="warning"] { color: #8a5a00; }
-.consultation-list-status[data-tone="warning"]::before { background: #c58a16; }
-.consultation-list-status[data-tone="success"] { color: #176b4d; }
-.consultation-list-status[data-tone="success"]::before { background: #27805f; }
-
 @container (max-width: 420px) {
   .consultation-list-toolbar { flex-wrap: wrap; gap: 8px; }
   .consultation-list-page .consultation-list-search { flex-basis: 100%; }

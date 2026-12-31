@@ -106,3 +106,12 @@ it('does not repeat confirmation after another employee commits first', async ()
   expect(call.mock.calls[1][1].retry).toBe(false)
   expect(screen.queryByRole('dialog')).toBeNull()
 })
+
+it.each([
+  ['AFFECTED', 'Lịch bị ảnh hưởng'], ['AT_RISK', 'Trễ giờ xuất phát'],
+  ['OVERDUE', 'Quá giờ hẹn'], ['WAITING_RESCHEDULE', 'Chờ hẹn lại'],
+  ['PENDING_REVIEW', 'Chờ duyệt'], ['RESCHEDULED', 'Đã chốt lịch mới'],
+])('renders the condition and its color selector for %s', (code, label) => {
+  render(<ScheduleBadge schedule={{ scheduleCondition: code }} />)
+  expect(screen.getByText(label).dataset.condition).toBe(code)
+})

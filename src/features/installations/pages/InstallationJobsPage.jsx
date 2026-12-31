@@ -39,6 +39,15 @@ const labels = { ...acceptanceLabels, STOCK_REVIEW: 'Chờ duyệt xuất kho', 
   AWAITING_RENTAL_BALANCE: 'Đã nghiệm thu lắp đặt',
   ASSIGNED: 'Đã phân công', IN_PROGRESS: 'Đang lắp đặt', REPORT_SUBMITTED: 'Đã gửi báo cáo',
   OWNER_CONFIRMED: 'Khách hàng đã xác nhận', APPROVED: 'Đã nghiệm thu', REWORK: 'Cần chỉnh sửa' }
+function JobStatus({ status }) {
+  const tone = ['APPROVED', 'AWAITING_RENTAL_BALANCE', 'OWNER_CONFIRMED'].includes(status) ? 'success'
+    : ['DECLINED', 'ACCEPTANCE_EXPIRED', 'REWORK', 'AWAITING_ACCEPTANCE_RESOLUTION'].includes(status) ? 'danger'
+    : ['PENDING_ACCEPTANCE', 'ACCEPTED', 'STOCK_REVIEW', 'WAITING_SUPPLEMENT', 'REPORT_SUBMITTED',
+      'AWAITING_CUSTOMER_ACCEPTANCE', 'AWAITING_CONTRACT_CONFIRMATION'].includes(status) ? 'warning'
+    : 'info'
+  return <StatusBadge status={status} label={labels[status]} tone={tone} />
+}
+
 const jobGroups = { IN_FLIGHT: 'Đang thực hiện', NEEDS_ACTION: 'Cần xử lý', HANDED_OFF: 'Đã chuyển bước' }
 const jobRoute = '/app/installation-jobs'
 const installationSteps = ['Tiếp nhận nhiệm vụ', 'Chuẩn bị và nhận thiết bị', 'Công tác tại nông trại', 'Lắp đặt, cấu hình và kiểm thử', 'Bàn giao, nghiệm thu và hoàn tất']
@@ -105,7 +114,7 @@ export default function InstallationJobsPage() {
         { key: 'id', header: 'Mã nhiệm vụ', render: value => '#' + value },
         { key: 'customerName', header: 'Khách hàng' }, { key: 'farmName', header: 'Trang trại', render: (value, row) => row.zoneExpansionId ? <>{value}<br /><small>Thuê cho khu vực mới</small></> : value },
         { key: 'scheduledAt', header: 'Lịch lắp đặt', render: displayVietnameseTime },
-        { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={labels[value]} /> },
+        { key: 'status', header: 'Trạng thái', render: value => <JobStatus status={value} /> },
         { key: 'schedule', header: 'Tình trạng lịch', render: s => <ScheduleBadge schedule={s} /> },
         { key: 'action', header: 'Thao tác', render: (_, row) => <div className="mf-actions"><DetailAction
           to={jobRoute + '/' + row.id + (params.size ? '?' + params : '')} /><Reassign schedule={row.schedule} reload={query.reload} /></div> },
@@ -230,7 +239,7 @@ function InstallationJobDetail({ jobId }) {
         <div><p>Khách hàng</p><strong>{selected.survey?.customerName || 'Chưa cung cấp'}</strong></div>
         <div><p>Kỹ thuật viên</p><strong>{technician}</strong></div>
         <div><p>Lịch lắp đặt</p><strong>{displayVietnameseTime(selected.scheduledAt)}</strong></div>
-        <StatusBadge status={selected.status} label={labels[selected.status]} />
+        <JobStatus status={selected.status} />
       </header>}
       {!selected && <PageHeader title="Chi tiết công việc lắp đặt" />}
       {query.loading ? <div role="status" aria-label="Đang tải nhiệm vụ"><Skeleton active /></div>
