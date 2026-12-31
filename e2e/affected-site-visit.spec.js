@@ -4,17 +4,18 @@ import { expect, test as base } from '@playwright/test'
 
 const test = base.extend({
   openAs: async ({ browser, baseURL }, provideFixture) => {
-    const pages = []
+    const contexts = []
     try {
       await provideFixture(async (account, path) => {
-        const page = await browser.newPage({ baseURL })
-        pages.push(page)
+        const context = await browser.newContext({ baseURL })
+        contexts.push(context)
+        const page = await context.newPage()
         await page.addInitScript(session => localStorage.setItem('smartfarm.api.session', JSON.stringify(session)), account)
         await page.goto(path)
         return page
       })
     } finally {
-      await Promise.all(pages.map(page => page.close()))
+      await Promise.all(contexts.map(context => context.close()))
     }
   },
 })
@@ -133,7 +134,7 @@ async function setup(request, code, finishReturn = false, pending = false) {
 async function expectReassignmentUnavailable(page) {
   await page.bringToFront()
   await page.getByRole('button', { name: 'Tổng quan hồ sơ', exact: true }).click({ timeout: 45000 })
-  await expect(page.getByRole('button', { name: /^Phân công(?: lại)?(?: AE)?$/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Phân công(?: lại)?(?: AE)?$/, disabled: false })).toHaveCount(0)
 }
 
 async function requestReschedule(openAs, fixture) {
@@ -398,20 +399,23 @@ async function capture(page, role, anchor) {
   }
 }
 
-test('Admin opens the action queue and reassigns an affected paid survey from the list', async ({ openAs, request }) => {
+test('Admin opens the action queue and reassigns an affected paid survey through its detail page', async ({ openAs, request }) => {
   const f = await verifiedVisit(request, 'dispatch')
   const page = await openAs(f.admin, '/app/consultations')
   await page.getByRole('tab', { name: /Cần xử lý lịch/ }).click()
   await expect(page.getByLabel('Tình trạng lịch', { exact: true })).toHaveCount(0)
   const row = page.locator('.mf-queue article').filter({ hasText: 'Khảo sát #' + f.target.id })
   await expect(row.getByText('Chi tiết')).toBeVisible()
-  await expect(row.getByText('Phân công lại')).toBeVisible()
+  await expect(row.getByText('Phân công lại')).toHaveCount(0)
   await capture(page, 'admin', page.locator('.mf-queue article').first())
-  await row.getByText('Phân công lại').click()
+  await row.getByText('Chi tiết').click()
+  await expect(page).toHaveURL(new RegExp('/consultations/' + f.target.id + '$'))
+  await page.getByRole('button', { name: 'Phân công lại', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('radio', { name: /dispatch replacement/ }).check()
   await dialog.getByLabel('Chuẩn bị của người mới (phút)').fill('30')
   await dialog.getByLabel('Lý do phân công lại').fill('Đã kiểm tra thời gian')
+  await capture(page, 'admin-assign', dialog)
   await dialog.getByRole('button', { name: 'Phân công', exact: true }).click()
   await expect.poll(async () => (await f.call(f.target.path, f.admin)).engineerId).toBe(f.replacement.user.id)
   expect(f.paymentRows()).toBe('1|0')
@@ -429,16 +433,62 @@ test('Engineer previews, confirms and declines a second change without losing th
   await dialog.getByLabel('Ngày giờ hẹn mới').fill(new Date(Date.parse(f.date(72)) + 7 * hour).toISOString().slice(0,16))
   await dialog.getByText('Xem trước lịch').click()
   await expect(dialog.getByText('Xác nhận lịch mới')).toBeVisible()
+  await capture(page, 'ae-preview', dialog)
   expect((await f.current()).revision).toBe(1)
   await dialog.getByText('Xác nhận lịch mới').click()
   await expect(panel.getByText(/Đã chốt lịch mới/)).toBeVisible()
+  await capture(page, 'confirmed', panel)
   await panel.getByText('Hẹn lại lịch', { exact: true }).click()
   await dialog.getByLabel('Kết quả liên hệ').selectOption('DECLINED')
   await expect(dialog.getByText('Ghi nhận từ chối')).toBeDisabled()
   await dialog.getByLabel('Lý do khách từ chối').fill('Khách muốn giữ nguyên lịch mới')
+  await capture(page, 'declined', dialog)
   await dialog.getByText('Ghi nhận từ chối').click()
   await panel.getByText('Lịch sử hẹn và phân công').click()
   await expect(panel.getByText('Khách muốn giữ nguyên lịch mới')).toBeVisible()
+  await capture(page, 'history', panel)
   expect((await f.current()).payment.reference).toBe(f.receipt.reference)
   expect(f.paymentRows()).toBe('1|0')
+})
+
+test('Two engineer tabs confirm the same preview only once and reload after conflict', async ({ openAs, request }) => {
+  const f = await verifiedVisit(request, 'two-tabs')
+  const first = await openAs(f.original, f.target.url)
+  const second = await first.context().newPage()
+  await second.goto(f.target.url)
+  const endpoint = '/api' + f.schedule + '/confirm'
+  const writes = []
+  for (const page of [first, second]) {
+    page.on('request', req => { if (req.url().endsWith(endpoint)) writes.push(req.postDataJSON()) })
+    await page.getByRole('button', { name: 'Hẹn lại lịch', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Ngày giờ hẹn mới').fill(new Date(Date.parse(f.date(72)) + 7 * hour).toISOString().slice(0, 16))
+    await dialog.getByText('Xem trước lịch').click()
+    await expect(dialog.getByText('Xác nhận lịch mới')).toBeEnabled()
+  }
+  // Hold one real request until the other tab commits the same revision.
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  await second.route('**' + endpoint, async route => { await gate; await route.continue() }, { times: 1 })
+  const pending = second.waitForRequest(req => req.url().endsWith(endpoint))
+  const conflict = second.waitForResponse(res => res.url().endsWith(endpoint))
+  await second.getByText('Xác nhận lịch mới', { exact: true }).click()
+  try {
+    await pending
+    const saved = first.waitForResponse(res => res.url().endsWith(endpoint))
+    await first.getByText('Xác nhận lịch mới', { exact: true }).click()
+    expect((await saved).ok()).toBe(true)
+  } finally { release() }
+  expect((await conflict).status()).toBe(409)
+  await expect(second.getByText(/Lịch hoặc phân công đã thay đổi/).first()).toBeVisible()
+  for (const width of [1440, 390]) {
+    await second.setViewportSize({ width, height: 940 })
+    await second.screenshot({ path: '.local/rs23-conflict-' + width + '.png' })
+  }
+  await expect(second.getByText(/Đã chốt lịch mới/).first()).toBeVisible()
+  expect(writes).toHaveLength(2)
+  expect(writes[0]).toEqual(writes[1])
+  expect((await f.current()).revision).toBe(2)
+  expect(f.paymentRows()).toBe('1|0')
+  await second.close()
 })

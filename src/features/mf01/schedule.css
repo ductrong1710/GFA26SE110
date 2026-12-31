@@ -23,11 +23,11 @@
 .mf-badge[data-condition=RESCHEDULED] { background: #def6f6; color: #086568; }
 .mf-schedule summary { cursor: pointer; color: #146449; font-weight: 600; }
 .mf-schedule li { overflow-wrap: anywhere; margin: 6px 0; }
-.mf-form { display: grid; gap: 14px; padding: 16px; }
+.mf-form { display: grid; grid-template-columns: minmax(0, 1fr); white-space: normal; gap: 14px; padding: 16px; }
 .mf-form label { display: grid; gap: 5px; }
 .mf-form .mf-controls { justify-content: flex-end; }
 .mf-form [role=alert] { color: #b42318; }
-.mf-actions > * { white-space: nowrap; }
+.mf-actions > :is(button, a) { white-space: nowrap; }
 .mf-queue { min-width: 0; }
 .mf-actions .app-ui-button, .mf-filters .app-ui-button, .mf-schedule .app-ui-button {
   display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 7px 12px;

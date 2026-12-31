@@ -68,6 +68,11 @@ test('Technician moves the same supplemental installation trip and keeps issued 
   const newTime = new Date(Date.parse(before.scheduledAt) + 31 * 3600000).toISOString().slice(0, 16)
   await dialog.getByLabel('Ngày giờ hẹn mới').fill(newTime)
   await dialog.getByText('Xem trước lịch').click()
+  await expect(dialog.getByText('Xác nhận lịch mới')).toBeVisible()
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 940 })
+    await page.screenshot({ path: '.local/rs23-ktv-preview-' + width + '.png' })
+  }
   await dialog.getByText('Xác nhận lịch mới').click()
   await expect(panel.getByText(/Đã chốt lịch mới/)).toBeVisible()
   const after = await read(job)
@@ -77,4 +82,15 @@ test('Technician moves the same supplemental installation trip and keeps issued 
   expect(await inventory()).toEqual(issued)
   expect((await read(field)).trips.map(t => t.number)).toEqual([1, 2])
   await page.close()
+  const admin = await open(adminAccount)
+  await admin.goto('/app' + job)
+  await admin.getByRole('region', { name: 'Điều phối lịch hẹn' }).getByRole('button', { name: 'Phân công lại', exact: true }).click()
+  const assignment = admin.getByRole('dialog', { name: 'Phân công lại kỹ thuật viên' })
+  await expect(assignment).toBeVisible()
+  for (const width of [1440, 390]) {
+    await admin.setViewportSize({ width, height: 940 })
+    expect(await assignment.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await admin.screenshot({ path: '.local/rs23-ktv-assign-' + width + '.png' })
+  }
+  await admin.close()
 })

@@ -12,7 +12,7 @@
   .visit-route-layout { --visit-route-field-inset: 18px; }
 }
 .visit-route-map { position: relative; isolation: isolate; min-width: 0; }
-.visit-route-map__canvas { height: clamp(500px, 66vh, 600px); border-radius: .5rem; border: 1px solid var(--ui-border); background: var(--ui-subtle); }
+.visit-route-map__canvas { isolation: isolate; height: clamp(500px, 66vh, 600px); border-radius: .5rem; border: 1px solid var(--ui-border); background: var(--ui-subtle); }
 .visit-route-map__route-label { font-weight: 700; color: #1553a1; pointer-events: none; }
 .leaflet-tooltip.visit-route-map__route-label--compact {
   padding: 4px 8px;
