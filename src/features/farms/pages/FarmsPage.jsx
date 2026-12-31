@@ -19,7 +19,39 @@ import { ZoneExpansionLinks } from '../../rentals/components/ZoneExpansionLinks.
 import InstallationAcceptanceTile from '../../installations/components/InstallationAcceptanceTile'
 import '../../../shared/styles/admin-workspace.css'
 import { farmListCrumb } from '../utils/farmNavigation'
-import { resolveSelectedZone } from '../utils/farmSelection.js'
+
+function IncidentActions({ farm, zones, zone, devices, onSelect }) {
+  const farmLink = <Link className="app-ui-button" to={'/app/device-incidents/new?farmId=' + farm.id}>Báo sự cố tại nông trại</Link>
+  if (!zones.length) return farmLink
+  const tabs = zones.length === 1 && zone ? zones : [{ id: '', name: 'Toàn nông trại' }, ...zones]
+  const selected = zone ?? tabs[0]
+  const count = devices.filter(item => !item.unlocatedChannels && item.zoneId === selected.id).length
+  function move(event, index) {
+    const positions = { ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1 }
+    if (!Object.hasOwn(positions, event.key)) return
+    event.preventDefault()
+    const next = tabs[positions[event.key]]
+    onSelect(next.id)
+    event.currentTarget.parentElement.children[positions[event.key]].focus()
+  }
+  return <>
+    <div className="farm-zone-tabs" role="tablist" aria-label="Chọn Zone để xem dữ liệu">
+      {tabs.map((item, index) => <button key={item.id} type="button" role="tab" className="farm-zone-tabs__item"
+        id={'farm-zone-tab-' + item.id} aria-controls={'farm-zone-panel-' + item.id}
+        aria-selected={item === selected} tabIndex={item === selected ? 0 : -1}
+        onKeyDown={event => move(event, index)} onClick={() => onSelect(item.id)}>{item.name}</button>)}
+    </div>
+    {tabs.map(item => <div key={item.id} role="tabpanel" hidden={item !== selected}
+      id={'farm-zone-panel-' + item.id} aria-labelledby={'farm-zone-tab-' + item.id}>
+      {item === selected && <div className="farm-owner-actions" style={{ alignItems: 'center', marginBottom: 16 }}>
+        {zone && <h4>{zone.name} · {count} thiết bị</h4>}
+        {zone && <Link className="app-ui-button app-ui-button--primary"
+          to={'/app/device-incidents/new?farmId=' + farm.id + '&zoneId=' + zone.id}>Báo sự cố tại khu vực</Link>}
+        {farmLink}
+      </div>}
+    </div>)}
+  </>
+}
 
 export default function FarmsPage() {
   const { currentFarm, selectFarm, farmWorkspace, changeFarmRecord } = useOutletContext()
@@ -31,7 +63,9 @@ export default function FarmsPage() {
   const selectedFarmId = searchParams.has('farmId') ? requestedFarmId : administrator ? null : currentFarm.id
   const farm = farms.find(({ id }) => id === selectedFarmId)
   const farmZones = useMemo(() => zones.filter(({ farmId }) => farmId === farm?.id), [zones, farm?.id])
-  const zone = resolveSelectedZone(farmZones, null, searchParams.get('zoneId'), searchParams.has('zoneId'))
+  const zone = searchParams.has('zoneId')
+    ? farmZones.find(item => item.id === Number(searchParams.get('zoneId')))
+    : farmZones.length === 1 ? farmZones[0] : null
   useEffect(() => {
     if (searchParams.has('farmId') && farm && farm.id !== currentFarm.id) selectFarm(farm.id)
   }, [searchParams, farm, currentFarm.id, selectFarm])
@@ -52,6 +86,7 @@ export default function FarmsPage() {
     ...(analyticsQuery.range ?? ANALYTICS_DEFAULT_RANGE), farmId: farm.id, zoneId: '', typeId: '',
   }) : null, [analyticsQuery.data, analyticsQuery.range, farmWorkspace, farm])
   const latestByChannel = useMemo(() => new Map((analytics?.latest ?? []).map(reading => [reading.sensorChannelId, reading])), [analytics?.latest])
+  const view = farm && operationalView(farm, farmZones, { ...analyticsQuery.data, sensorNodes: farmNodes }, sensors, latestByChannel)
   const pageSize = 8
   const totalPages = Math.max(1, Math.ceil(farms.length / pageSize))
   const page = Math.min(positiveRouteNumber(searchParams.get('page'), 1), totalPages)
@@ -93,13 +128,14 @@ export default function FarmsPage() {
           <div><span>Ranh giới</span><strong>{farm.boundaryReference ? 'Đang tham khảo' : farm.boundary ? 'Đã ghi nhận' : 'Chưa ghi nhận'}</strong></div>
         </div>
         {farm.boundaryReference && <p className="farm-boundary-note">Ranh giới khảo sát chỉ mang tính tham khảo, chưa được kích hoạt.</p>}
-        {can(PERMISSIONS.INCIDENTS_CREATE) && farm.isActive && <Link to={'/app/device-incidents/new?farmId=' + farm.id}>Báo sự cố tại nông trại</Link>}
+        {can(PERMISSIONS.INCIDENTS_CREATE) && farm.isActive &&
+          <IncidentActions farm={farm} zones={farmZones} zone={zone} devices={view.devices} onSelect={handleZoneSelect} />}
         <FarmLiveOverview key={farm.id}
-          view={operationalView(farm, farmZones, { ...analyticsQuery.data, sensorNodes: farmNodes }, sensors, latestByChannel)}
+          view={view}
           query={analyticsQuery} selectedZone={searchParams.has('zoneId') ? String(zone?.id ?? '') : ''}
           onSelect={handleZoneSelect} />
-        {!administrator && can(PERMISSIONS.RENTAL_SUPPLEMENTS) && zone &&
-          (farmZones.length === 1 || searchParams.has('zoneId')
+        {!administrator && can(PERMISSIONS.RENTAL_SUPPLEMENTS) && farmZones.length > 0 &&
+          (zone
             ? <div className="farm-owner-actions"><RentalSupplementZoneAction key={zone.id} zoneId={zone.id} /></div>
             : <p>Chọn một khu vực trong Phạm vi hiển thị để kiểm tra điều kiện thuê thêm thiết bị.</p>)}
       </SectionCard>
