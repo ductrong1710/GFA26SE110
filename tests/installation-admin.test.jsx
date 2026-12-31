@@ -139,6 +139,7 @@ it('opens exactly the acceptance round from the Admin list without offering conf
     round: { id: 8, outcome: 'Disputed', reportRevision: 7, serialIds: [] }, history: [{ id: 8, outcome: 'Disputed' }],
     installationImages: [], complaintImages: [] })
   show('/app/installation-acceptances?status=Disputed&page=2')
+  expect(screen.queryByRole('columnheader', { name: 'Xử lý phản ánh' })).toBeNull()
   expect(within(screen.getByLabelText('Trạng thái')).getAllByRole('option')).toHaveLength(4)
   fireEvent.click(await screen.findByRole('link', { name: 'Xem chi tiết' }))
   expect(await screen.findByRole('button', { name: 'Xử lý phản ánh' })).toBeTruthy()

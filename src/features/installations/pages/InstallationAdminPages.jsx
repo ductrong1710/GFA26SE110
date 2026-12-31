@@ -13,7 +13,6 @@ const acceptanceList = '/app/installation-acceptances'
 const reportApi = '/api/admin/installation-reports'
 const reports = { PENDING: 'Chờ duyệt', APPROVED: 'Đã duyệt', RETURNED: 'Đã trả lại' }
 const outcomes = { Open: 'Chờ khách hàng', Disputed: 'Có phản ánh', Accepted: 'Đã nghiệm thu' }
-const modes = { Remote: 'Xử lý từ xa', OnSite: 'Xử lý tại trang trại' }
 const button = 'app-ui-button'
 const reportPath = (jobId, reportId) => reportList + '/' + jobId + '/' + reportId
 const approval = value => value == null ? 'PENDING' : value ? 'APPROVED' : 'RETURNED'
@@ -94,7 +93,6 @@ export function InstallationAcceptanceAdminListPage() {
       { key: 'id', header: 'Lượt nghiệm thu', render: (id, row) => '#' + id + ' · Báo cáo phiên bản ' + row.reportRevision },
       { key: 'openedAt', header: 'Gửi nghiệm thu', render: time },
       { key: 'outcome', header: 'Trạng thái', render: value => <StatusBadge status={value} label={outcomes[value]} /> },
-      { key: 'resolution', header: 'Xử lý phản ánh', render: (value, row) => row.outcome === 'Disputed' ? modes[value] ?? 'Chưa xử lý' : '—' },
       { key: 'action', header: 'Thao tác', render: (_, row) => {
         const detail = new URLSearchParams(params)
         detail.set('round', row.id)

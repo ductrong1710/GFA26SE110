@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { siteVisitWorkLabels as labels } from '../constants/consultationStatus'
 import { api } from '../../../shared/api'
 import { displayVietnameseTime } from '../../../shared/utils/display'
 import { actualDuration, appointmentCountdown, arrivalTiming, departureTone, formatElapsed, formatEstimatedDuration } from '../utils/siteVisitTime'
@@ -7,16 +8,6 @@ import ManagementDialog from '../../../shared/components/ManagementDialog'
 import { SectionCard, StatusBadge } from '../../../shared/ui'
 import Icon from '../../../shared/components/Icon'
 
-const labels = {
-  WAITING_DEPARTURE: 'Chờ xuất phát',
-  ARRIVED: 'Đã đến, chờ khảo sát',
-  UNINITIALIZED: 'Chưa sẵn sàng',
-  TRAVELING: 'Đang di chuyển',
-  SURVEYING: 'Đang khảo sát',
-  WAITING_RETURN: 'Chờ quay về công ty',
-  RETURNING: 'Đang quay về công ty',
-  COMPLETED: 'Đã hoàn thành công tác',
-}
 const monotonicNow = () => globalThis.performance?.now?.() ?? Date.now()
 
 const journeyActions = {

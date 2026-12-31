@@ -12,7 +12,7 @@ import { displayVietnameseTime as displayTime } from '../../../shared/utils/disp
 import '../../../shared/styles/management.css'
 import '../styles/consultation-detail.css'
 import '../styles/consultation-list.css'
-import { assignmentRefreshInterval, consultationFilters, statusLabels } from '../constants/consultationStatus.js'
+import { assignmentRefreshInterval, consultationFilters, siteVisitWorkLabels, statusLabels } from '../constants/consultationStatus.js'
 
 export { ConsultationDetailPage } from './ConsultationDetailPage.jsx'
 
@@ -63,7 +63,7 @@ export default function ConsultationsPage() {
     api.request('/api/consultations', {
       query: { ...consultationFilters[activeFilter].query, page, ...(admin && term && { search: term }) },
       signal,
-    }), true, assignmentRefreshInterval)
+    }), true, assignmentRefreshInterval, { keepDataOnReload: true })
   const pagination = query.data?.pagination
   const footer = pagination?.totalItems > 0 && <TablePagination page={page} totalPages={pagination.totalPages}
     pageSize={pagination.pageSize} totalItems={pagination.totalItems} onPageChange={setPage}
@@ -153,13 +153,30 @@ function consultationListColumns(reload) {
     { key: 'customerName', header: 'Khách hàng', render: (name, row) =>
       <><strong className="consultation-list-customer">{name}</strong><small className="consultation-customer-type">{row.farmLocation}</small></> },
     { key: 'engineerName', header: 'Kỹ sư phụ trách', render: value => value || <span className="consultation-list-unassigned">Chưa phân công</span> },
-    { key: 'schedule', header: 'Lịch khảo sát', render: s => s?.scheduledAt ? displayTime(s.scheduledAt) : '—' },
-    { key: 'scheduleCondition', header: 'Trạng thái', render: (_, { schedule }) => schedule?.scheduleCondition
-      ? <ScheduleBadge schedule={schedule} /> : schedule?.scheduledAt ? 'Đã có lịch' : 'Chưa có lịch' },
+    { key: 'schedule', header: 'Lịch khảo sát', render: (schedule, row) => {
+      const appointment = schedule?.scheduledAt ?? row.siteVisitAppointmentAt
+      return appointment ? displayTime(appointment) : row.channel === 'ONLINE' ? 'Trực tuyến' : '—'
+    } },
+    { key: 'scheduleCondition', header: 'Trạng thái', render: (_, row) => <SurveyStatus row={row} /> },
     { key: 'action', header: 'Thao tác', align: 'end', render: (_, row) => <div className="mf-actions">
       <ConsultationListDetailLink id={row.id} /><Reassign schedule={row.schedule} reload={reload} />
     </div> },
   ]
+}
+
+const reportLabels = { Pending: 'Báo cáo chờ duyệt', Approved: 'Báo cáo đã duyệt', Returned: 'Báo cáo cần chỉnh sửa' }
+
+function SurveyStatus({ row }) {
+  if (row.status === 'COMPLETED' || row.status === 'CANCELLED') return <ConsultationListStatus status={row.status} />
+  if (row.schedule?.scheduleCondition) return <ScheduleBadge schedule={row.schedule} />
+  const work = row.siteVisitWorkStatus
+  const label = work === 'COMPLETED' ? 'Đã hoàn thành khảo sát' : siteVisitWorkLabels[work]
+  if (label) return <ConsultationListStatus status={work} label={label} />
+  if (row.schedule?.scheduledAt || row.siteVisitAppointmentAt) return <ConsultationListStatus status="SCHEDULED" label="Đã có lịch" />
+  const report = reportLabels[row.onlineReportStatus]
+  if (report) return <ConsultationListStatus status={row.onlineReportStatus} label={report} />
+  if (row.status === 'IN_PROGRESS' && row.channel === 'ON_SITE') return <span>Chưa có lịch</span>
+  return <ConsultationListStatus status={row.status} label={row.status === 'IN_PROGRESS' ? 'Đang tư vấn' : undefined} />
 }
 
 function ConsultationListDetailLink({ id }) {
@@ -169,10 +186,8 @@ function ConsultationListDetailLink({ id }) {
   </Link>
 }
 
-function ConsultationListStatus({ status }) {
-  const reportPending = status === 'ONLINE_REPORT_PENDING'
-  const label = reportPending ? consultationFilters['online-review'].label : statusLabels[status] ?? 'Không xác định'
-  const tone = reportPending || ['NEW', 'NEEDS_REASSIGNMENT', 'PENDING_ACCEPTANCE'].includes(status) ? 'warning'
-    : ['IN_PROGRESS', 'COMPLETED'].includes(status) ? 'success' : 'neutral'
+function ConsultationListStatus({ status, label = statusLabels[status] ?? 'Không xác định' }) {
+  const tone = ['Pending', 'Returned', 'NEW', 'NEEDS_REASSIGNMENT', 'PENDING_ACCEPTANCE'].includes(status) ? 'warning'
+    : ['IN_PROGRESS', 'COMPLETED', 'Approved'].includes(status) ? 'success' : 'neutral'
   return <span className="consultation-list-status" data-status={status} data-tone={tone}><span>{label}</span></span>
 }

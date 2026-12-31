@@ -118,7 +118,7 @@ it('shows totals for every admin queue and uses the same filters on later pages'
     expect(within(table).getAllByRole('columnheader').map(cell => cell.textContent)).toEqual([
       'Mã yêu cầu', 'Khách hàng', 'Kỹ sư phụ trách', 'Lịch khảo sát', 'Trạng thái', 'Thao tác',
     ])
-    expect(within(row).getByText('Chưa có lịch')).toBeTruthy()
+    expect(within(row).getByText('Báo cáo chờ duyệt')).toBeTruthy()
     expect(screen.queryByRole('combobox', { name: 'Tình trạng lịch' })).toBeNull()
     expect(screen.queryByRole('combobox', { name: 'Lọc trạng thái' })).toBeNull()
     expect(within(row).getByText('Hà Nội')).toBeTruthy()
@@ -152,6 +152,27 @@ it('shows the survey condition instead of the request status and keeps the detai
     expect(cells[4].textContent).toContain('Lịch bị ảnh hưởng')
     expect(row.textContent).not.toContain('Đang xử lý')
     expect(within(row).getByRole('link', { name: 'Chi tiết' }).getAttribute('href')).toBe('/app/consultations/42')
+  })
+})
+
+it('distinguishes finished visits, online reports and missing appointments', async () => {
+  const items = [
+    { id: 2, status: 'IN_PROGRESS', channel: 'ON_SITE', siteVisitAppointmentAt: '2026-12-07T14:00:00Z', siteVisitWorkStatus: 'COMPLETED', onlineReportStatus: 'Approved' },
+    { id: 3, status: 'IN_PROGRESS', channel: 'ONLINE', onlineReportStatus: 'Approved' },
+    { id: 4, status: 'COMPLETED' }, { id: 5, status: 'CANCELLED' }, { id: 6, status: 'IN_PROGRESS', channel: 'ON_SITE' },
+  ]
+  vi.spyOn(api, 'request').mockResolvedValue({ items, pagination: { totalItems: 5, totalPages: 1, pageSize: 20 } })
+  await useAuth.withImplementation(() => ({ can: () => true }), async () => {
+    render(<ConsultationsPage />)
+    await screen.findByText('#2')
+    const row = id => within(screen.getByText('#' + id).closest('tr'))
+    expect(row(2).getByText('21:00 07/12/2026')).toBeTruthy()
+    expect(row(2).getByText('Đã hoàn thành khảo sát')).toBeTruthy()
+    expect(row(3).getByText('Trực tuyến')).toBeTruthy()
+    expect(row(3).getByText('Báo cáo đã duyệt')).toBeTruthy()
+    expect(row(4).getByText('Hoàn thành')).toBeTruthy()
+    expect(row(5).getByText('Đã hủy')).toBeTruthy()
+    expect(row(6).getByText('Chưa có lịch')).toBeTruthy()
   })
 })
 
