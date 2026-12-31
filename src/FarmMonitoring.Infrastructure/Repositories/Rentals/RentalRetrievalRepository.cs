@@ -306,7 +306,7 @@ public sealed partial class RentalRetrievalRepository(AppDbContext db, TimeProvi
         if (await db.Set<InstallationTrip>().AnyAsync(x => x.TechnicianId == technician &&
             (x.RentalRetrievalId == null || x.RentalRetrievalId != work) && x.DepartedAt != null && x.ReturnedAt == null, ct))
             throw new ConflictException("Kỹ thuật viên còn chuyến chưa xác nhận về HQ.");
-        await TechnicianCalendar.EnsureFreeAsync(db, technician, plan.EarliestDepartureAt,
+        await Mf01Calendar.EnsureFreeAsync(db, technician, plan.EarliestDepartureAt,
             plan.ExpectedReturnAt, null, null, ct, now, true, plan.AppointmentAt, work);
     }
 

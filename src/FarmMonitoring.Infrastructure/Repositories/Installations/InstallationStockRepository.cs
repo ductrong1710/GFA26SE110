@@ -17,7 +17,10 @@ internal sealed partial class InstallationStockRepository(AppDbContext db, TimeP
     private IQueryable<InstallationStockSerial> Serials => db.Set<InstallationStockSerial>();
     private DbSet<InstallationStockSpareQuantity> SpareQuantities => db.Set<InstallationStockSpareQuantity>();
     private sealed record Preparation(InstallationJob Job, RentalStockHold Hold, string FarmName, StockPreparationRequirement[] Requirements,
-        int? SupplementTripId, bool IsCropConversion, bool HasApprovedScope, bool IsInitialQuantityFlow, bool SnapshotMatches);
+        int? SupplementTripId, bool IsCropConversion, bool HasApprovedScope, bool IsInitialQuantityFlow, bool SnapshotMatches, DateTimeOffset[] PreviousAppointments, int[] PreviousTechnicians)
+    {
+        public bool Covers(int technicianId) => Job.TechnicianId == technicianId || PreviousTechnicians.Contains(technicianId);
+    }
 
     private IQueryable<InstallationStockReport> ApprovedQuantities(Preparation plan) => Reports.Where(x =>
         x.JobId == plan.Job.Id && x.TripId == plan.SupplementTripId && x.Status == InstallationStockReportStatus.QuantityApproved);
@@ -152,7 +155,7 @@ internal sealed partial class InstallationStockRepository(AppDbContext db, TimeP
     private static void VerifyHeldScope(Preparation plan, InstallationStockReport? approval)
     {
         if (FromHold(approval) && (!MatchesConfirmedScope(plan) || approval!.HoldId != plan.Hold.Id ||
-            approval.TechnicianId != plan.Job.TechnicianId ||
+            !plan.Covers(approval.TechnicianId) ||
             !(JsonSerializer.Deserialize<HeldLine[]>(approval.EntriesJson, Json) ?? []).SequenceEqual(HeldScope(plan))))
             throw new ConflictException("Phạm vi cấp phát hoặc phân công đã thay đổi. Hãy kiểm tra lại phương án.");
     }
@@ -451,7 +454,7 @@ internal sealed partial class InstallationStockRepository(AppDbContext db, TimeP
             EnsureEditable(job);
             var quantitiesPlan = await PreparationAsync(job, ct);
             if (!RequiresQuantityApproval(quantitiesPlan) || !QuantityFlowEnabled(quantitiesPlan) ||
-                report.HoldId != quantitiesPlan.Hold.Id || report.TripId != quantitiesPlan.SupplementTripId || report.TechnicianId != job.TechnicianId)
+                report.HoldId != quantitiesPlan.Hold.Id || report.TripId != quantitiesPlan.SupplementTripId || !quantitiesPlan.Covers(report.TechnicianId))
                 throw new ConflictException("Nhiệm vụ hoặc lượt giữ kho đã thay đổi.");
             if (request.Approve)
             {
@@ -479,8 +482,7 @@ internal sealed partial class InstallationStockRepository(AppDbContext db, TimeP
             await transaction.CommitAsync(ct);
             return;
         }
-        if (report.Status != InstallationStockReportStatus.Pending || job.Status != InstallationJobStatus.STOCK_REVIEW ||
-            report.TechnicianId != job.TechnicianId)
+        if (report.Status != InstallationStockReportStatus.Pending || job.Status != InstallationJobStatus.STOCK_REVIEW)
             throw new ConflictException("Báo cáo không còn chờ duyệt.");
         var plan = await PreparationAsync(job, ct);
         await LockTypesAsync(plan, ct);
@@ -488,7 +490,7 @@ internal sealed partial class InstallationStockRepository(AppDbContext db, TimeP
             throw new ConflictException("Chưa mở xuất kho thiết bị Farm ngoài kiểm thử cô lập.");
         if (request.Approve)
         {
-            if (report.TripId != plan.SupplementTripId || !await HasRoleAsync(report.TechnicianId, RoleNames.Technician, ct))
+            if (report.TripId != plan.SupplementTripId || !plan.Covers(report.TechnicianId) || !await HasRoleAsync(job.TechnicianId, RoleNames.Technician, ct))
                 throw new ConflictException("Chuyến hoặc quyền của kỹ thuật viên đã thay đổi.");
             if (plan.IsInitialQuantityFlow && await HasUnfinishedTripAsync(job, ct))
                 throw new ConflictException("Cần hoàn tất chuyến lắp đặt trước khi nhận thiết bị.");
@@ -707,7 +709,15 @@ internal sealed partial class InstallationStockRepository(AppDbContext db, TimeP
                 or InstallationStockReportStatus.AllocationRejected or InstallationStockReportStatus.PickupBlocked or InstallationStockReportStatus.Discarded
                 or InstallationStockReportStatus.Approved;
         }
-        return new(job, hold, installation.Farm.Name, requirements, supplementTripId, isCropConversion, source.HasValue, initialQuantityFlow, snapshotMatches);
+        var previousAppointments = await Mf01Journal.Events(db, "installation", job.Id)
+            .Where(e => e.TripId == supplementTripId && (e.Action == "AGREED" ||
+                e.Action == "REASSIGNED" && e.PreviousAt != e.AppointmentAt))
+            .Select(e => e.PreviousAt).ToArrayAsync(ct);
+        var previousTechnicians = await Mf01Journal.Events(db, "installation", job.Id)
+            .Where(e => e.TripId == supplementTripId && e.Action == "REASSIGNED" && e.PreviousEmployeeId != null)
+            .Select(e => e.PreviousEmployeeId!.Value).Distinct().ToArrayAsync(ct);
+        return new(job, hold, installation.Farm.Name, requirements, supplementTripId, isCropConversion, source.HasValue,
+            initialQuantityFlow, snapshotMatches, previousAppointments, previousTechnicians);
     }
 
     private static void ValidateLayout(Preparation plan, StockPreparationEntry[] entries, bool submit)
@@ -869,6 +879,8 @@ internal sealed partial class InstallationStockRepository(AppDbContext db, TimeP
         var job = write ? await LockJobAsync(id, ct) : await db.InstallationJobs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct)
             ?? throw new NotFoundException("Không tìm thấy nhiệm vụ lắp đặt.");
         if (job.TechnicianId != actor) throw AccessDeniedException.OutsideScope();
+        if (job.Status is InstallationJobStatus.PENDING_ACCEPTANCE or InstallationJobStatus.DECLINED or InstallationJobStatus.ACCEPTANCE_EXPIRED)
+            throw new ConflictException("Cần tiếp nhận nhiệm vụ trước khi thao tác thiết bị.");
         if (viewHistory && await Reports.AnyAsync(report => report.JobId == id && report.SubmittedAt != null, ct))
             return job;
         if (job.Status.CurrentStatus() is not (InstallationJobStatus.ACCEPTED or InstallationJobStatus.STOCK_REVIEW or InstallationJobStatus.READY_TO_TRAVEL))

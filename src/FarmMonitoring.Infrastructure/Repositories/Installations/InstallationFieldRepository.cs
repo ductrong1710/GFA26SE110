@@ -61,6 +61,8 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
         var technician = roles.Contains(RoleNames.Technician) && job.TechnicianId == actor;
         var admin = roles.Contains(RoleNames.FarmAdministrator);
         if (!technician && !admin) throw AccessDeniedException.OutsideScope();
+        if (write && technician && job.Status is (InstallationJobStatus.PENDING_ACCEPTANCE or InstallationJobStatus.DECLINED or InstallationJobStatus.ACCEPTANCE_EXPIRED))
+            throw new ConflictException("Chưa tiếp nhận nhiệm vụ lắp đặt.");
         // Ground sessions and Pi provisioning use the approved proposal header only.
         // Joining its lines would repeat the Farm and proposal snapshots for each item.
         IQueryable<InstallationRequest> requests = db.InstallationRequests.AsNoTracking().Include(x => x.Farm);
@@ -212,10 +214,18 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
                 if (now < plan.EarliestDepartureAt || now >= plan.ExpectedReturnAt)
                     throw new ConflictException("Chưa đến giờ xuất phát hoặc chuyến đã quá giờ.");
             }
-            await TechnicianCalendar.EnsureFreeAsync(db, actor, now, plan.ExpectedReturnAt > now ? plan.ExpectedReturnAt : now,
+            await Mf01Calendar.EnsureFreeAsync(db, actor, now, plan.ExpectedReturnAt > now ? plan.ExpectedReturnAt : now,
                 job.Id, null, ct, now, true, plan.AppointmentAt);
             if (TechnicianCalendar.FieldDayStart(now) != TechnicianCalendar.FieldDayStart(plan.AppointmentAt))
-                await TechnicianCalendar.EnsureFreeAsync(db, actor, now, now, job.Id, null, ct, now, true, now);
+                await Mf01Calendar.EnsureFreeAsync(db, actor, now, now, job.Id, null, ct, now, true, now);
+            now = clock.GetUtcNow();
+            if (scope.Crop == null)
+            {
+                if (scope.Request.RentalSupplementId != null || await ZoneExpansionRepository.ForProposalAsync(db, scope.Request.ProposalId, ct) != null)
+                    await InstallationJobRepository.ValidateTimeScopeAsync(db, scope.Request, plan, now, ct);
+                now = clock.GetUtcNow();
+                Mf01Departure.RequireValid(now, plan.AppointmentAt);
+            }
             if (trip is null)
             {
                 var previous = await Trips.Where(x => x.JobId == jobId).MaxAsync(x => (int?)x.Number, ct) ?? 0;

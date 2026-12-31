@@ -69,6 +69,7 @@ public sealed partial class ConsultationRepository : ISiteVisitRepository
                 if (departing && current.DepartedAt is { } actual &&
                     VietnamDayStart(actual) != VietnamDayStart(current.WorkStartAt ?? appointment))
                     await RequireAvailableEngineerAsync(id, engineerIdForSchedule, actual, actual, true, ct);
+                if (departing) Mf01Departure.RequireValid(clock.GetUtcNow(), appointment);
                 if (returning)
                     await MarkAffectedVisitsAsync(id, engineerIdForSchedule, current.ReturnedAt!.Value, ct);
             }
@@ -184,7 +185,7 @@ public sealed partial class ConsultationRepository : ISiteVisitRepository
                 : p.ConsultationId != consultationId && departing), ct);
         if (overlaps || actualConflict)
             return "Bạn đã có lịch công tác tại vườn trong khoảng thời gian này. Vui lòng lựa chọn ngày khảo sát khác.";
-        return await TechnicianCalendar.ConflictAsync(db, engineerId, start, end, null, null, ct, clock.GetUtcNow(),
+        return await Mf01Calendar.ConflictAsync(db, engineerId, start, end, null, null, ct, clock.GetUtcNow(),
             installationTrip: true, includeConsultations: false);
     }
 
@@ -257,6 +258,10 @@ public sealed partial class ConsultationRepository : ISiteVisitRepository
         foreach (var visit in affected)
         {
             visit.AffectedAt = now;
+            if (visit.ProposedAt is { } scheduled)
+                db.Add(new Mf01ScheduleEvent { Kind = "survey", ResourceId = visit.ConsultationId,
+                    EmployeeId = engineerId, Revision = visit.Revision, PreviousAt = scheduled, AppointmentAt = scheduled,
+                    At = now, Action = "AFFECTED", Source = $"consultation:{sourceId}" });
             var message = $"Yêu cầu #{visit.ConsultationId}: lịch khảo sát bị ảnh hưởng bởi chuyến công tác trước.";
             await WorkflowNotifications.AddForUserAsync(db, engineerId, "Lịch công tác bị ảnh hưởng", message, now, ct);
             await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Lịch công tác bị ảnh hưởng", message, now, ct);

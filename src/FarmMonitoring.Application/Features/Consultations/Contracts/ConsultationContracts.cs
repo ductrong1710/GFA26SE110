@@ -11,7 +11,8 @@ public sealed record SubmitNewGardenConsultationRequest(string FarmLocation, dec
 public sealed record OwnerConsultationContact(string FullName, string Email, string? Phone);
 public sealed record OwnerConsultation(int Id, string FarmLocation, decimal? FarmArea, string? CropType,
     string ServiceNeed, string Content, string? PreferredChannel, string Status, DateTimeOffset CreatedAt);
-public sealed record AssignConsultationRequest(int EngineerId, int? ExpectedEngineerId = null, int? ExpectedAssignmentId = null, string? ReplacementReason = null);
+public sealed record AssignConsultationRequest(int EngineerId, int? ExpectedEngineerId = null, int? ExpectedAssignmentId = null, string? ReplacementReason = null,
+    int? ExpectedScheduleRevision = null, long? ExpectedEventId = null);
 public sealed record RespondToConsultationAssignment(int AssignmentId, bool Accept, string? Reason);
 public sealed record ConsultationAssignmentAttempt(int Id, string Status, DateTimeOffset AssignedAt,
     DateTimeOffset ResponseDeadline, DateTimeOffset? RespondedAt, string? Reason, string? EngineerName)

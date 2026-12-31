@@ -2484,3 +2484,37 @@ For an Admin reviewing an unsigned rental without an active document, the list a
 `GET /api/electronic-rentals/terms`, `/terms/history` and `/terms/{version}` return nullable `rateBps` from each version's own linked policy. Missing verification must be displayed as unknown. The current terms endpoint returns null until the first publication.
 
 With an existing policy and no terms, the Word download uses the bundled agreement and labelled company fields to replace. Preview rejects unreplaced fields and returns `currentTermsVersionId = 0` only when no terms exist. Supply that value explicitly to publish. An intervening first publication makes it stale. No placeholder record is inserted.
+
+## RS-01 · Lịch công tác MF01 trước khi xuất phát
+
+Dùng token người dùng nghiệp vụ. Đường dẫn gốc `/api/mf01/schedules`. `kind` nhận `survey` (id tư vấn), `installation` (id công việc), `retrieval` (id hồ sơ thu hồi). ID không phải số revision, mã chuyến hoặc mã hợp đồng. AE/KTV chỉ xem lịch của mình theo vai trò. Admin xem tất cả và điều phối. FarmOwner không được thao tác.
+
+| Phương thức và đường dẫn tương đối | Nội dung | Kết quả |
+|---|---|---|
+| GET / | Query tùy chọn kind, id, condition, needsAction, page từ 1, pageSize từ 1 đến 100, mặc định 25 | 200 với data gồm serverNow, total sau lọc, page, pageSize, counts theo tình trạng chính, needsActionCount, items. Đếm theo phạm vi quyền và kind/id trước khi lọc tình trạng, phân trang. |
+| GET /{kind}/{id}/history | before là ID sự kiện loại trừ, bỏ trống để lấy mới nhất | 200, data là tối đa 50 sự kiện giảm theo id. Truy vấn tiếp bằng id cuối. Lịch sử nghiệp vụ cũ vẫn ở API chi tiết tương ứng. |
+| POST /{kind}/{id}/request | Admin gửi expectedRevision, expectedEventId, note bắt buộc | 204. Yêu cầu liên hệ, giữ lịch cũ. |
+| POST /{kind}/{id}/preview | AE/KTV gửi kết quả AGREED và giờ mới | 200. Trả kế hoạch dự kiến, không giữ chỗ hoặc tăng phiên bản trong DB. |
+| POST /{kind}/{id}/confirm | AE/KTV gửi lại phiên bản đầu vào đã dùng khi xem trước và kết quả liên hệ | 200. AGREED trả kế hoạch đã lưu. DECLINED trả data null, báo Admin. |
+| POST /retrieval/{id}/reassign | Admin gửi expectedRevision, technicianId, note | 204. Chuyển trực tiếp khi còn đủ thời gian. |
+
+Ví dụ hai nội dung xác nhận độc lập
+
+```json
+{"expectedRevision":3,"expectedEventId":27,"outcome":"AGREED","appointmentAt":"2027-01-12T09:00:00+07:00","note":"Khách xác nhận qua điện thoại"}
+```
+
+```json
+{"expectedRevision":3,"expectedEventId":27,"outcome":"DECLINED","note":"Khách chỉ có mặt vào giờ cũ"}
+```
+
+Lấy expectedRevision từ scheduleRevision, expectedEventId từ eventId của dòng hiện hành (0 nếu chưa có thao tác). Cảnh báo worker không đổi token thao tác. Chỉ dùng ngày giờ có múi giờ. Ghi chú tối đa 1000 ký tự. Không gửi appointmentAt khi từ chối. Không gửi giá, địa chỉ, serial hay trạng thái thanh toán. Kế hoạch trả revision, workStartAt, expectedDepartureAt, appointmentAt, expectedCompletionAt, expectedReturnAt.
+
+Dòng lịch có kind, id, tripId, employeeId, pendingEmployeeId, responsibleId, scheduleRevision, eventId, scheduledAt, workStartAt, expectedDepartureAt, expectedReturnAt, source, scheduleCondition, scheduleWarnings, schedulePriority, requiresScheduleAction, nextActor, allowedActions, blockedReasons, canDepart, canReschedule, canReassign. EmployeeId bằng 0 nếu tư vấn đang thiếu người. Lịch sử lưu actorId, employeeId, previousEmployeeId, responsibleId khi chuyển trách nhiệm, action, previousAt, appointmentAt, at, note, source và revision.
+
+1. Thứ tự tăng dần của schedulePriority là AFFECTED, OVERDUE, WAITING_RESCHEDULE, PENDING_REVIEW, AT_RISK, RESCHEDULED, rồi lịch thường (condition null). Cùng ưu tiên sắp theo scheduledAt, kind, id. Năm nhóm đầu cần xử lý. PENDING_REVIEW dành cho đề xuất thực sự chờ duyệt.
+2. Giữ cảnh báo phụ CUSTOMER_DECLINED và ADMIN_REASSIGN kể cả khi lịch đã quá giờ. PREVIOUS_TRIP_OPEN báo chuyến đang đi chưa có bằng chứng ảnh hưởng ngày hẹn. AWAITING_ACCEPTANCE chỉ người đang chờ nhận. Hiển thị nextActor theo ADMIN, AE hoặc TECHNICIAN.
+3. Chỉ hiện thao tác có trong allowedActions. DEPART, RESCHEDULE, REASSIGN dùng kèm cờ tương ứng. REQUEST_RESCHEDULE dành cho Admin. REVIEW và RESPOND đưa về luồng duyệt hoặc tiếp nhận hiện hữu. Đọc lại chi tiết trước khi xuất phát, nhất là điều kiện kho, hạn thuê, phạm vi thu hồi và khóa công tác. Lệnh ghi kiểm tra lại dưới khóa. Không tự mở nút theo đồng hồ trình duyệt.
+4. Tải lại danh sách, lịch sử và chi tiết sau lệnh thành công, khi đổi người, nhận thông báo hoặc sang mốc thời gian. HTTP 400 khi sai dữ liệu, 401 khi thiếu xác thực, 403 khi mất quyền, 404 khi thiếu tài nguyên, 409 khi xung đột phiên bản, trùng lịch hoặc không đủ điều kiện, 422 cho quy tắc nghiệp vụ của luồng gốc. Với 409 tải lại rồi xem trước lại. Không tự gửi lại lệnh ghi sau lỗi mạng.
+
+**Tái sử dụng phân công.** POST `/api/consultations/{id}/assign` giữ engineerId, expectedEngineerId, expectedAssignmentId khi thay lời mời, replacementReason và bổ sung expectedScheduleRevision, expectedEventId. POST `/api/installation-jobs/{id}/assignment` giữ technicianId, scheduledAt, note, expectedRevision, trip. Khi chuyển KTV giữ lịch khả thi. Sau giờ chuẩn bị chỉ truyền customerAgreedToNewTime=true kèm lịch mới nếu đã có xác nhận thực tế của khách. Không tự suy diễn từ việc từ chối. Cả hai luồng tiếp nhận vẫn dùng POST `assignment-response` dưới tài nguyên gốc. Xuất phát qua site-visit, field-work/trip/depart hoặc rental-retrievals/{id}/actions/depart hiện hành. Không tạo link PayOS khi chỉ đổi giờ.

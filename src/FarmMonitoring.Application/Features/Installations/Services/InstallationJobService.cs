@@ -13,7 +13,7 @@ public sealed record InstallationTripPlan(string OfficeCode, string OfficeName, 
     DateTimeOffset AppointmentAt, DateTimeOffset ExpectedCompletionAt, DateTimeOffset ExpectedReturnAt,
     decimal? OutboundMeters = null, decimal? ReturnMeters = null, decimal[][]? OutboundGeometry = null, decimal[][]? ReturnGeometry = null);
 public sealed record JobAssignmentRequest(int TechnicianId, DateTimeOffset ScheduledAt, string Note, int ExpectedRevision = 0,
-    DateTimeOffset? ScheduledEndAt = null, InstallationTripRequest? Trip = null);
+    DateTimeOffset? ScheduledEndAt = null, InstallationTripRequest? Trip = null, bool CustomerAgreedToNewTime = false);
 public sealed record JobStartRequest(int ExpectedRevision);
 public sealed record JobResponseRequest(int ExpectedRevision, bool? Accept, string? Reason);
 public sealed record JobSurveyDevice(string? Name, string? Sku, int Quantity, string? Location, string? TechnicalSpecifications);

@@ -1,3 +1,4 @@
+using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Consultations;
 using FluentValidation;
 
@@ -5,6 +6,40 @@ namespace FarmMonitoring.UnitTests;
 
 public sealed class SiteVisitRoutePolicyTests
 {
+    [Fact]
+    public void Mf01_equal_price_is_not_evidence_of_the_original_visit()
+    {
+        var original = new Domain.Entities.SiteVisitProposal { Id = 41, ConsultationId = 5, Revision = 1,
+            OfficeCode = "A", AmountVnd = 100000, RouteSnapshotJson = "{}", Payment = new() { ProposalId = 41, PaidAmountVnd = 100000 } };
+        var current = SiteVisitService.TimeRevision(5, original, 7, DateTimeOffset.UtcNow.AddDays(1), DateTimeOffset.UtcNow);
+        Assert.Null(SiteVisitService.ReceiptFor(current, [original, current]));
+        current.InheritedPaymentProposalId = original.Id;
+        Assert.Same(original.Payment, SiteVisitService.ReceiptFor(current, [original, current]));
+        current.OfficeCode = "B";
+        Assert.Null(SiteVisitService.ReceiptFor(current, [original, current]));
+        current.OfficeCode = "A";
+        current.ConsultationId++;
+        Assert.Null(SiteVisitService.ReceiptFor(current, [original, current]));
+    }
+
+    [Theory]
+    [InlineData(-90, false, false)]
+    [InlineData(-60, false, false)]
+    [InlineData(-45, true, false)]
+    [InlineData(-1, true, false)]
+    [InlineData(0, false, true)]
+    [InlineData(1, false, true)]
+    [InlineData(1440, false, true)]
+    public void Departure_uses_server_instant_not_estimated_arrival(int offsetMinutes, bool risk, bool expired)
+    {
+        var appointment = new DateTimeOffset(2027, 1, 1, 9, 0, 0, TimeSpan.FromHours(7));
+        var now = appointment.ToUniversalTime().AddMinutes(offsetMinutes);
+        Assert.Equal(risk, Mf01Departure.IsAtRisk(now, appointment.AddHours(-1), appointment));
+        Assert.Equal(expired, Mf01Departure.IsExpired(now, appointment));
+        if (expired) Assert.Throws<ConflictException>(() => Mf01Departure.RequireValid(now, appointment));
+        else Mf01Departure.RequireValid(now, appointment);
+    }
+
     [Fact]
     public void ReturnPlanCanCrossMidnightWithoutChangingPaymentCutoff()
     {

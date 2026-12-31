@@ -69,7 +69,7 @@ public sealed partial class InstallationFieldRepository
             return NeedsScheduling(ex.Message);
         }
 
-        var calendarConflict = await TechnicianCalendar.ConflictAsync(db, scope.Job.TechnicianId,
+        var calendarConflict = await Mf01Calendar.ConflictAsync(db, scope.Job.TechnicianId,
             plan.EarliestDepartureAt, plan.ExpectedReturnAt, jobId, null, ct, now, true,
             fieldAppointment: plan.AppointmentAt);
         return calendarConflict is null
@@ -224,7 +224,7 @@ public sealed partial class InstallationFieldRepository
                 Trips.Any(t => t.Id == x.TripId && t.JobId == jobId)).ToArrayAsync(ct);
         if (scopeRows is null && missing.Any(x => x.SupplementReservedAt == null))
             throw new ConflictException("Kho chưa giữ đủ thiết bị bổ sung.");
-        await TechnicianCalendar.EnsureFreeAsync(db, job.TechnicianId, plan.EarliestDepartureAt, plan.ExpectedReturnAt,
+        await Mf01Calendar.EnsureFreeAsync(db, job.TechnicianId, plan.EarliestDepartureAt, plan.ExpectedReturnAt,
             jobId, null, ct, now, true, plan.AppointmentAt);
         Trips.Add(new InstallationTrip { JobId = jobId, TechnicianId = job.TechnicianId, Number = last.Number + 1, PlanJson = Write(plan),
             SupplementSourceReportId = scopeRows is null ? null : approved!.Id });

@@ -82,7 +82,7 @@ public sealed partial class ConsultationRepository
             return "Không thể phân công lại khi báo cáo đã gửi hoặc hồ sơ đã chuyển sang thanh toán.";
         var visit = await db.Set<SiteVisitProposal>().Where(p => p.ConsultationId == row.Id)
             .OrderByDescending(p => p.Revision).FirstOrDefaultAsync(ct);
-        if (visit?.WorkStatus is "TRAVELING" or "SURVEYING" or "WAITING_RETURN" or "RETURNING")
+        if (visit?.DepartedAt != null || visit?.WorkStatus is "TRAVELING" or "SURVEYING" or "WAITING_RETURN" or "RETURNING")
             return "Không thể phân công lại khi kỹ sư đang thực hiện chuyến công tác.";
         if (await HasUnresolvedSiteVisitPaymentAsync(row.Id, ct))
             return "Cần đối soát kết quả giao dịch thanh toán trước khi phân công lại.";
@@ -95,18 +95,17 @@ public sealed partial class ConsultationRepository
                 .OrderByDescending(p => p.Revision).FirstOrDefaultAsync(ct);
             if (previous?.AffectedAt != null) affected = previous;
         }
-        if (affected is not null ||
-            visit is { ScheduledAt: not null, ProposedAt: not null, ReviewStatus: "APPROVED" or "RESCHEDULE_REQUESTED" })
+        if (visit is { ScheduledAt: not null, ProposedAt: { } appointment, ReviewStatus: "APPROVED" or "RESCHEDULE_REQUESTED" })
         {
-            if (affected is not { DepartedAt: null, ReviewStatus: "RESCHEDULE_REQUESTED" } ||
-                affected.Id != visit!.Id ||
-                !await db.Set<ConsultationHistory>().AnyAsync(h => h.ConsultationId == row.Id &&
-                    h.Action == ConsultationAction.FOLLOW_UP && h.ContactResult == "AFFECTED_RESCHEDULE_DECLINED" &&
-                    h.CreatedAt >= affected.AffectedAt && h.CreatedAt >= affected.CreatedAt, ct))
-                return "Cần ghi nhận khách hàng không đồng ý hẹn lại trước khi đổi kỹ sư cho lịch đã chốt.";
-            if (affected.ProposedAt <= clock.GetUtcNow())
-                return "Giờ hẹn đã qua. Hãy liên hệ khách hàng để thống nhất lịch mới.";
+            if ((visit.WorkStartAt ?? appointment) <= clock.GetUtcNow())
+                return "Không còn đủ thời gian chuẩn bị. Hãy thống nhất lịch mới.";
+            var versions = await db.Set<SiteVisitProposal>().Include(p => p.Payment).Include(p => p.PayOsTransactions)
+                .Where(p => p.ConsultationId == row.Id).ToListAsync(ct);
+            if (!HasConfirmedReceipt(visit, versions, SiteVisitService.ReceiptFor(visit, versions)))
+                return "Cần xác minh biên nhận trước khi điều phối.";
         }
+        else if (affected != null)
+            return "Cần xử lý phiên bản lịch chưa được duyệt hoặc chưa chốt.";
         return null;
     }
 

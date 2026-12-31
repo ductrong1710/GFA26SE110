@@ -260,7 +260,7 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
                     var latest = revisions.LastOrDefault();
                     if (request.ExpectedRevision != (latest?.Revision ?? 0))
                         throw new ConflictException("Hãy tải lại phiên bản báo cáo hiện hành.");
-                    return latest?.ReviewStatus != "RESCHEDULE_REQUESTED" && (request.Channel ?? lead.ProcessingChannel ?? latest?.Channel) == "ON_SITE";
+                    return latest?.ReviewStatus != "RESCHEDULE_REQUESTED" && !ReturnedTimeRevision(latest, revisions) && (request.Channel ?? lead.ProcessingChannel ?? latest?.Channel) == "ON_SITE";
                 }, ct);
             if (needsRoute)
             {
@@ -276,25 +276,13 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
             if (revisions.SelectMany(x => x.PayOsTransactions).Any(PayOsService.IsUnresolved))
                 throw new ConflictException("Chưa rõ kết quả thanh toán. Vui lòng đối soát trước khi gửi đề xuất khác.");
             var previous = revisions.LastOrDefault();
-            if (previous?.ReviewStatus == "RESCHEDULE_REQUESTED")
+            if (previous is not null && (previous.ReviewStatus == "RESCHEDULE_REQUESTED" || ReturnedTimeRevision(previous, revisions)))
             {
                 if (routeQuote is not null || request.QuoteId is not null || request.Destination is not null)
                     throw new ConflictException("Yêu cầu hẹn lại đã thay đổi. Hãy tải lại hồ sơ.");
                 if (request.ProposedAt is not DateTimeOffset proposedAt || proposedAt <= now)
                     throw new ValidationException("Hãy chọn giờ hẹn mới trong tương lai.");
-                var rescheduled = new SiteVisitProposal
-                {
-                    ConsultationId = id, Revision = previous.Revision + 1, Channel = previous.Channel,
-                    OfficeCode = previous.OfficeCode, OfficeLabel = previous.OfficeLabel, OfficeMapsUrl = previous.OfficeMapsUrl,
-                    DistanceKm = previous.DistanceKm, GardenAddress = previous.GardenAddress, MapsUrl = previous.MapsUrl,
-                    VisitNotes = previous.VisitNotes,
-                    RouteDistanceMeters = previous.RouteDistanceMeters, DrivingDurationSeconds = previous.DrivingDurationSeconds,
-                    ProposedAt = proposedAt.ToUniversalTime(), AmountVnd = previous.AmountVnd,
-                    PricingMethod = previous.PricingMethod, PricingVersion = previous.PricingVersion,
-                    ManualReason = previous.ManualReason, ChangeReason = previous.ChangeReason,
-                    RouteSnapshotJson = previous.RouteSnapshotJson, PricingSnapshotJson = previous.PricingSnapshotJson, TariffVersion = previous.TariffVersion,
-                    CreatedBy = Actor, CreatedAt = now
-                };
+                var rescheduled = TimeRevision(id, previous, Actor, proposedAt, now);
                 if (leadTime.Enabled)
                     leadTime.ApplySchedule(rescheduled, preparationHours, now);
                 rescheduled.InheritedPaymentProposalId = ReceiptFor(previous, revisions)?.ProposalId;
@@ -405,8 +393,8 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
                         throw new ConflictException("Thời điểm bắt đầu công tác đã qua. Hãy trả báo cáo để kỹ sư cập nhật.");
                     if (p.AmountVnd > 0 && DeadlinePassed(p, now))
                         throw new ConflictException("Đã qua hạn chuẩn bị hoặc thanh toán. Hãy trả báo cáo để kỹ sư hẹn lại.");
-                    if (p.InheritedPaymentProposalId.HasValue && p.AmountVnd > 0)
-                        TrySchedulePaid(lead, revisions, now);
+                    if (p.InheritedPaymentProposalId.HasValue && p.AmountVnd > 0 && !TrySchedulePaid(lead, revisions, now))
+                        throw new ConflictException("Không thể chốt lịch bằng biên nhận đã kế thừa. Hãy kiểm tra lại.");
                     if (p.AmountVnd == 0)
                     {
                         p.ScheduledBy = Actor;
@@ -481,7 +469,7 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
             if (status == "TRAVELING") return;
             if (status != "WAITING_DEPARTURE")
                 throw new ConflictException("Công tác không ở trạng thái chờ xuất phát.");
-            if (CanDepartReason(lead, proposal, revisions, false, status) is { } reason)
+            if (CanDepartReason(lead, proposal, revisions, false, status, now) is { } reason)
                 throw new ConflictException(reason);
             proposal.WorkStatus = "TRAVELING";
             proposal.DepartedAt = now;
@@ -613,18 +601,49 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
         return null;
     }
 
-    public static SiteVisitPayment? ReceiptFor(SiteVisitProposal proposal, List<SiteVisitProposal> revisions) =>
-        proposal.Payment ?? (proposal.InheritedPaymentProposalId is int source
-            ? revisions.SingleOrDefault(x => x.Id == source)?.Payment
-            : revisions.LastOrDefault(x => x.Revision <= proposal.Revision && x.AmountVnd == proposal.AmountVnd && x.Payment is not null)?.Payment);
+    private static bool ReturnedTimeRevision(SiteVisitProposal? proposal, List<SiteVisitProposal> revisions) =>
+        proposal is { ReviewStatus: "RETURNED", DepartedAt: null, InheritedPaymentProposalId: not null }
+        && ReceiptFor(proposal, revisions) != null;
+
+    public static SiteVisitProposal TimeRevision(int id, SiteVisitProposal previous, int actor,
+        DateTimeOffset proposedAt, DateTimeOffset now) => new()
+        {
+            ConsultationId = id, Revision = previous.Revision + 1, Channel = previous.Channel,
+            OfficeCode = previous.OfficeCode, OfficeLabel = previous.OfficeLabel, OfficeMapsUrl = previous.OfficeMapsUrl,
+            DistanceKm = previous.DistanceKm, GardenAddress = previous.GardenAddress, MapsUrl = previous.MapsUrl,
+            VisitNotes = previous.VisitNotes,
+            RouteDistanceMeters = previous.RouteDistanceMeters, DrivingDurationSeconds = previous.DrivingDurationSeconds,
+            ProposedAt = proposedAt.ToUniversalTime(), AmountVnd = previous.AmountVnd,
+            PricingMethod = previous.PricingMethod, PricingVersion = previous.PricingVersion,
+            ManualReason = previous.ManualReason, ChangeReason = previous.ChangeReason,
+            RouteSnapshotJson = previous.RouteSnapshotJson, PricingSnapshotJson = previous.PricingSnapshotJson, TariffVersion = previous.TariffVersion,
+            CreatedBy = actor, CreatedAt = now
+        };
+
+    public static SiteVisitPayment? ReceiptFor(SiteVisitProposal proposal, List<SiteVisitProposal> revisions)
+    {
+        if (proposal.Payment is { } own) return own;
+        if (proposal.InheritedPaymentProposalId is not int source) return null;
+        var original = revisions.SingleOrDefault(x => x.Id == source);
+        return original is { Payment: { } receipt } && original.Revision < proposal.Revision &&
+            receipt.ProposalId == original.Id && receipt.PaidAmountVnd == proposal.AmountVnd &&
+            original.ConsultationId == proposal.ConsultationId && original.Channel == proposal.Channel &&
+            original.AmountVnd == proposal.AmountVnd && original.OfficeCode == proposal.OfficeCode &&
+            original.GardenAddress == proposal.GardenAddress && original.MapsUrl == proposal.MapsUrl &&
+            original.RouteSnapshotJson == proposal.RouteSnapshotJson && original.PricingSnapshotJson == proposal.PricingSnapshotJson &&
+            original.RouteDistanceMeters == proposal.RouteDistanceMeters && original.DrivingDurationSeconds == proposal.DrivingDurationSeconds
+            ? receipt : null;
+    }
 
     private static bool CanComplete(Consultation lead, SiteVisitProposal? proposal, List<SiteVisitProposal> revisions, DateTimeOffset now) =>
         proposal?.WorkStatus == "SURVEYING" && lead.Status == ConsultationStatus.IN_PROGRESS && lead.ProcessingChannel == "ON_SITE";
 
     private static string? CanDepartReason(Consultation lead, SiteVisitProposal proposal, List<SiteVisitProposal> revisions,
-        bool admin, string? status)
+        bool admin, string? status, DateTimeOffset now)
     {
         if (admin) return "Chỉ kỹ sư được phân công mới có thể bắt đầu di chuyển.";
+        if (proposal.DepartedAt == null && proposal.ProposedAt is { } appointment && Mf01Departure.IsExpired(now, appointment))
+            return Mf01Departure.Expired;
         if (proposal.AffectedAt.HasValue) return "Lịch công tác bị ảnh hưởng. Hãy chờ Admin xử lý lịch.";
         if (proposal.Revision != revisions.LastOrDefault()?.Revision) return "Lịch khảo sát này không còn là phiên bản hiện hành.";
         if (status != "WAITING_DEPARTURE") return "Công tác không ở trạng thái chờ xuất phát.";
@@ -709,7 +728,7 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
                 r.VerifiedAt, admin && r.Bill != null ? JsonSerializer.Deserialize<EvidenceImageData[]>(r.Bill.ImagesJson) : null, r.Source);
             var workStatus = EffectiveWorkStatus(lead, p, revisions);
             var resolvedWorkStartAt = SiteVisitLeadTimePolicy.TryResolveWorkStartAt(p, out var startAt) ? startAt : (DateTimeOffset?)null;
-            var departureReason = CanDepartReason(lead, p, revisions, admin, workStatus);
+            var departureReason = CanDepartReason(lead, p, revisions, admin, workStatus, serverNow);
             var expectedDepartureAt = SiteVisitLeadTimePolicy.TryCalculateExpectedDepartureAt(p, out var expectedDeparture)
                 ? expectedDeparture : (DateTimeOffset?)null;
             return new SiteVisitSnapshot(p.Revision, p.Channel, p.OfficeCode, p.OfficeLabel, p.DistanceKm, p.MapsUrl, p.ProposedAt,
