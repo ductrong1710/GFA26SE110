@@ -54,7 +54,8 @@ export function IncidentForm({ onSaved, draftKey }) {
   const contract = useApiQuery(`incident-rental:${contractId}`, signal => api.request(`${reportableContractsPath}/${contractId}/devices`, { signal }), !byFarm && Boolean(contractId))
   const farms = useApiQuery('incident-farms', signal => listAll('/api/farms', {}, signal), byFarm)
   const availableFarms = (farms.data ?? []).filter(farm => (farm.isActive || farm.awaitingActivation) && (!linkedMission || farm.id === mission.data?.farm?.id))
-  const selectedFarm = availableFarms.find(farm => farm.id === (linkedMission ? mission.data?.farm?.id : Number(farmId)))
+  const selectedFarm = !linkedMission && !linkedFarm && !farmId && availableFarms.length === 1
+    ? availableFarms[0] : availableFarms.find(farm => farm.id === (linkedMission ? mission.data?.farm?.id : Number(farmId)))
   const catalog = useApiQuery('incident-equipment:' + selectedFarm?.id + ':' + selectedFarm?.awaitingActivation, async signal => {
     if (selectedFarm.awaitingActivation) return (selectedFarm.supportDevices ?? []).map(item => ({
       ...item, key: 'preview:' + item.setupId, farmName: selectedFarm.name,
@@ -171,7 +172,7 @@ export function IncidentForm({ onSaved, draftKey }) {
           {mission.data && <p>Nhiệm vụ liên kết #{mission.data.id}: {mission.data.name}</p>}</>}
         {byFarm ? <>
           <ApiState vietnamese loading={farms.loading} error={farms.error && { message: 'Không tải được danh sách nông trại.' }} reload={farms.reload} />
-          <label>Nông trại<select required value={selectedFarm?.id ?? ''} disabled={linkedFarm || linkedMission || !availableFarms.length || !!farms.error}
+          <label>Nông trại<select required value={selectedFarm?.id ?? ''} disabled={linkedFarm || linkedMission || (!availableFarms.length || (availableFarms.length === 1 && Boolean(selectedFarm))) || !!farms.error}
             onChange={event => changeFarm(event.target.value)}>
             <option value="">Chọn nông trại</option>
             {availableFarms.map(farm => <option key={farm.id} value={farm.id}>{farm.name}</option>)}

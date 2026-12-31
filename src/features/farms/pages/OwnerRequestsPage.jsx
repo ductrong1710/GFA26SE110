@@ -42,7 +42,7 @@ export default function OwnerRequestsPage() {
       {rental && !farm && <p>Chưa có nông trại để đăng ký thuê.</p>}
       {rental && farm && <div className="owner-requests__fields">
         <label>Nông trại
-          <select value={farm.id} onChange={event => { setFarmId(Number(event.target.value)); setZoneId('') }}>
+          <select disabled={farms.length === 1} value={farm.id} onChange={event => { setFarmId(Number(event.target.value)); setZoneId('') }}>
             {farms.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         </label>

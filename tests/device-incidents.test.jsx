@@ -501,7 +501,7 @@ it('shows accepted equipment before activation with a single evidence picker and
     ] }] : [{ id: 21, name: 'Zone A' }, { id: 22, name: 'Zone B' }], pagination: { totalPages: 1 } }))
   mount()
   await screen.findByText('An Hoa')
-  fireEvent.change(screen.getByLabelText('Nông trại'), { target: { value: '2' } })
+  expect(screen.getByLabelText('Nông trại').value).toBe('2')
   await screen.findByText(/Gateway A/)
   fireEvent.change(screen.getByLabelText('Khu vực'), { target: { value: '21' } })
   expect(screen.queryByText(/Gateway B/)).toBeNull()

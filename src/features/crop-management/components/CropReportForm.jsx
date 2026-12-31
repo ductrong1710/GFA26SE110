@@ -10,7 +10,7 @@ import { SectionCard } from '../../../shared/ui'
 
 export default function CropReportForm({ onSaved, busy = false, onBusyChange, initialSeason = null }) {
   const { user } = useAuth()
-  const [farmId, setFarmId] = useState(initialSeason ? String(initialSeason.farmId) : '')
+  const [chosenFarmId, setFarmId] = useState(initialSeason ? String(initialSeason.farmId) : '')
   const [zoneId, setZoneId] = useState(initialSeason?.zoneId ? String(initialSeason.zoneId) : '')
   const [season, setSeason] = useState(initialSeason)
   const [seasonPage, setSeasonPage] = useState(1)
@@ -24,7 +24,9 @@ export default function CropReportForm({ onSaved, busy = false, onBusyChange, in
   const [reading, setReading] = useState(false)
   const [error, setError] = useState('')
   const farms = useApiQuery('crop-farms', signal => listAll('/api/farms', {}, signal))
-  const farm = farms.data?.find(item => item.id === Number(farmId))
+  const availableFarms = (farms.data ?? []).filter(item => item.isActive || item.awaitingActivation)
+  const farmId = chosenFarmId || (availableFarms.length === 1 ? String(availableFarms[0].id) : '')
+  const farm = availableFarms.find(item => item.id === Number(farmId))
   const zones = useApiQuery(`crop-zones:${farmId}`, signal => listAll(`/api/farms/${farmId}/zones`, {}, signal), Boolean(farmId))
   const nodes = useApiQuery(`crop-nodes:${farmId}:${zoneId}`, signal => listAll('/api/sensor-nodes', { farmId: Number(farmId), ...(zoneId ? { zoneId: Number(zoneId) } : {}) }, signal), Boolean(farmId))
   const channels = useApiQuery(`crop-channels:${nodeId}`, signal => listAll(`/api/sensor-nodes/${nodeId}/channels`, {}, signal), Boolean(nodeId))
@@ -49,8 +51,8 @@ export default function CropReportForm({ onSaved, busy = false, onBusyChange, in
     {error && <p role="alert">{error}</p>}
     <fieldset disabled={pending || reading || busy} className="management-form"><legend>Triệu chứng cây trồng</legend>
       <ApiState loading={farms.loading} error={farms.error} reload={farms.reload} />
-      <label>Nông trại<select required value={farmId} onChange={event => { setFarmId(event.target.value); setZoneId(''); setNodeId(''); setSelected([]); setSeason(null); setSeasonPage(1) }}>
-        <option value="">Chọn nông trại</option>{(farms.data ?? []).filter(item => item.isActive || item.awaitingActivation).map(farm => <option key={farm.id} value={farm.id}>{farm.name}</option>)}
+      <label>Nông trại<select required disabled={availableFarms.length === 1 && Boolean(farm)} value={farmId} onChange={event => { setFarmId(event.target.value); setZoneId(''); setNodeId(''); setSelected([]); setSeason(null); setSeasonPage(1) }}>
+        <option value="">Chọn nông trại</option>{availableFarms.map(farm => <option key={farm.id} value={farm.id}>{farm.name}</option>)}
       </select></label>
       <ApiState loading={zones.loading} error={zones.error} reload={zones.reload} />
       <label>Khu vực<select disabled={!farmId} value={zoneId} onChange={event => { setZoneId(event.target.value); setNodeId(''); setSelected([]); setSeason(null); setSeasonPage(1) }}>

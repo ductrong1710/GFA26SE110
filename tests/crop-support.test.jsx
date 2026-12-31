@@ -228,7 +228,7 @@ test('previews a pending farm and zones without submitting a crop report', async
   const request = vi.spyOn(api, 'request').mockResolvedValue({ items: [] })
   render(<CropReportForm />)
   await screen.findByText('An Hoa')
-  fireEvent.change(screen.getByLabelText('Nông trại'), { target: { value: '2' } })
+  expect(screen.getByLabelText('Nông trại').value).toBe('2')
   await screen.findByText('Zone A')
   expect(screen.getByRole('button', { name: 'Gửi báo cáo cây trồng' }).disabled).toBe(true)
   fireEvent.submit(screen.getByRole('form'))

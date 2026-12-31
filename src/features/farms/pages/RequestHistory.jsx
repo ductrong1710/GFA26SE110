@@ -30,7 +30,7 @@ export default function RequestHistory({ types, farms }) {
       <label>Loại yêu cầu<select value={type} onChange={e => setParams({ history: e.target.value })}>
         {types.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
       </select></label>
-      {expansion && <label>Nông trại<select value={farmId ?? ''} onChange={e => setParams({ history: type, farmId: e.target.value })}>
+      {expansion && <label>Nông trại<select disabled={farms.length === 1} value={farmId ?? ''} onChange={e => setParams({ history: type, farmId: e.target.value })}>
         {farms.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
       </select></label>}
     </div>
