@@ -1,0 +1,56 @@
+.management-dialog.zone-request {
+  width: min(760px, calc(100vw - 28px));
+  color: var(--ui-text);
+}
+.zone-request > header h2 { font-weight: 700; line-height: 1.3; }
+.zone-request > header button { flex: none; font-size: 20px; }
+.zone-request__body { display: grid; gap: 22px; padding: 20px 24px 24px; }
+.zone-request__summary, .zone-request__grid, .zone-request__duration {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+}
+.zone-request__summary {
+  background: #eef7f2;
+  padding: 15px 18px;
+  border-radius: 10px;
+  color: var(--ui-primary);
+}
+.zone-request__summary > div { display: flex; gap: 12px; align-items: center; overflow-wrap: anywhere; }
+.zone-request__summary svg { flex: none; }
+.zone-request__summary strong { display: block; font-size: 15px; }
+.zone-request__summary span { color: #52675d; font-size: 14px; }
+.zone-request fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.zone-request legend { padding: 0; margin-bottom: 12px; font-size: 16px; font-weight: 700; }
+.zone-request fieldset + fieldset { border-top: 1px solid var(--ui-border); }
+.zone-request fieldset + fieldset legend { float: left; width: 100%; padding-top: 18px; }
+.zone-request fieldset + fieldset .zone-request__grid { clear: both; }
+.zone-request label { display: grid; align-content: start; gap: 6px; min-width: 0; font-size: 14px; font-weight: 600; }
+.zone-request small { font-size: 13px; font-weight: 400; color: var(--ui-muted); }
+.zone-request :is(input, select, textarea) {
+  min-width: 0;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #cbd9d1;
+  border-radius: 8px;
+  background: white;
+  font: inherit;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--ui-text);
+}
+.zone-request :is(input, select) { height: 44px; }
+.zone-request textarea { resize: vertical; min-height: 80px; }
+.zone-request ::placeholder { color: #738178; }
+.zone-request :is(input, select, textarea):focus {
+  border-color: var(--ui-primary);
+  outline: 3px solid #1763461a;
+}
+.zone-request footer { position: sticky; bottom: 0; background: white; padding-block: 15px; }
+@media (max-width: 680px) {
+  .zone-request__grid, .zone-request__summary { grid-template-columns: minmax(0, 1fr); }
+  .zone-request__body { padding: 16px; gap: 18px; }
+  .zone-request > header h2 { font-size: 18px; text-wrap: balance; }
+  .zone-request :is(input, select, textarea) { font-size: 16px; }
+  .zone-request footer { gap: 8px; padding: 12px; }
+}
