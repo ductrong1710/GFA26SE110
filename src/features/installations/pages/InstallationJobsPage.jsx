@@ -1,3 +1,4 @@
+import { VerificationTable } from '../../consultations/components/SurveyVerification'
 import DetailAction from '../../../shared/ui/DetailAction'
 import Reschedule from '../../mf01/Reschedule'
 import { ScheduleBadge, ScheduleQueue, Reassign, SchedulePanel } from '../../mf01/Schedule'
@@ -290,6 +291,11 @@ function InstallationJobDetail({ jobId }) {
         : viewingStep === 4 ? 'reports' : 'devices'} onChanged={() => {
           api.request('/api/installation-jobs/' + jobId, { toast: false }).then(setSelected, () => {})
         }} />}
+      {selected?.surveyVerification?.checks?.length > 0 && <SectionCard title="Kết quả xác minh của kỹ thuật viên">
+        <p>Báo cáo lắp đặt #{selected.surveyVerification.reportId} · Đối chiếu với khảo sát ban đầu</p>
+        <VerificationTable key={selected.surveyVerification.reportId} verification={selected.surveyVerification}
+          installationTable clientPageSize={10} />
+      </SectionCard>}
       {ownerResult && <section className="owner-handover" aria-label="Kết quả lắp đặt">
         <span className="owner-handover-icon" aria-hidden="true"><Icon name="clipboardList" size={22} /></span>
         <div>

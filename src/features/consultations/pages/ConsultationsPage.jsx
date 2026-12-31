@@ -81,7 +81,7 @@ export default function ConsultationsPage() {
         <DataTable className="consultation-list-table" vietnamese caption="Công việc tư vấn được giao"
           rows={query.data?.items ?? []} columns={query.data?.items?.some(row => row.schedule) ? [
             ...consultationWorkColumns.slice(0, -1),
-            { key: 'schedule', header: 'Lịch khảo sát', render: s => s && <>{displayTime(s.scheduledAt)} <ScheduleBadge schedule={s} /></> },
+            { key: 'schedule', header: 'Lịch khảo sát', render: s => s && <div className="consultation-visit"><span>{displayTime(s.scheduledAt)}</span><ScheduleBadge schedule={s} /></div> },
             consultationWorkColumns.at(-1),
           ] : consultationWorkColumns} loading={query.loading}
           error={query.error?.message} errorAction={<button type="button" className="app-ui-button" onClick={query.reload}>Thử lại</button>}
@@ -142,10 +142,13 @@ export default function ConsultationsPage() {
 const consultationWorkColumns = [
   { key: 'id', header: 'Mã hồ sơ', render: value => <span className="consultation-list-id">#{value}</span> },
   { key: 'customerName', header: 'Khách hàng', render: value => <span className="consultation-list-customer">{value ?? '—'}</span> },
-  { key: 'serviceNeed', header: 'Dịch vụ quan tâm', render: (value, job) => job.rentalAdjustmentStatus ? 'Điều chỉnh phương án thuê' : value },
+  { key: 'serviceNeed', header: 'Dịch vụ quan tâm', render: (value, job) => {
+    const service = job.rentalAdjustmentStatus ? 'Điều chỉnh phương án thuê' : value
+    return <span className="consultation-service" title={service}>{service || '—'}</span>
+  } },
   { key: 'createdAt', header: 'Ngày yêu cầu', render: displayTime },
   { key: 'status', header: 'Trạng thái', render: value => <ConsultationListStatus status={value} /> },
-  { key: 'action', header: 'Thao tác', align: 'end', render: (_, row) => <ConsultationListDetailLink id={row.id} /> },
+  { key: 'action', header: 'Thao tác', render: (_, row) => <ConsultationListDetailLink id={row.id} /> },
 ]
 
 function consultationListColumns(reload) {

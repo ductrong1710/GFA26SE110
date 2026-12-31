@@ -367,3 +367,19 @@ it('keeps the return trip actionable while the customer is reviewing, without su
   expect(await screen.findByRole('dialog')).toBeTruthy()
   expect(request.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true)
 })
+
+it('shows the submitted survey comparison without editing or loading the field workspace', async () => {
+  const job = { id: 2, technicianId: 12, status: 'APPROVED', lines: [], history: [],
+    acceptanceDeadlineAt: '2026-12-01T02:00Z', surveyVerification: { reportId: 5,
+      checks: [{ id: 'a', scope: 'Zone A', title: 'Địa hình', surveyValue: 'Đất dốc' }],
+      results: [{ id: 'a', actual: 'Bằng phẳng', outcome: 'DIFFERENT', impact: 'NONE' }] } }
+  const request = vi.spyOn(api, 'request').mockResolvedValue(job)
+  render(<MemoryRouter initialEntries={['/app/installation-jobs/2']}><Routes>
+    <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
+  </Routes></MemoryRouter>)
+  const table = within(await screen.findByRole('table', { name: 'Thông tin cần xác minh' }))
+  expect(table.getByText('Đất dốc')).toBeTruthy()
+  expect(table.getByText('Bằng phẳng')).toBeTruthy()
+  expect(table.queryByRole('button')).toBeNull()
+  expect(request.mock.calls.some(([path]) => path.includes('/field'))).toBe(false)
+})

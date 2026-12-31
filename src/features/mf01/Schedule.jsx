@@ -28,6 +28,7 @@ const reasons = {
   CHECK_ASSIGNMENT_STOCK_AND_TRIP_WINDOW: 'Kiểm tra tiếp nhận, thiết bị và giờ đi.',
   CHECK_APPROVAL_PAYMENT_AND_ASSIGNMENT: 'Kiểm tra duyệt lịch, thanh toán và phân công.',
   CHECK_RESCHEDULE_ELIGIBILITY: 'Cần xác minh điều kiện hẹn lại và biên nhận.',
+  REASSIGN_TO_RESCHEDULE: 'Có thể giao kỹ sư khác liên hệ khách để hẹn lại.',
   NEW_TIME_REQUIRED_FOR_REASSIGNMENT: 'Cần thống nhất giờ mới trước khi đổi người.',
   MISSION_BLOCKS_SCHEDULE_CHANGE: 'Có chuyến bay đang chờ hoặc đang thực hiện.',
 }

@@ -9,6 +9,7 @@ export default function ConsultationAssignmentDialog({ id, schedule, engineerId,
   const searchRef = useRef(null)
   const radioName = useId()
   const inFlight = useRef(false)
+  const handoff = schedule?.scheduleWarnings?.includes('REASSIGN_TO_RESCHEDULE')
   const [minutes, setMinutes] = useState('')
   const [reason, setReason] = useState('')
   const [search, setSearch] = useState('')
@@ -49,7 +50,7 @@ export default function ConsultationAssignmentDialog({ id, schedule, engineerId,
           engineerId: selected.id,
           expectedEngineerId,
           ...(schedule && { expectedScheduleRevision: schedule.scheduleRevision, expectedEventId: schedule.eventId,
-            replacementReason: reason.trim(), ...(minutes && { replacementPreparationMinutes: Number(minutes) }) }),
+            replacementReason: reason.trim(), ...(!handoff && minutes && { replacementPreparationMinutes: Number(minutes) }) }),
           ...(pendingAssignmentId ? { expectedAssignmentId: pendingAssignmentId, replacementReason: reason.trim() } : {}),
         },
       })
@@ -77,7 +78,8 @@ export default function ConsultationAssignmentDialog({ id, schedule, engineerId,
       <div className="consultation-assignment-dialog__controls">
         <label>Tìm kỹ sư theo tên<input type="search" ref={searchRef} value={search}
           onChange={event => { setSearch(event.target.value); setSelection(null) }} disabled={pending} /></label>
-        {schedule?.scheduleCondition === 'AFFECTED' && <label>Chuẩn bị của người mới (phút)
+        {handoff && <p>Giờ xuất phát đã qua. Kỹ sư mới sẽ liên hệ khách để hẹn lại sau khi tiếp nhận hồ sơ.</p>}
+        {!handoff && schedule?.scheduleCondition === 'AFFECTED' && <label>Chuẩn bị của người mới (phút)
           <input type="number" min="0" value={minutes} required={schedule.requiresReplacementPlan}
             placeholder="Theo định mức gốc" disabled={pending} onChange={event => setMinutes(event.target.value)} /></label>}
         {(pendingAssignmentId || schedule) && <label>Lý do phân công lại<textarea value={reason} onChange={event => setReason(event.target.value)}
@@ -89,6 +91,9 @@ export default function ConsultationAssignmentDialog({ id, schedule, engineerId,
       </div>
       <div className="consultation-assignment-dialog__list" role="group" aria-label="Danh sách kỹ sư">
         <ApiState vietnamese {...candidates} />
+        {schedule && candidates.data?.length > 0 && !candidates.data.some(eligible) &&
+          <p role="status">Chưa có kỹ sư khác đủ điều kiện nhận hồ sơ.
+            {schedule.allowedActions?.includes('REQUEST_RESCHEDULE') && ' Bạn có thể yêu cầu kỹ sư hiện tại liên hệ khách để hẹn lại.'}</p>}
         {candidates.data && !visible.length && <p>{search.trim() ? 'Không tìm thấy kỹ sư phù hợp với tên đã nhập.' : 'Chưa có kỹ sư trong danh sách.'}</p>}
         {visible.map(candidate => <label key={candidate.id} className="consultation-assignment-dialog__candidate">
           <input type="radio" name={radioName} checked={selected?.id === candidate.id}

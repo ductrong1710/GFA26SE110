@@ -139,6 +139,32 @@
   overflow-wrap: anywhere;
 }
 
+.consultation-list-page--engineer .consultation-list-table th:first-child { width: 9%; }
+.consultation-list-page--engineer .consultation-list-table th:nth-child(2) { width: 16%; }
+.consultation-list-page--engineer .consultation-list-table th:nth-child(4) { width: 15%; }
+.consultation-list-page--engineer .consultation-list-table th:nth-child(5) { width: 12%; }
+.consultation-list-page--engineer .consultation-list-table th:nth-child(6):not(:last-child) { width: 18%; }
+.consultation-list-page--engineer .consultation-list-table th:last-child { width: 136px; text-align: left; padding-left: 27px; }
+@container (min-width: 900px) and (max-width: 1100px) {
+  .consultation-list-page--engineer .consultation-list-table th:nth-child(4) { width: 148px; }
+  .consultation-list-page--engineer .consultation-list-table th:nth-child(5) { width: 116px; }
+  .consultation-list-page--engineer .consultation-list-table th:nth-child(6):not(:last-child) { width: 190px; }
+  .consultation-list-page--engineer .consultation-list-table th:last-child { width: 126px; }
+}
+.consultation-service {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.consultation-visit { display: grid; justify-items: start; gap: 4px; }
+.consultation-visit .mf-badge { white-space: nowrap; }
+@container (max-width: 300px) {
+  .consultation-list-page--engineer .consultation-list-table td:has(.consultation-visit) { grid-template-columns: 1fr; }
+  .consultation-list-page--engineer .consultation-list-table td .consultation-visit { grid-column: 1; }
+}
+
 @container (max-width: 899px) {
   .consultation-list-table thead {
     position: absolute;

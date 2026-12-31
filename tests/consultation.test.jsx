@@ -223,6 +223,7 @@ it('shows assigned consultation details to the engineer', async () => {
     'Mã hồ sơ', 'Khách hàng', 'Dịch vụ quan tâm', 'Ngày yêu cầu', 'Trạng thái', 'Thao tác',
   ])
   expect(within(table).getAllByRole('row')).toHaveLength(2)
+  expect(within(table).getByTitle('Sensors').textContent).toBe('Sensors')
   expect(within(table).getByText('—', { exact: true })).toBeTruthy()
   expect(screen.getByText('Đang xử lý')).toBeTruthy()
   expect(request).toHaveBeenCalledTimes(2)
@@ -628,7 +629,7 @@ it('applies and clears Admin search through the server list query without changi
 })
 
 it.each([true, false])('shows survey contact and respects the reassignment guard (%s)', async canReassign => {
-  const schedule = { kind: 'survey', canReassign, scheduleWarnings: [], scheduleCondition: 'AFFECTED',
+  const schedule = { kind: 'survey', canReassign, scheduleWarnings: canReassign ? ['REASSIGN_TO_RESCHEDULE'] : [], scheduleCondition: 'AFFECTED',
     allowedActions: canReassign ? ['REQUEST_RESCHEDULE', 'REASSIGN'] : ['REQUEST_RESCHEDULE'],
     blockedReasons: canReassign ? [] : ['NEW_TIME_REQUIRED_FOR_REASSIGNMENT'] }
   vi.spyOn(api, 'request').mockResolvedValue({ id: 42, status: 'IN_PROGRESS', engineerId: 4, history: [], canAssignNormally: true, schedule })
@@ -636,6 +637,14 @@ it.each([true, false])('shows survey contact and respects the reassignment guard
     renderComponent(<MemoryRouter initialEntries={['/app/consultations/42']}><Routes><Route path="/app/consultations/:id" element={<ConsultationDetailPage />} /></Routes></MemoryRouter>)
     const panel = within(await screen.findByRole('region', { name: 'Điều phối lịch hẹn' }))
     expect(panel.getByRole('button', { name: 'Yêu cầu liên hệ khách' })).toBeTruthy()
-    expect(panel.getByRole('button', { name: 'Phân công lại' }).disabled).toBe(!canReassign)
+    const assign = panel.getByRole('button', { name: 'Phân công lại' })
+    expect(assign.disabled).toBe(!canReassign)
+    if (canReassign) {
+      api.request.mockResolvedValue([{ id: 4, fullName: 'Kỹ sư hiện tại', canAssign: false }])
+      fireEvent.click(assign)
+      expect(await screen.findByText(/Chưa có kỹ sư khác đủ điều kiện/)).toBeTruthy()
+      expect(await screen.findByText(/Giờ xuất phát đã qua/)).toBeTruthy()
+      expect(screen.queryByLabelText(/Chuẩn bị của người mới/)).toBeNull()
+    }
   })
 })
