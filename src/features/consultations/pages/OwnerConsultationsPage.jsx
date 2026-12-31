@@ -62,7 +62,7 @@ export function OwnerConsultationDetail() {
   const query = useApiQuery('owner-consultation:' + id, signal => api.request(endpoint + '/' + encodeURIComponent(id), { signal }))
   const row = query.data
   return <>
-    <Breadcrumb parents={ownerParents(state)} current="Chi tiết tư vấn" />
+    <Breadcrumb parents={ownerParents(state)} current={`Chi tiết tư vấn #${id}`} />
     <SectionCard className="owner-consultation-detail" title="Nội dung đã gửi"
       description={row && 'Gửi lúc ' + displayVietnameseTime(row.createdAt)} actions={row && badge(row.status)}>
       <ApiState vietnamese {...query} />

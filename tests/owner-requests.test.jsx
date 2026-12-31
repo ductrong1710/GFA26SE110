@@ -79,6 +79,7 @@ it('opens an individual submitted consultation and keeps the history page', asyn
   expect(screen.getByText('Đang tư vấn').closest('section')).toBe(screen.getByText('Tạo yêu cầu').closest('section'))
   fireEvent.click(screen.getByRole('link', { name: /Chi tiết/ }))
   await screen.findByText(row.content)
+  expect(screen.getByRole('navigation').textContent).toContain('Chi tiết tư vấn #3')
   expect(screen.queryByText('Yêu cầu #3')).toBeNull()
   expect(screen.getByText('Đang tư vấn').closest('section')).toBe(screen.getByText(row.content).closest('section'))
   expect(screen.getByRole('link', { name: 'Lịch sử tư vấn' }).getAttribute('href')).toBe('/app/my-consultations?page=2')
