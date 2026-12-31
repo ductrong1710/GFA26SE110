@@ -235,7 +235,7 @@ export function SchedulePanel({ schedule: s, reload, employee, children }) {
 
 export function ScheduleQueue({ kind, rows, reload, children, tabs }) {
   const [params, setParams] = useSearchParams()
-  const condition = Object.hasOwn(labels, params.get('condition')) ? params.get('condition') : ''
+  const condition = !tabs && Object.hasOwn(labels, params.get('condition')) ? params.get('condition') : ''
   const action = params.get('needsAction') === 'true'
   const active = Boolean(action || condition)
   const page = Math.max(1, parseInt(params.get('schedulePage'), 10) || 1)
@@ -256,18 +256,19 @@ export function ScheduleQueue({ kind, rows, reload, children, tabs }) {
   useScheduleRefresh(active ? data?.items : rows?.map(row => row.schedule), refresh)
   return <>
     {tabs?.(action, data?.needsActionCount, () => update({ needsAction: true }))}
-    <div className="mf-filters" role="group" aria-label="Lọc lịch công tác">
-      {!tabs && <button type="button" className={button} aria-pressed={action}
-        onClick={() => update({ needsAction: !action })}>Cần xử lý lịch ({data?.needsActionCount ?? '—'})</button>}
+    {!tabs && <div className="mf-filters" role="group" aria-label="Lọc lịch công tác">
+      <button type="button" className={button} aria-pressed={action}
+        onClick={() => update({ needsAction: !action })}>Cần xử lý lịch ({data?.needsActionCount ?? '—'})</button>
       <select aria-label="Tình trạng lịch" value={condition} onChange={e => update({ condition: e.target.value })}>
         <option value="">Tất cả tình trạng lịch</option>
         {Object.entries(labels).map(([code, label]) => <option key={code} value={code}>{label} ({data?.counts?.[code] ?? '—'})</option>)}
       </select>
       {active && <button type="button" className={button} onClick={() => update({ needsAction: false, condition: '' })}>Bỏ lọc lịch</button>}
       {result.error && <button type="button" className={button} onClick={result.reload}>Tải lại lịch</button>}
-    </div>
+    </div>}
+    {tabs && result.error && <button type="button" className={button} onClick={result.reload}>Tải lại lịch</button>}
     {!active ? children : <section className="mf-queue" aria-label="Kết quả lọc lịch">
-      <div className="mf-queue-heading" aria-hidden="true"><span>Hồ sơ</span><span>Giờ hẹn</span><span>Tình trạng lịch</span><span>Thao tác</span></div>
+      <div className="mf-queue-heading" aria-hidden="true"><span>Hồ sơ</span><span>Giờ hẹn</span><span>{tabs ? 'Trạng thái' : 'Tình trạng lịch'}</span><span>Thao tác</span></div>
       {result.loading && <p role="status">Đang tải lịch…</p>}
       {result.error && <p role="alert">{result.error.message}</p>}
       {data?.total === 0 && <p>Không có lịch phù hợp.</p>}

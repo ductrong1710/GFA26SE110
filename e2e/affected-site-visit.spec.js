@@ -398,11 +398,11 @@ async function capture(page, role, anchor) {
   }
 }
 
-test('Admin filters and reassigns an affected paid survey from the list', async ({ openAs, request }) => {
+test('Admin opens the action queue and reassigns an affected paid survey from the list', async ({ openAs, request }) => {
   const f = await verifiedVisit(request, 'dispatch')
   const page = await openAs(f.admin, '/app/consultations')
   await page.getByRole('tab', { name: /Cần xử lý lịch/ }).click()
-  await page.getByLabel('Tình trạng lịch', { exact: true }).selectOption('AFFECTED')
+  await expect(page.getByLabel('Tình trạng lịch', { exact: true })).toHaveCount(0)
   const row = page.locator('.mf-queue article').filter({ hasText: 'Khảo sát #' + f.target.id })
   await expect(row.getByText('Chi tiết')).toBeVisible()
   await expect(row.getByText('Phân công lại')).toBeVisible()

@@ -1,7 +1,7 @@
 import { ScheduleBadge, ScheduleQueue, Reassign } from '../../mf01/Schedule'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
-import { Button, ConfigProvider, Input, Select, Tabs } from 'antd'
+import { Button, ConfigProvider, Input, Tabs } from 'antd'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
 import Icon from '../../../shared/components/Icon'
@@ -15,16 +15,6 @@ import '../styles/consultation-list.css'
 import { assignmentRefreshInterval, consultationFilters, statusLabels } from '../constants/consultationStatus.js'
 
 export { ConsultationDetailPage } from './ConsultationDetailPage.jsx'
-
-const consultationStatusFilters = {
-  all: { label: 'Tất cả trạng thái' },
-  unassigned: { label: consultationFilters.inbox.label, statuses: ['NEW', 'NEEDS_REASSIGNMENT'] },
-  PENDING_ACCEPTANCE: { label: consultationFilters.pending.label, statuses: ['PENDING_ACCEPTANCE'] },
-  IN_PROGRESS: { label: 'Đang tư vấn', statuses: ['IN_PROGRESS'] },
-  ONLINE_REPORT_PENDING: { label: consultationFilters['online-review'].label, statuses: ['ONLINE_REPORT_PENDING'] },
-}
-
-const consultationStatusOptions = Object.entries(consultationStatusFilters).map(([value, { label }]) => ({ value, label }))
 
 const consultationToolbarTheme = {
   token: { controlHeight: 40, colorPrimary: '#146449', colorPrimaryHover: '#10583e', colorPrimaryActive: '#0d4734' },
@@ -60,8 +50,6 @@ export default function ConsultationsPage() {
   }
   const setPage = page => updateList({ page })
   const activeFilter = admin ? filter : 'all'
-  const requestedStatus = params.get('status')
-  const status = admin && Object.hasOwn(consultationStatusFilters, requestedStatus) ? requestedStatus : 'all'
   function selectFilter(value) {
     updateList({ needsAction: '', condition: '', schedulePage: '', queue: value === 'all' ? '' : value, payment: '', page: 1 })
   }
@@ -110,8 +98,6 @@ export default function ConsultationsPage() {
     if (!value && term) applySearch('')
   }
   const rows = query.data?.items ?? []
-  const matchingStatuses = consultationStatusFilters[status].statuses
-  const visibleRows = matchingStatuses ? rows.filter(row => matchingStatuses.includes(consultationListStatus(row))) : rows
   return <div className="consultation-list-layout">
     <PageHeader title="Quản lý yêu cầu tư vấn"
       description="Tiếp nhận, phân công kỹ sư và theo dõi tiến độ tư vấn khách hàng." />
@@ -138,15 +124,12 @@ export default function ConsultationsPage() {
             allowClear maxLength={100}
             enterButton={<Button type="primary" aria-label="Tìm kiếm" icon={<Icon name="search" size={16} />} />}
             value={search} onChange={changeSearch} onSearch={applySearch} />
-          <Select className="consultation-list-status-filter" aria-label="Lọc trạng thái"
-            value={status} options={consultationStatusOptions}
-            onChange={value => updateList({ status: value === 'all' ? '' : value })} />
         </div>
       </ConfigProvider>
       <DataTable className="consultation-list-table" vietnamese caption="Yêu cầu tư vấn" loading={query.loading}
-        rows={visibleRows} columns={rows.some(row => row.schedule) ? scheduledColumns(query.reload) : consultationListColumns}
+        rows={rows} columns={consultationListColumns(query.reload)}
         error={query.error?.message} errorAction={<button type="button" className="app-ui-button" onClick={query.reload}>Thử lại</button>}
-        emptyState={<EmptyState title="Không có hồ sơ phù hợp với trạng thái đã chọn." />}
+        emptyState={<EmptyState title="Không có yêu cầu tư vấn phù hợp." />}
         footer={<TablePagination page={page} totalPages={pagination?.totalPages ?? page}
           pageSize={pagination?.pageSize} totalItems={pagination?.totalItems} onPageChange={setPage}
           disabled={!pagination || query.loading} label="Phân trang yêu cầu tư vấn" />} />
@@ -164,26 +147,16 @@ const consultationWorkColumns = [
   { key: 'action', header: 'Thao tác', align: 'end', render: (_, row) => <ConsultationListDetailLink id={row.id} /> },
 ]
 
-const consultationListColumns = [
-  { key: 'id', header: 'Mã yêu cầu', render: value => <span className="consultation-list-id">#{value}</span> },
-  { key: 'customerName', header: 'Khách hàng', render: (value, row) =>
-    <><strong className="consultation-list-customer">{value}</strong><small className="consultation-customer-type">{row.ownerId != null ? 'Khách hàng hiện hữu' : 'Khách hàng mới'}</small></> },
-  { key: 'farmLocation', header: 'Địa chỉ', render: value => <span className="consultation-list-address">{value || '—'}</span> },
-  { key: 'engineerName', header: 'Kỹ sư phụ trách', render: value => value || <span className="consultation-list-unassigned">Chưa phân công</span> },
-  { key: 'status', header: 'Trạng thái', render: (_, row) => <ConsultationListStatus status={consultationListStatus(row)} /> },
-  { key: 'action', header: 'Thao tác', align: 'end', render: (_, row) => <ConsultationListDetailLink id={row.id} /> },
-]
-
-function scheduledColumns(reload) {
+function consultationListColumns(reload) {
   return [
-    consultationListColumns[0],
+    { key: 'id', header: 'Mã yêu cầu', render: value => <span className="consultation-list-id">#{value}</span> },
     { key: 'customerName', header: 'Khách hàng', render: (name, row) =>
-      <><strong>{name}</strong><small className="consultation-customer-type">{row.farmLocation}</small></> },
-    consultationListColumns[3],
-    { key: 'schedule', header: 'Lịch khảo sát', render: s => s ? displayTime(s.scheduledAt) : '—' },
-    consultationListColumns[4],
-    { key: 'scheduleCondition', header: 'Tình trạng lịch', render: (_, row) => <ScheduleBadge schedule={row.schedule} /> },
-    { key: 'action', header: 'Thao tác', render: (_, row) => <div className="mf-actions">
+      <><strong className="consultation-list-customer">{name}</strong><small className="consultation-customer-type">{row.farmLocation}</small></> },
+    { key: 'engineerName', header: 'Kỹ sư phụ trách', render: value => value || <span className="consultation-list-unassigned">Chưa phân công</span> },
+    { key: 'schedule', header: 'Lịch khảo sát', render: s => s?.scheduledAt ? displayTime(s.scheduledAt) : '—' },
+    { key: 'scheduleCondition', header: 'Trạng thái', render: (_, { schedule }) => schedule?.scheduleCondition
+      ? <ScheduleBadge schedule={schedule} /> : schedule?.scheduledAt ? 'Đã có lịch' : 'Chưa có lịch' },
+    { key: 'action', header: 'Thao tác', align: 'end', render: (_, row) => <div className="mf-actions">
       <ConsultationListDetailLink id={row.id} /><Reassign schedule={row.schedule} reload={reload} />
     </div> },
   ]
@@ -194,10 +167,6 @@ function ConsultationListDetailLink({ id }) {
   return <Link className="consultation-list-action" to={`/app/consultations/${id}`} state={{ consultationListSearch: search }}>
     Chi tiết <Icon name="chevron" size={14} />
   </Link>
-}
-
-function consultationListStatus(row) {
-  return String(row.onlineReportStatus ?? '').toUpperCase() === 'PENDING' ? 'ONLINE_REPORT_PENDING' : row.status
 }
 
 function ConsultationListStatus({ status }) {

@@ -102,8 +102,6 @@
   outline-offset: 2px;
 }
 
-.consultation-list-status-filter { flex: 0 0 220px; width: 220px; min-width: 0; }
-
 .consultation-list-page .consultation-list-table {
   width: 100%;
   min-width: 0;
@@ -113,40 +111,26 @@
 }
 
 .consultation-list-page .app-ui-table-scroll {
-  container-type: inline-size;
-  height: clamp(300px, 50vh, 560px);
-  overflow: auto;
-  scrollbar-gutter: stable;
+  overflow: visible;
 }
 
 .consultation-list-page .consultation-list-table table {
-  min-width: 840px;
+  min-width: 0;
   table-layout: fixed;
 }
 
 .consultation-list-page .consultation-list-table th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   background: #fff;
   color: var(--ui-muted);
   font-weight: 500;
 }
 
-.consultation-list-table th:nth-child(1) { width: 12%; white-space: nowrap; }
-.consultation-list-table th:nth-child(2) { width: 22%; }
-.consultation-list-table th:nth-child(3) { width: 23%; }
-.consultation-list-table th:nth-child(4) { width: 18%; }
-.consultation-list-table th:nth-child(5) { width: 15%; }
-.consultation-list-table th:nth-child(6) { width: 10%; }
-
+.consultation-list-table th:first-child { width: 11%; }
+.consultation-list-table th:nth-child(2) { width: 23%; }
+.consultation-list-table th:last-child { width: 156px; }
+.consultation-list-table .mf-actions { justify-content: flex-end; }
+.consultation-list-table .mf-actions button.app-ui-button { white-space: normal; }
 .consultation-list-page--engineer .consultation-list-card-heading { margin-bottom: 12px; }
-.consultation-list-page--engineer .app-ui-table-scroll { height: auto; max-height: clamp(300px, 50vh, 560px); }
-.consultation-list-page--engineer .consultation-list-table table { min-width: 760px; }
-.consultation-list-page--engineer .consultation-list-table th:nth-child(1) { width: 11%; }
-.consultation-list-page--engineer .consultation-list-table th:nth-child(2) { width: 21%; }
-.consultation-list-page--engineer .consultation-list-table th:nth-child(3) { width: 24%; }
-.consultation-list-page--engineer .consultation-list-table th:nth-child(5) { width: 16%; }
 
 .consultation-list-page .consultation-list-table td,
 .consultation-list-page .consultation-list-table th {
@@ -155,10 +139,36 @@
   overflow-wrap: anywhere;
 }
 
-.consultation-list-table td[colspan] > * {
-  position: sticky;
-  inset-inline-start: 12px;
-  max-width: calc(100cqi - 24px);
+@container (max-width: 899px) {
+  .consultation-list-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .consultation-list-table :is(table, tbody, tr) { display: block; }
+  .consultation-list-table tbody tr {
+    padding-block: 10px;
+    border-top: 1px solid var(--ui-border);
+  }
+  .consultation-list-page .consultation-list-table td[data-column-label] {
+    display: grid;
+    grid-template-columns: 36% minmax(0, 1fr);
+    gap: 3px 10px;
+    align-items: center;
+    padding: 6px 0;
+    border: 0;
+    text-align: start;
+  }
+  .consultation-list-table td[data-column-label]::before {
+    content: attr(data-column-label);
+    color: var(--ui-muted);
+    font-size: 13px;
+  }
+  .consultation-list-table td[data-column-label] > * { grid-column: 2; justify-self: start; }
+  .consultation-list-table .mf-actions { justify-content: flex-start; }
+  .consultation-list-table td[colspan] { display: block; }
 }
 
 .consultation-list-page .consultation-list-table tbody tr:hover {
@@ -182,10 +192,6 @@
   margin-top: 3px;
   color: var(--ui-muted);
   font-size: 11px;
-}
-
-.consultation-list-address {
-  display: block;
 }
 
 .consultation-list-unassigned { color: var(--ui-muted); }
@@ -215,6 +221,7 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  min-height: 36px;
   color: var(--ui-primary);
   font-weight: 600;
   text-decoration: none;
@@ -226,7 +233,6 @@
 @container (max-width: 420px) {
   .consultation-list-toolbar { flex-wrap: wrap; gap: 8px; }
   .consultation-list-page .consultation-list-search { flex-basis: 100%; }
-  .consultation-list-status-filter { flex: 1 1 100%; width: 100%; }
   .consultation-list-table .app-ui-pagination { flex-direction: column; align-items: flex-start; }
 }
 

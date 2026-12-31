@@ -116,8 +116,11 @@ it('shows totals for every admin queue and uses the same filters on later pages'
     const row = (await screen.findByText('#18', { exact: true })).closest('tr')
     const table = screen.getByRole('table', { name: 'Yêu cầu tư vấn' })
     expect(within(table).getAllByRole('columnheader').map(cell => cell.textContent)).toEqual([
-      'Mã yêu cầu', 'Khách hàng', 'Địa chỉ', 'Kỹ sư phụ trách', 'Trạng thái', 'Thao tác',
+      'Mã yêu cầu', 'Khách hàng', 'Kỹ sư phụ trách', 'Lịch khảo sát', 'Trạng thái', 'Thao tác',
     ])
+    expect(within(row).getByText('Chưa có lịch')).toBeTruthy()
+    expect(screen.queryByRole('combobox', { name: 'Tình trạng lịch' })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Lọc trạng thái' })).toBeNull()
     expect(within(row).getByText('Hà Nội')).toBeTruthy()
     expect(within(row).getByText('Kỹ sư phụ trách')).toBeTruthy()
     expect(within(row).queryByText('Kỹ sư gửi báo cáo')).toBeNull()
@@ -131,6 +134,24 @@ it('shows totals for every admin queue and uses the same filters on later pages'
     fireEvent.click(tab(acceptance))
     expect(tab(review).getAttribute('aria-selected')).toBe('false')
     expect(badge(review)).toBe('21')
+  })
+})
+
+it('shows the survey condition instead of the request status and keeps the details link', async () => {
+  vi.spyOn(api, 'request').mockResolvedValue({
+    items: [{ id: 42, status: 'IN_PROGRESS', schedule: { scheduledAt: '2026-12-08T02:00:00Z', scheduleCondition: 'AFFECTED' } }],
+    pagination: { totalItems: 1, totalPages: 1, pageSize: 20 },
+  })
+  await useAuth.withImplementation(() => ({ can: () => true }), async () => {
+    renderComponent(<MemoryRouter initialEntries={['/app/consultations?condition=OVERDUE']}>
+      <ConsultationsPage />
+    </MemoryRouter>)
+    const row = (await screen.findByText('#42')).closest('tr')
+    const cells = within(row).getAllByRole('cell')
+    expect(cells).toHaveLength(6)
+    expect(cells[4].textContent).toContain('Lịch bị ảnh hưởng')
+    expect(row.textContent).not.toContain('Đang xử lý')
+    expect(within(row).getByRole('link', { name: 'Chi tiết' }).getAttribute('href')).toBe('/app/consultations/42')
   })
 })
 
