@@ -167,6 +167,8 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
         {
             if (request.FarmId is not int farmId || !await FarmAccessQuery.AssignedFarmIds(db, actorId).ContainsAsync(farmId, ct))
                 throw new AccessDeniedException("Vui lòng chọn nông trại của bạn.");
+            if (await FarmAccessQuery.AwaitingActivation(db, actorId, now).ContainsAsync(farmId, ct))
+                throw new BusinessRuleException("Hợp đồng chưa kích hoạt. Bạn có thể gửi yêu cầu sau khi kích hoạt.");
             if (!await db.Farms.AnyAsync(x => x.Id == farmId && x.IsActive, ct))
                 throw new BusinessRuleException("Nông trại phải đang hoạt động.");
             if (request.MissionId is int missionId &&

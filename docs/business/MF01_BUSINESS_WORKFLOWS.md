@@ -3208,6 +3208,14 @@ Hủy trước kích hoạt tạo yêu cầu và snapshot serial. B9.8 kiểm l�
 
 ### MF01-UC-028 · Bảo trì, bảo hành và MF03
 
+**Xem trước và lịch sử (IMPLEMENTED).** Chủ vườn có hợp đồng điện tử chờ kích hoạt và chưa có hợp đồng điện tử đang hiệu lực trên nông trại đó được chọn nông trại, khu vực và thiết bị đã nghiệm thu thuộc quyền mình. Quy tắc này thay cho việc ẩn nông trại đang chờ kích hoạt trong biểu mẫu sự cố và cây trồng.
+
+1. Mở Gửi yêu cầu, chọn báo sự cố hoặc hỗ trợ cây trồng. Có thể chọn dữ liệu và xem trước khi hợp đồng chưa kích hoạt. Hệ thống khóa gửi và báo “Hợp đồng chưa kích hoạt”. Chủ vườn mở lại biểu mẫu sau khi kích hoạt. Không tạo phiếu hay thông báo trong lúc bị chặn.
+2. Sau kích hoạt, kiểm tra lại điều kiện hiện có. Ảnh hoặc video sự cố dùng chung một ô chọn tệp. Hỗ trợ cây trồng chỉ nhận ảnh.
+3. Từ Lịch sử yêu cầu, chọn loại, chọn nông trại nếu thuê khu vực mới, rồi mở Chi tiết. Hệ thống đọc dữ liệu theo quyền hiện tại từ bốn API nghiệp vụ. Không thay đổi trạng thái yêu cầu khi xem.
+
+**TESTED.** Kiểm thử thành phần owner-requests, crop-support và device-incidents. Đã đọc thử danh mục nông trại chờ kích hoạt bằng FarmRepository. Chưa gửi yêu cầu thực trên dữ liệu dùng chung.
+
 **Báo sự cố từ Gửi yêu cầu (IMPLEMENTED).** Thay bước chọn hợp đồng thủ công trên biểu mẫu chung. Chủ nông trại có quyền trên nông trại đang hoạt động thực hiện các bước sau.
 
 1. Chọn nông trại và khu vực hoặc toàn nông trại. Hệ thống tra các hợp đồng và thiết bị đủ điều kiện theo quyền hiện tại. Đổi khu vực xóa lựa chọn thiết bị.

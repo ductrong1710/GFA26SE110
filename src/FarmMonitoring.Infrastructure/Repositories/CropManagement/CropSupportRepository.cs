@@ -224,6 +224,8 @@ public sealed partial class CropSupportRepository(AppDbContext db, IDeviceIncide
                 throw new BusinessRuleException("Nông trại, khu vực và cây trồng phải khớp với mùa vụ đã chọn.");
             crop = season.Crop;
         }
+        if (await FarmAccessQuery.AwaitingActivation(db, actorId, now).ContainsAsync(request.FarmId, ct))
+            throw new BusinessRuleException("Hợp đồng chưa kích hoạt. Bạn có thể gửi yêu cầu sau khi kích hoạt.");
         if (!await db.Farms.AnyAsync(x => x.Id == request.FarmId && x.IsActive, ct))
             throw new BusinessRuleException("Cần một nông trại đang hoạt động.");
         if (request.ZoneId is int zone && !await db.Zones.AnyAsync(x => x.Id == zone && x.FarmId == request.FarmId, ct))
