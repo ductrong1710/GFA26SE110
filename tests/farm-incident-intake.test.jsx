@@ -5,13 +5,11 @@ import DeviceIncidentsPage from '../src/features/incidents/pages/DeviceIncidents
 import { api } from '../src/shared/api'
 import { PERMISSIONS } from '../src/app/config/permissions'
 
-const user = vi.hoisted(() => ({ id: 21 }))
 vi.mock('../src/app/providers/AuthContext', () => ({
-  useAuth: () => ({ user, activeRole: 'FARM_OWNER', can: key => key === PERMISSIONS.INCIDENTS_CREATE }),
+  useAuth: () => ({ user: { id: 21 }, activeRole: 'FARM_OWNER', can: key => key === PERMISSIONS.INCIDENTS_CREATE }),
 }))
 afterEach(() => {
   cleanup()
-  user.id++
   vi.restoreAllMocks()
   sessionStorage.clear()
 })
@@ -32,6 +30,7 @@ function openForm(farms) {
   }
   vi.spyOn(api, 'get').mockImplementation(async path => ({ items: lists[path] ?? [], pagination: { totalPages: 1 } }))
   const request = vi.spyOn(api, 'request').mockImplementation(async path => {
+    if (path === contracts) return { items: lists[contracts], pagination: { totalPages: 1 } }
     if (path === contracts + '/1/devices') return { farmId: 8, devices: [{ ...sensor, serial: 'Legacy' }] }
     if (path === contracts + '/2/devices') return { farmId: 9, devices: [{ ...sensor, farmId: 9, serial: 'South-only', zoneId: null }] }
     if (path === contracts + '/3/devices') return { farmId: 8, electronicRentalId: 91, devices: [sensor] }
@@ -46,46 +45,40 @@ function openForm(farms) {
   return request
 }
 
-it('uses the chosen contract when legacy and electronic device IDs overlap on a farm', async () => {
+it('defaults to contracts and accepts only photos with a required description', async () => {
+  openForm([north, south])
+  await screen.findByRole('option', { name: /Hợp đồng #1/ })
+  expect(screen.queryByLabelText('Nông trại')).toBeNull()
+  expect(screen.getByLabelText('Mô tả sự cố').required).toBe(true)
+  expect(screen.getByLabelText('Thêm ảnh minh chứng').accept.split(',').sort()).toEqual(['image/jpeg', 'image/png'])
+  expect(send().disabled).toBe(true)
+})
+
+it('clears the device when changing contracts even if device IDs overlap', async () => {
+  openForm([north, south])
+  await screen.findByRole('option', { name: /Hợp đồng #1/ })
+  choose('Hợp đồng thuê', '1')
+  await screen.findByText(/Legacy/)
+  choose('Thiết bị được giao', '44')
+  expect(send().disabled).toBe(false)
+  choose('Hợp đồng thuê', '2')
+  await screen.findByText(/South-only/)
+  expect(screen.getByLabelText('Thiết bị được giao').value).toBe('')
+  expect(send().disabled).toBe(true)
+})
+
+it('reports the selected electronic rental and stock serial with the observed zone', async () => {
   const request = openForm([north, south])
-  await screen.findByText('North')
-  choose('Nông trại', '8')
+  await screen.findByRole('option', { name: /Hợp đồng #3/ })
+  choose('Hợp đồng thuê', '3')
   await screen.findByText(/SN-44/)
-  expect(screen.getByText(/Legacy/).value).toBe('1:44')
-  expect(request).not.toHaveBeenCalledWith(contracts + '/2/devices', expect.anything())
-  choose('Khu vực', '5')
-  choose('Thiết bị gặp sự cố', '3:44')
+  choose('Thiết bị được giao', '44')
+  await screen.findByRole('option', { name: 'Zone A' })
+  choose('Khu vực quan sát', '5')
+  choose('Mô tả sự cố', 'Mất kết nối')
   fireEvent.click(send())
   await waitFor(() => expect(request).toHaveBeenCalledWith('/api/device-incidents', {
     method: 'POST', toast: false, body: { clientRequestId: expect.any(String), rentalContractId: 3,
-      stockSerialId: 44, zoneId: 5, reportedZoneId: 5, description: '', images: [] },
+      stockSerialId: 44, reportedZoneId: 5, description: 'Mất kết nối', images: [] },
   }))
-})
-
-it('discards the previous zone and device when switching to another farm', async () => {
-  openForm([north, south])
-  await screen.findByText('North')
-  choose('Nông trại', '8')
-  await screen.findByText(/SN-44/)
-  choose('Khu vực', '5')
-  choose('Thiết bị gặp sự cố', '3:44')
-  expect(send().disabled).toBe(false)
-  choose('Nông trại', '9')
-  await screen.findByText(/South-only/)
-  expect(screen.queryByText(/SN-44/)).toBeNull()
-  expect(screen.getByLabelText('Khu vực').value).toBe('')
-  expect(screen.getByLabelText('Thiết bị gặp sự cố').value).toBe('')
-  expect(send().disabled).toBe(true)
-})
-
-it('preselects the only pending farm and allows inspection without submission', async () => {
-  const request = openForm([{ ...north, isActive: false, awaitingActivation: true, supportDevices: [{ ...sensor, setupId: 12 }] }])
-  await screen.findByText('North')
-  await screen.findByText(/SN-44/)
-  expect(screen.getByLabelText('Nông trại').value).toBe('8')
-  choose('Thiết bị gặp sự cố', 'preview:12')
-  expect(screen.getByLabelText('Thiết bị gặp sự cố').value).toBe('preview:12')
-  expect(send().disabled).toBe(true)
-  fireEvent.click(send())
-  expect(request).not.toHaveBeenCalledWith('/api/device-incidents', expect.anything())
 })
