@@ -1,0 +1,48 @@
+.survey-comparisons .app-ui-data-table {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.survey-comparisons .app-ui-data-table td { overflow-wrap: anywhere; }
+
+@container (max-width: 919px) {
+  .survey-comparisons .app-ui-data-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+
+  .survey-comparisons .app-ui-data-table :is(table, tbody, tr) {
+    display: block;
+    min-width: 0;
+  }
+
+  .survey-comparisons .app-ui-data-table tbody tr {
+    padding: 12px;
+    border-bottom: 1px solid var(--ui-border);
+  }
+
+  .survey-comparisons .app-ui-data-table td[data-column-label] {
+    display: grid;
+    grid-template-columns: 36% minmax(0, 1fr);
+    align-items: center;
+    gap: 4px 10px;
+    padding: 6px 0;
+    border: 0;
+    white-space: normal;
+  }
+
+  .survey-comparisons td[data-column-label]::before {
+    content: attr(data-column-label);
+    color: var(--ui-muted);
+    font-size: 13px;
+  }
+
+  .survey-comparisons td[data-column-label] > * {
+    grid-column: 2;
+    justify-self: start;
+    max-width: 100%;
+  }
+}

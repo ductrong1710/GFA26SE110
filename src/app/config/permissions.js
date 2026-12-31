@@ -20,6 +20,7 @@ export const PERMISSIONS = Object.freeze({
   SITE_VISIT_CALENDAR: 'siteVisits.calendar',
   INSTALLATIONS_VIEW: 'installations.view',
   INSTALLATIONS_REVIEW: 'installations.review',
+  SURVEY_VERIFICATIONS: 'surveyVerifications.view',
   INSTALLATION_JOBS_VIEW: 'installationJobs.view',
   INSTALLATIONS_WORK: 'installations.work',
   INSTALLATIONS_CONFIRM: 'installations.confirm',
@@ -102,9 +103,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
   [ROLES.AGRICULTURAL_ENGINEER]: Object.freeze([
     P.UAV_SERVICES_VIEW, P.UAV_SERVICES_WORK,
     P.CROP_SUPPORT_VIEW, P.CROP_SUPPORT_PROCESS,
-    P.RENTALS_VIEW,
-    P.INSTALLATION_JOBS_VIEW,
-    P.INSTALLATIONS_VIEW,
+    P.SURVEY_VERIFICATIONS,
     P.DASHBOARD_VIEW, P.CONSULTATIONS_MANAGE, P.CONSULTATIONS_VIEW, P.SITE_VISIT_CALENDAR,
   ]),
 })

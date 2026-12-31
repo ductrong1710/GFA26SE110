@@ -18,6 +18,7 @@ const InstallationRequestDetailPage = lazy(() => import('../../features/installa
 const LegacyInstallationDossiersPage = lazy(() => import('../../features/installations/pages/InstallationRequestsPage').then(module => ({ default: module.LegacyInstallationDossiersPage })))
 const PaidInstallationRequestPage = lazy(() => import('../../features/installations/pages/InstallationRequestsPage').then(module => ({ default: module.PaidInstallationRequestPage })))
 const StockDiscrepancyPage = lazy(() => import('../../features/inventory/pages/StockDiscrepancyPage'))
+const SurveyVerificationsPage = lazy(() => import('../../features/installations/pages/SurveyVerificationsPage'))
 const InstallationJobsPage = lazy(() => import('../../features/installations/pages/InstallationJobsPage'))
 const InstallationJobDetailPage = lazy(() => import('../../features/installations/pages/InstallationJobsPage').then(module => ({ default: module.InstallationJobDetailPage })))
 const InstallationWorkspacePage = lazy(() => import('../../features/installations/pages/InstallationJobsPage').then(module => ({ default: module.InstallationWorkspacePage })))
@@ -88,6 +89,8 @@ const applicationPages = {
   'service-jobs': <ServiceJobsPage />,
   'device-incidents': <DeviceIncidentsPage />,
   'rental-contracts': <RentalContractsPage />,
+  'survey-verifications': <SurveyVerificationsPage />,
+  'survey-verifications/:jobId': <SurveyVerificationsPage />,
   'installation-jobs': <InstallationJobsPage />,
   'installation-jobs/:jobId/stock-requests/:reportId/discrepancy': <StockDiscrepancyPage />,
   'installation-jobs/:jobId': <InstallationJobDetailPage />,

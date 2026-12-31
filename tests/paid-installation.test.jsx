@@ -1,3 +1,4 @@
+import SurveyVerificationsPage from '../src/features/installations/pages/SurveyVerificationsPage'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -374,12 +375,13 @@ it('shows the submitted survey comparison without editing or loading the field w
       checks: [{ id: 'a', scope: 'Zone A', title: 'Địa hình', surveyValue: 'Đất dốc' }],
       results: [{ id: 'a', actual: 'Bằng phẳng', outcome: 'DIFFERENT', impact: 'NONE' }] } }
   const request = vi.spyOn(api, 'request').mockResolvedValue(job)
-  render(<MemoryRouter initialEntries={['/app/installation-jobs/2']}><Routes>
-    <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
+  render(<MemoryRouter initialEntries={['/app/survey-verifications/2']}><Routes>
+    <Route path="/app/survey-verifications/:jobId" element={<SurveyVerificationsPage />} />
   </Routes></MemoryRouter>)
   const table = within(await screen.findByRole('table', { name: 'Thông tin cần xác minh' }))
   expect(table.getByText('Đất dốc')).toBeTruthy()
   expect(table.getByText('Bằng phẳng')).toBeTruthy()
   expect(table.queryByRole('button')).toBeNull()
+  expect(request.mock.calls[0][0]).toBe('/api/installation-jobs/survey-verifications/2')
   expect(request.mock.calls.some(([path]) => path.includes('/field'))).toBe(false)
 })

@@ -79,11 +79,7 @@ export default function ConsultationsPage() {
         </header>
         <ScheduleQueue kind="survey" rows={query.data?.items} reload={query.reload}>
         <DataTable className="consultation-list-table" vietnamese caption="Công việc tư vấn được giao"
-          rows={query.data?.items ?? []} columns={query.data?.items?.some(row => row.schedule) ? [
-            ...consultationWorkColumns.slice(0, -1),
-            { key: 'schedule', header: 'Lịch khảo sát', render: s => s && <div className="consultation-visit"><span>{displayTime(s.scheduledAt)}</span><ScheduleBadge schedule={s} /></div> },
-            consultationWorkColumns.at(-1),
-          ] : consultationWorkColumns} loading={query.loading}
+          rows={query.data?.items ?? []} columns={consultationWorkColumns} loading={query.loading}
           error={query.error?.message} errorAction={<button type="button" className="app-ui-button" onClick={query.reload}>Thử lại</button>}
           emptyState={<EmptyState title="Chưa có công việc được giao" />} footer={footer} />
         </ScheduleQueue>
@@ -147,7 +143,15 @@ const consultationWorkColumns = [
     return <span className="consultation-service" title={service}>{service || '—'}</span>
   } },
   { key: 'createdAt', header: 'Ngày yêu cầu', render: displayTime },
-  { key: 'status', header: 'Trạng thái', render: value => <ConsultationListStatus status={value} /> },
+  { key: 'displayStatus', header: 'Trạng thái', render: (code, row) => {
+    const appointment = row.schedule?.scheduledAt ?? row.siteVisitAppointmentAt
+    const status = code ?? row.schedule?.scheduleCondition ?? row.status
+    return <div className="consultation-visit">
+      {status && status === row.schedule?.scheduleCondition ? <ScheduleBadge schedule={row.schedule} />
+        : <ConsultationListStatus status={status} label={workLabels[status]} />}
+      {appointment ? <small>{displayTime(appointment)}</small> : row.channel === 'ONLINE' && <small>Trực tuyến</small>}
+    </div>
+  } },
   { key: 'action', header: 'Thao tác', render: (_, row) => <ConsultationListDetailLink id={row.id} /> },
 ]
 
@@ -170,6 +174,9 @@ function consultationListColumns(reload) {
 
 const reportLabels = { Pending: 'Báo cáo chờ duyệt', Approved: 'Báo cáo đã duyệt', Returned: 'Báo cáo cần chỉnh sửa' }
 
+const workLabels = { ...siteVisitWorkLabels, ...reportLabels, NEW: 'Chưa xử lý', Approved: 'Đã hoàn thành',
+  SURVEY_COMPLETED: 'Đã hoàn thành khảo sát', SCHEDULED: 'Đã có lịch', COMPLETED: 'Đã hoàn thành' }
+
 function SurveyStatus({ row }) {
   if (row.status === 'COMPLETED' || row.status === 'CANCELLED') return <ConsultationListStatus status={row.status} />
   if (row.schedule?.scheduleCondition) return <ScheduleBadge schedule={row.schedule} />
@@ -190,6 +197,6 @@ function ConsultationListDetailLink({ id }) {
 
 function ConsultationListStatus({ status, label = statusLabels[status] ?? 'Không xác định' }) {
   const tone = ['Pending', 'Returned', 'NEW', 'NEEDS_REASSIGNMENT', 'PENDING_ACCEPTANCE'].includes(status) ? 'warning'
-    : ['IN_PROGRESS', 'COMPLETED', 'Approved'].includes(status) ? 'success' : 'neutral'
+    : ['IN_PROGRESS', 'COMPLETED', 'SURVEY_COMPLETED', 'Approved'].includes(status) ? 'success' : 'neutral'
   return <span className="consultation-list-status" data-status={status} data-tone={tone}><span>{label}</span></span>
 }

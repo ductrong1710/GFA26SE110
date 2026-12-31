@@ -8,6 +8,7 @@ export const navigation = [
   { path: '/app/consultations', label: 'Tư vấn', icon: 'users', group: 'Workspace', permissions: [P.CONSULTATIONS_VIEW] },
   { path: '/app/my-consultations', label: 'Yêu cầu tư vấn', icon: 'users', group: 'Workspace', permissions: [P.CONSULTATIONS_OWN] },
   { path: '/app/site-visit-calendar', label: 'Lịch công tác', icon: 'route', group: 'Workspace', permissions: [P.SITE_VISIT_CALENDAR] },
+  { path: '/app/survey-verifications', label: 'Kết quả xác minh', icon: 'report', group: 'Workspace', permissions: [P.SURVEY_VERIFICATIONS] },
   { path: '/app/installation-requests', label: 'Yêu cầu lắp đặt', icon: 'mission', group: 'Operations', permissions: [P.INSTALLATIONS_VIEW] },
   { path: '/app/installation-jobs', label: 'Công việc lắp đặt', icon: 'mission', group: 'Operations', permissions: [P.INSTALLATION_JOBS_VIEW] },
   { path: '/app/rental-retrievals', label: 'Thu hồi thiết bị', icon: 'route', group: 'Operations', permissions: [P.RENTAL_RETRIEVALS] },

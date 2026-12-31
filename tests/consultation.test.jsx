@@ -648,3 +648,18 @@ it.each([true, false])('shows survey contact and respects the reassignment guard
     }
   })
 })
+
+it('shows one AE status with a date or online context for each survey', async () => {
+  const items = [
+    { id: 1, displayStatus: 'AFFECTED', schedule: { scheduleCondition: 'AFFECTED' } },
+    { id: 2, displayStatus: 'Approved', siteVisitAppointmentAt: '2026-12-07T14:00:00Z' },
+    { id: 3, displayStatus: 'Approved', channel: 'ONLINE' },
+  ]
+  vi.spyOn(api, 'request').mockResolvedValue({ items })
+  render(<ConsultationsPage />)
+  expect(await screen.findByText('Lịch bị ảnh hưởng')).toBeTruthy()
+  expect(screen.queryByRole('columnheader', { name: 'Lịch khảo sát' })).toBeNull()
+  expect(screen.getAllByText('Đã hoàn thành')).toHaveLength(2)
+  expect(screen.getByText('21:00 07/12/2026')).toBeTruthy()
+  expect(screen.getByText('Trực tuyến')).toBeTruthy()
+})

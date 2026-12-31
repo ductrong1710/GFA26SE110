@@ -21,6 +21,8 @@ export const appRoutes = [
   { path: 'rental-supplements/:id', title: 'Chi tiết thuê bổ sung', permissions: [P.RENTAL_SUPPLEMENTS] },
   { path: 'rental-contracts/electronic/:contractId', title: 'Chi tiết hợp đồng', permissions: [P.RENTALS_VIEW] },
   { path: 'system/contract-terms', title: 'Mẫu hợp đồng điện tử', permissions: [P.USERS_MANAGE] },
+  { path: 'survey-verifications', title: 'Kết quả xác minh', permissions: [P.SURVEY_VERIFICATIONS] },
+  { path: 'survey-verifications/:jobId', title: 'Chi tiết xác minh', permissions: [P.SURVEY_VERIFICATIONS] },
   { path: 'installation-jobs', title: 'Công việc lắp đặt', permissions: [P.INSTALLATION_JOBS_VIEW] },
   { path: 'installation-jobs/:jobId', title: 'Chi tiết công việc lắp đặt', permissions: [P.INSTALLATION_JOBS_VIEW] },
   { path: 'installation-jobs/:jobId/stock-requests/:reportId/discrepancy', title: 'Báo thiếu hoặc hỏng tại kho', permissions: [P.INSTALLATIONS_WORK] },
