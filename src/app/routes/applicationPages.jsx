@@ -127,6 +127,7 @@ const applicationPages = {
   'sensor-data': <SensorDataPage />,
   'sensor-data/compare-zones': <SensorDataPage compareOnly />,
   requests: <OwnerRequestsPage />,
+  'requests/history/:historyType': <OwnerRequestsPage key='history' />,
   reports: <ReportsPage />,
 }
 

@@ -1,7 +1,7 @@
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
-import { DataTable, StatusBadge, TablePagination } from '../../../shared/ui'
+import { DataTable, EmptyState, StatusBadge, TablePagination } from '../../../shared/ui'
 import DetailAction from '../../../shared/ui/DetailAction'
 import { states } from '../../rentals/utils/rentalSupplement'
 import { statusLabels } from '../../rentals/utils/zoneExpansion'
@@ -14,35 +14,42 @@ const sources = {
   expansion: ['/api/zone-expansions', '/app/zone-expansions/'],
 }
 
-export default function RequestHistory({ types, farms }) {
+const pageSize = 20
+
+export default function RequestHistory({ type, farms, title }) {
   const [params, setParams] = useSearchParams()
-  const type = types.some(([key]) => key === params.get('history')) ? params.get('history') : 'incident'
-  const page = Math.max(1, Number(params.get('page')) || 1)
+  const page = Math.max(1, Number.parseInt(params.get('page'), 10) || 1)
   const [endpoint, path] = sources[type]
   const expansion = type === 'expansion'
   const farmId = farms.find(f => f.id === Number(params.get('farmId')))?.id ?? farms[0]?.id
-  const query = useApiQuery('history:' + endpoint + ':' + farmId + ':' + page, async signal => {
-    if (!expansion) return api.request(endpoint, { query: { page }, signal })
+  const query = useApiQuery('history:' + endpoint + ':' + (expansion ? farmId : page), async signal => {
+    if (!expansion) return api.request(endpoint, { query: { page, pageSize }, signal })
     return { items: farmId ? await api.get(endpoint, { farmId }, signal) : [] }
   })
+  const items = query.data?.items ?? []
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize))
+  const current = expansion ? Math.min(page, totalPages) : page
+  const pagination = expansion ? { totalItems: items.length, totalPages, pageSize } : query.data?.pagination
+  const rows = expansion ? items.slice((current - 1) * pageSize, current * pageSize) : items
+  const filters = expansion && farmId ? { farmId } : {}
+  const history = new URLSearchParams({ history: type, ...filters, page: current }).toString()
   return <>
-    <div className="owner-requests__fields">
-      <label>Loại yêu cầu<select value={type} onChange={e => setParams({ history: e.target.value })}>
-        {types.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-      </select></label>
-      {expansion && <label>Nông trại<select disabled={farms.length === 1} value={farmId ?? ''} onChange={e => setParams({ history: type, farmId: e.target.value })}>
+    {expansion && farms.length > 1 && <div className="owner-requests__fields">
+      <label>Nông trại<select value={farmId} onChange={e => setParams({ farmId: e.target.value })}>
         {farms.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-      </select></label>}
-    </div>
-    <DataTable caption="Lịch sử yêu cầu" rowKey="id" rows={query.data?.items ?? []} loading={query.loading}
+      </select></label>
+    </div>}
+    <DataTable vietnamese caption={title} rowKey="id" rows={rows} loading={query.loading}
+      emptyState={<EmptyState title="Chưa có yêu cầu nào" />}
       error={query.error?.message} columns={[
         { key: 'id', header: 'Mã', render: id => '#' + id },
-        { key: 'farmId', header: 'Nông trại', render: (_, row) => row.zone?.farm ?? row.farmName ?? farms.find(f => f.id === (row.farmId ?? farmId))?.name ?? '—' },
+        { key: 'farmId', header: 'Nông trại', render: (_, row) => row.zone?.farm ?? row.farmName ?? farms.find(f => f.id === (row.farmId ?? filters.farmId))?.name ?? '—' },
         { key: 'description', header: 'Nội dung', render: (_, row) => [row.zone?.zone ?? row.zoneName ?? row.crop ?? row.deviceCode, row.description].filter(Boolean).join(' · ') || '—' },
         ...(['incident', 'crop'].includes(type) ? [{ key: 'reportedAt', header: 'Ngày gửi', render: displayTime }] : []),
         { key: 'status', header: 'Trạng thái', render: value => (expansion ? statusLabels : states)[value] ?? <StatusBadge status={value} /> },
-        { key: 'action', header: 'Thao tác', render: (_, row) => <DetailAction to={path + row.id} state={{ requestHistory: params.toString() }} /> },
-      ]} footer={query.data?.pagination?.totalPages > 1 && <TablePagination {...query.data.pagination} page={page}
-        onPageChange={value => setParams({ history: type, page: value })} />} />
+        { key: 'action', header: 'Thao tác', render: (_, row) => <DetailAction to={path + row.id} state={{ requestHistory: history }} /> },
+      ]} footer={pagination && !query.error && !query.loading && <TablePagination {...pagination} page={current}
+        label={'Phân trang ' + title.toLowerCase()} itemLabel="yêu cầu"
+        onPageChange={value => setParams({ ...filters, page: value }, { replace: true })} />} />
   </>
 }

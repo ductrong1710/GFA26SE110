@@ -8,12 +8,13 @@ import { api } from '../src/shared/api'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-function openRequests() {
+function openRequests(entry = '/app/requests') {
   const farms = [{ id: 1, name: 'Vườn một' }, { id: 2, name: 'Vườn hai' }]
   const zones = [{ id: 11, farmId: 1, name: 'A' }, { id: 12, farmId: 1, name: 'B' }, { id: 21, farmId: 2, name: 'C' }]
-  render(<MemoryRouter><Routes>
+  render(<MemoryRouter initialEntries={[entry]}><Routes>
     <Route element={<Outlet context={{ currentFarm: farms[0], farmWorkspace: { farms, zones } }} />}>
-      <Route index element={<OwnerRequestsPage />} />
+      <Route path="/app/requests" element={<OwnerRequestsPage />} />
+      <Route path="/app/requests/history/:historyType" element={<OwnerRequestsPage />} />
     </Route>
   </Routes></MemoryRouter>)
 }
@@ -45,11 +46,14 @@ it('opens past request details for all four types', async () => {
   vi.spyOn(api, 'request').mockResolvedValue({ items: [{ id: 5, farmId: 1, description: 'Mất tín hiệu', status: 'OPEN' }] })
   vi.spyOn(api, 'get').mockResolvedValue([{ id: 5, farmId: 1, zoneName: 'Khu mới', status: 'Survey' }])
   openRequests()
-  fireEvent.click(screen.getByRole('button', { name: 'Lịch sử yêu cầu' }))
+  expect(screen.queryByRole('button', { name: 'Lịch sử yêu cầu' })).toBeNull()
   for (const [type, url] of [['incident', 'device-incidents/5'], ['equipment', 'rental-supplements/5'], ['expansion', 'zone-expansions/5'], ['crop', 'crop-support?reportId=5']]) {
-    fireEvent.change(screen.getByLabelText('Loại yêu cầu'), { target: { value: type } })
-    expect(screen.getByRole('navigation').textContent).toContain('Lịch sử ' + screen.getByLabelText('Loại yêu cầu').selectedOptions[0].textContent.toLowerCase())
+    const link = screen.getAllByRole('link', { name: /Xem lịch sử/ }).find(a => a.pathname.endsWith('/' + type))
+    fireEvent.click(link)
+    expect(screen.queryByLabelText('Loại yêu cầu')).toBeNull()
+    expect(screen.getByRole('navigation').textContent.toLowerCase()).toContain(link.getAttribute('aria-label').slice(4))
     expect((await screen.findByRole('link', { name: /Chi tiết/ })).getAttribute('href')).toBe('/app/' + url)
+    fireEvent.click(screen.getByRole('link', { name: 'Gửi yêu cầu' }))
   }
 })
 
@@ -57,8 +61,8 @@ it('offers separate history links before selecting any farm or device', () => {
   openRequests()
   expect(screen.getByRole('link', { name: 'Lịch sử tư vấn' }).getAttribute('href')).toBe('/app/my-consultations')
   expect(screen.getByRole('link', { name: /Tư vấn vườn mới/ }).getAttribute('href')).toBe('/app/my-consultations/new')
-  expect(screen.getAllByRole('link', { name: /Xem lịch sử/ }).map(a => a.search))
-    .toEqual(['?history=equipment', '?history=expansion', '?history=incident', '?history=crop'])
+  expect(screen.getAllByRole('link', { name: /Xem lịch sử/ }).map(a => a.pathname))
+    .toEqual(['equipment', 'expansion', 'incident', 'crop'].map(type => '/app/requests/history/' + type))
 })
 
 it('opens an individual submitted consultation and keeps the history page', async () => {
@@ -83,4 +87,29 @@ it('opens an individual submitted consultation and keeps the history page', asyn
   expect(screen.queryByText('Yêu cầu #3')).toBeNull()
   expect(screen.getByText('Đang tư vấn').closest('section')).toBe(screen.getByText(row.content).closest('section'))
   expect(screen.getByRole('link', { name: 'Lịch sử tư vấn' }).getAttribute('href')).toBe('/app/my-consultations?page=2')
+})
+
+it('redirects old equipment history links and only fetches equipment pages', async () => {
+  const request = vi.spyOn(api, 'request').mockImplementation(async (_, { query }) => ({
+    items: [{ id: query.page, status: 'OPEN' }],
+    pagination: { totalItems: 21, totalPages: 2, pageSize: 20 },
+  }))
+  openRequests('/app/requests?history=equipment&page=2')
+  await screen.findByText('#2')
+  fireEvent.click(screen.getByRole('button', { name: 'Trang trước' }))
+  await screen.findByText('#1')
+  expect(request.mock.calls.map(([path, { query }]) => [path, query.page])).toEqual([
+    ['/api/rental-supplements', 2], ['/api/rental-supplements', 1],
+  ])
+})
+
+it('paginates zone expansion history without reloading the farm', async () => {
+  const get = vi.spyOn(api, 'get').mockResolvedValue(Array.from({ length: 21 }, (_, i) => ({ id: i + 1, status: 'Survey' })))
+  openRequests('/app/requests/history/expansion?farmId=2')
+  await screen.findByText('#20')
+  expect(screen.queryByText('#21')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Trang tiếp theo' }))
+  await screen.findByText('#21')
+  expect(screen.getByLabelText('Nông trại').value).toBe('2')
+  expect(get).toHaveBeenCalledTimes(1)
 })
