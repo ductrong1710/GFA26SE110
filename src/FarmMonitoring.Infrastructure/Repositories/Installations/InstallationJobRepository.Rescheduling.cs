@@ -32,10 +32,10 @@ public sealed partial class InstallationJobRepository
             var saved = JsonSerializer.Deserialize<InstallationTripPlan>(trip?.PlanJson ?? job.TripPlanJson, TripJson)!;
             if (saved.AppointmentAt.UtcTicks / TimeSpan.TicksPerMicrosecond != previous.UtcTicks / TimeSpan.TicksPerMicrosecond)
                 throw new ConflictException("Kế hoạch và giờ hẹn không khớp.");
-            next = Mf01Calendar.Move(saved, target, now);
+            next = Mf01Calendar.Move(saved, target, now, change);
             await ValidateTimeScopeAsync(db, request, next, now, ct);
             await Mf01Calendar.EnsureFreeAsync(db, actor, next.EarliestDepartureAt, next.ExpectedReturnAt,
-                id, null, ct, now, true, next.AppointmentAt);
+                id, null, ct, now, true, next.AppointmentAt, replan: true);
             now = clock.GetUtcNow();
             if (next.EarliestDepartureAt <= now) throw new ConflictException("Giờ chuẩn bị đã qua.");
             if (preview) return Mf01Calendar.View(next, job.Revision + 1);
@@ -119,8 +119,17 @@ public sealed partial class InstallationJobRepository
             if (plan.EarliestDepartureAt > now || !input.CustomerAgreedToNewTime)
                 throw new ConflictException("Giữ giờ hẹn còn khả thi. Nếu đã quá giờ chuẩn bị, cần khách đồng ý lịch mới.");
             plan = Mf01Calendar.Move(plan, input.ScheduledAt, now);
-            if (trip != null) trip.PlanJson = JsonSerializer.Serialize(plan, TripJson);
+            if (input.ReplacementPreparationMinutes != null)
+                throw new ConflictException("Lập đủ kế hoạch khi đổi cả ngày hẹn và KTV.");
         }
+        else
+        {
+            var start = await new Mf01ScheduleRepository(db, clock).ReplacementStartAsync("installation", job.Id,
+                plan.LatestDepartureAt, plan.LatestDepartureAt.AddMinutes(-plan.PreparationMinutes),
+                input.ReplacementPreparationMinutes, ct);
+            plan = plan with { EarliestDepartureAt = start };
+        }
+        if (trip != null) trip.PlanJson = JsonSerializer.Serialize(plan, TripJson);
         await ValidateTimeScopeAsync(db, request, plan, now, ct);
         var issued = await db.Set<InstallationStockSerial>().AnyAsync(s => s.Report.JobId == job.Id &&
             s.Report.Status == InstallationStockReportStatus.Approved && s.ReleasedAt == null &&
@@ -134,7 +143,7 @@ public sealed partial class InstallationJobRepository
             Action = "REASSIGNED", At = now, ActorId = admin, PreviousEmployeeId = job.TechnicianId,
             EmployeeId = input.TechnicianId, PreviousAt = job.ScheduledAt, AppointmentAt = plan.AppointmentAt,
             ResumeStatus = continuing ? previous!.ResumeStatus : job.Status.CurrentStatus().ToString(),
-            ResponsibleId = responsible, Note = input.Note.Trim()
+            ResponsibleId = responsible, Note = Mf01ScheduleRepository.ReplacementNote(input.Note.Trim(), input.ReplacementPreparationMinutes)
         });
         if (trip != null) trip.TechnicianId = input.TechnicianId;
         return plan;

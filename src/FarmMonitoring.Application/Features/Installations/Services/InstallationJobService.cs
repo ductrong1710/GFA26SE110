@@ -13,7 +13,8 @@ public sealed record InstallationTripPlan(string OfficeCode, string OfficeName, 
     DateTimeOffset AppointmentAt, DateTimeOffset ExpectedCompletionAt, DateTimeOffset ExpectedReturnAt,
     decimal? OutboundMeters = null, decimal? ReturnMeters = null, decimal[][]? OutboundGeometry = null, decimal[][]? ReturnGeometry = null);
 public sealed record JobAssignmentRequest(int TechnicianId, DateTimeOffset ScheduledAt, string Note, int ExpectedRevision = 0,
-    DateTimeOffset? ScheduledEndAt = null, InstallationTripRequest? Trip = null, bool CustomerAgreedToNewTime = false);
+    DateTimeOffset? ScheduledEndAt = null, InstallationTripRequest? Trip = null, bool CustomerAgreedToNewTime = false,
+    int? ReplacementPreparationMinutes = null);
 public sealed record JobStartRequest(int ExpectedRevision);
 public sealed record JobResponseRequest(int ExpectedRevision, bool? Accept, string? Reason);
 public sealed record JobSurveyDevice(string? Name, string? Sku, int Quantity, string? Location, string? TechnicalSpecifications);
@@ -32,13 +33,15 @@ public sealed class InstallationJobListQuery : PageQuery
     public string? StatusGroup { get; init; }
 }
 public sealed record JobSummary(int Id, int InstallationRequestId, int FarmId, int TechnicianId, DateTimeOffset ScheduledAt, string Status, int Revision,
-    DateTimeOffset? AcceptanceDeadlineAt = null, string? CustomerName = null, string? FarmName = null, int? ZoneExpansionId = null);
+    DateTimeOffset? AcceptanceDeadlineAt = null, string? CustomerName = null, string? FarmName = null, int? ZoneExpansionId = null)
+{ public Mf01ScheduleView? Schedule { get; init; } }
 public sealed record JobHistoryResponse(int Id, string Action, int UserId, int TechnicianId, DateTimeOffset ScheduledAt, string Note, DateTimeOffset CreatedAt);
 public sealed record JobDetail(int Id, int InstallationRequestId, int FarmId, int TechnicianId, DateTimeOffset ScheduledAt, string Status, int Revision,
     string FarmName, string FarmLocation, IReadOnlyList<JobDeviceLine> Lines, IReadOnlyList<JobHistoryResponse> History,
     DateTimeOffset ScheduledEndAt, DateTimeOffset? AcceptanceDeadlineAt, DateTimeOffset? RequestedInstallationAt, JobSurvey? Survey,
     InstallationTripPlan? Trip = null, string? TechnicianName = null, bool HasCustomerAcceptance = false,
-    InstallationProgress? Progress = null);
+    InstallationProgress? Progress = null)
+{ public Mf01ScheduleView? Schedule { get; init; } }
 public sealed record InstallationProgress(string Stage, string Responsible, string Instruction,
     string? Acceptance, bool? ContractConfirmed, bool? PaymentVerified, bool? Activated, int OutstandingReturns);
 public sealed record InstallationTaskRow(int Id, int? JobId, string Farm, string? Technician, string Action, int? ReportId);

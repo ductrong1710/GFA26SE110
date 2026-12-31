@@ -2518,3 +2518,29 @@ Dòng lịch có kind, id, tripId, employeeId, pendingEmployeeId, responsibleId,
 4. Tải lại danh sách, lịch sử và chi tiết sau lệnh thành công, khi đổi người, nhận thông báo hoặc sang mốc thời gian. HTTP 400 khi sai dữ liệu, 401 khi thiếu xác thực, 403 khi mất quyền, 404 khi thiếu tài nguyên, 409 khi xung đột phiên bản, trùng lịch hoặc không đủ điều kiện, 422 cho quy tắc nghiệp vụ của luồng gốc. Với 409 tải lại rồi xem trước lại. Không tự gửi lại lệnh ghi sau lỗi mạng.
 
 **Tái sử dụng phân công.** POST `/api/consultations/{id}/assign` giữ engineerId, expectedEngineerId, expectedAssignmentId khi thay lời mời, replacementReason và bổ sung expectedScheduleRevision, expectedEventId. POST `/api/installation-jobs/{id}/assignment` giữ technicianId, scheduledAt, note, expectedRevision, trip. Khi chuyển KTV giữ lịch khả thi. Sau giờ chuẩn bị chỉ truyền customerAgreedToNewTime=true kèm lịch mới nếu đã có xác nhận thực tế của khách. Không tự suy diễn từ việc từ chối. Cả hai luồng tiếp nhận vẫn dùng POST `assignment-response` dưới tài nguyên gốc. Xuất phát qua site-visit, field-work/trip/depart hoặc rental-retrievals/{id}/actions/depart hiện hành. Không tạo link PayOS khi chỉ đổi giờ.
+
+## RS-01.2 · Hợp đồng API cho RS-02
+
+Phần này thay thế các mô tả RS-01 khác với quy tắc dưới đây. Giữ nguyên endpoint và payload cũ khi không dùng trường mới.
+
+1. GET `/api/mf01/schedules` trả bảng lịch trước khi đi. GET `/api/mf01/schedules/{kind}/{id}` trả một bản ghi cùng cấu trúc với từng phần tử của `items`. Lịch đã rời phạm vi trả 404, vai trò không hợp lệ trả 403. GET danh sách và chi tiết `/api/consultations`, `/api/installation-jobs`, `/api/rental-retrievals` (mảng trips) và GET `/api/consultations/{id}/site-visit` có thêm `schedule` tùy chọn. Trống khi không có kế hoạch MF01 chưa đi trong phạm vi người đọc. Sau lệnh ghi hãy đọc lại. Không thay đổi trạng thái nghiệp vụ chính.
+2. Dùng `condition` cho tình trạng chính, `needsAction=true` cho việc người đăng nhập cần xử lý. `counts` và `needsActionCount` áp dụng quyền, kind, id trước các bộ lọc trên và phân trang. Cảnh báo phụ không cộng thêm lần nữa. Admin nhận việc bị ảnh hưởng, khách từ chối, cần thay người hoặc duyệt cũ. Nhân viên nhận lời mời và việc có thể xử lý của mình. Xem `requiresScheduleAction`, `allowedActions`, `blockedReasons`, `nextActor`, `canDepart`, `canReschedule`, `canReassign`. Hai hướng xử lý có thể cùng tồn tại trên hai tài khoản. Không suy quyền từ màu.
+3. Dùng `scheduleCondition` và `scheduleWarnings`. Thứ tự ưu tiên giảm dần như bảng sau. PENDING_REVIEW cũ chỉ cho hồ sơ chờ duyệt thực sự, sau WAITING_RESCHEDULE và trước AT_RISK. Không có nhãn khi lịch bình thường.
+
+| Mã | Nhãn | Chữ | Nền |
+|---|---|---|---|
+| AFFECTED | Lịch bị ảnh hưởng | #B42318 | #FDECE9 |
+| OVERDUE | Quá giờ hẹn | #B45309 | #FFF3DB |
+| WAITING_RESCHEDULE | Chờ hẹn lại | #B45309 | #FFF3DB |
+| AT_RISK | Trễ giờ xuất phát | #B45309 | #FFF3DB |
+| RESCHEDULED | Đã chốt lịch mới | #166534 | #E8F4ED |
+
+4. Các mốc ISO 8601 gồm serverNow, workStartAt, expectedDepartureAt, scheduledAt, expectedReturnAt, acceptanceDeadlineAt nếu có và nextRefreshAt. Dùng mốc máy chủ để đếm. lateMinutes và overdueMinutes là số phút tròn đang trễ tương ứng, có thể bằng 0, không áp dụng thì null. Cập nhật ở mốc sớm nhất trong các bản ghi, sau lệnh ghi, khi nhận thông báo hoặc quay lại màn hình. Khi bảng trống vẫn tải lại định kỳ. Không hiển thị trị tuyệt đối của thời gian quá hạn như thời gian còn lại.
+5. POST preview và confirm dùng cùng expectedRevision = scheduleRevision và expectedEventId = eventId tại lần đọc. Không lấy revision dự kiến trong preview làm đầu vào confirm. Worker ghi cảnh báo không đổi eventId nghiệp vụ. Với AGREED có thể thêm `remainingPreparationMinutes` nguyên từ 0 đến định mức khi giờ cũ và mới cùng ngày Việt Nam hiện tại. 0 là xác nhận đã xong, bỏ trống tính đủ. Đổi ngày phải bỏ trường này. DECLINED chỉ kèm lý do note. Ví dụ khi nhân viên đã chuẩn bị xong
+
+```json
+{"expectedRevision":3,"expectedEventId":27,"outcome":"AGREED","appointmentAt":"2027-01-08T11:00:00+07:00","remainingPreparationMinutes":0}
+```
+
+6. Khi AFFECTED và còn kịp, Admin dùng endpoint phân công RS-01. Có thể thêm `replacementPreparationMinutes` cho riêng người thay thế cùng giờ hẹn. Ghi căn cứ trong replacementReason của AE hoặc note của KTV. Giữ tổng ghi chú gồm tiền tố hệ thống trong 1000 ký tự. Nếu `requiresReplacementPlan=true` thì kế hoạch đủ định mức đã quá muộn. Khi đổi KTV lắp đặt giữ scheduledAt và có thể bỏ trip để dùng tuyến đã lưu. Khi đổi AE gửi expectedScheduleRevision và expectedEventId cùng định danh phân công cũ. Lắp đặt và thu hồi dùng expectedRevision. Quyền mở thao tác không bảo đảm mọi ứng viên đều hợp lệ. Máy chủ kiểm tra lại người, lịch, thời gian, phạm vi, kho và phiên bản khi ghi.
+7. HTTP 409 yêu cầu tải lại lịch, hồ sơ và lịch sử cần thiết. Bỏ preview và không tự gửi lại. Nếu vẫn muốn đổi, kiểm tra lại lịch và xác nhận với dữ liệu mới. 403/404 cần đóng thao tác đã mất quyền hoặc không còn lịch trước khi đi. Lịch sử schedules cho nhân viên chỉ gồm sự kiện thuộc mình, ẩn định danh người khác và ghi chú của người khác.

@@ -1,3 +1,5 @@
+using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Infrastructure.Persistence.Repositories;
 using FarmMonitoring.Api.Authorization;
 using FarmMonitoring.Api.Contracts;
 using FarmMonitoring.Application.Common;
@@ -10,12 +12,28 @@ namespace FarmMonitoring.Api.Controllers;
 [ApiController]
 [Route("api/installation-jobs")]
 [Authorize(Policy = AccessPolicies.OperationalUser)]
-public sealed class InstallationJobsController(InstallationJobService service) : ControllerBase
+public sealed class InstallationJobsController(InstallationJobService service, Mf01ScheduleRepository schedules,
+    ICurrentUser current) : ControllerBase
 {
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
+
     [HttpGet]
-    public async Task<ActionResult<ApiPageResponse<JobSummary>>> List([FromQuery] InstallationJobListQuery query, CancellationToken ct) => Ok(ApiPageResponse<JobSummary>.From(await service.ListAsync(query, ct)));
+    public async Task<ActionResult<ApiPageResponse<JobSummary>>> List([FromQuery] InstallationJobListQuery query, CancellationToken ct)
+    {
+        var page = await service.ListAsync(query, ct);
+        var views = await schedules.ForResourcesAsync(Actor, "installation", page.Items.Select(x => x.Id).ToArray(), ct);
+        return Ok(ApiPageResponse<JobSummary>.From(page with
+        {
+            Items = page.Items.Select(x => x with { Schedule = views.GetValueOrDefault(x.Id) }).ToArray()
+        }));
+    }
     [HttpGet("{id:int}")]
-    public async Task<ActionResult<ApiResponse<JobDetail>>> Get(int id, CancellationToken ct) => Ok(ApiResponse<JobDetail>.Ok(await service.GetAsync(id, ct)));
+    public async Task<ActionResult<ApiResponse<JobDetail>>> Get(int id, CancellationToken ct)
+    {
+        var row = await service.GetAsync(id, ct);
+        var schedule = (await schedules.ForResourcesAsync(Actor, "installation", [id], ct)).GetValueOrDefault(id);
+        return Ok(ApiResponse<JobDetail>.Ok(row with { Schedule = schedule }));
+    }
     [HttpGet("pending-tasks")]
     [Authorize(Policy = AccessPolicies.ReviewInstallations)]
     public async Task<ActionResult<ApiPageResponse<InstallationTaskRow>>> Tasks([FromQuery] PageQuery query, CancellationToken ct) =>

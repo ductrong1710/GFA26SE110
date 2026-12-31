@@ -1,3 +1,5 @@
+using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Infrastructure.Persistence.Repositories;
 using FarmMonitoring.Api.Authorization;
 using FarmMonitoring.Api.Contracts;
 using FarmMonitoring.Application.Common;
@@ -11,8 +13,11 @@ namespace FarmMonitoring.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/consultations")]
 [Authorize]
-public sealed class ConsultationsController(ConsultationService service) : ControllerBase
+public sealed class ConsultationsController(ConsultationService service, Mf01ScheduleRepository schedules,
+    ICurrentUser current) : ControllerBase
 {
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
+
     [HttpPost]
     [AllowAnonymous]
     [RequestSizeLimit(32768)]
@@ -24,8 +29,15 @@ public sealed class ConsultationsController(ConsultationService service) : Contr
 
     [HttpGet]
     [Authorize(Policy = AccessPolicies.ReadConsultations)]
-    public async Task<ActionResult<ApiPageResponse<ConsultationSummary>>> List([FromQuery] ConsultationQuery query, CancellationToken ct) =>
-        Ok(ApiPageResponse<ConsultationSummary>.From(await service.ListAsync(query, ct)));
+    public async Task<ActionResult<ApiPageResponse<ConsultationSummary>>> List([FromQuery] ConsultationQuery query, CancellationToken ct)
+    {
+        var page = await service.ListAsync(query, ct);
+        var views = await schedules.ForResourcesAsync(Actor, "survey", page.Items.Select(x => x.Id).ToArray(), ct);
+        return Ok(ApiPageResponse<ConsultationSummary>.From(page with
+        {
+            Items = page.Items.Select(x => x with { Schedule = views.GetValueOrDefault(x.Id) }).ToArray()
+        }));
+    }
 
     [HttpPost("my/new-garden")]
     [RequestSizeLimit(32768)]
@@ -46,8 +58,12 @@ public sealed class ConsultationsController(ConsultationService service) : Contr
 
     [HttpGet("{id:int}")]
     [Authorize(Policy = AccessPolicies.ReadConsultations)]
-    public async Task<ActionResult<ApiResponse<ConsultationResponse>>> Get(int id, CancellationToken ct) =>
-        Ok(ApiResponse<ConsultationResponse>.Ok(await service.GetAsync(id, ct)));
+    public async Task<ActionResult<ApiResponse<ConsultationResponse>>> Get(int id, CancellationToken ct)
+    {
+        var row = await service.GetAsync(id, ct);
+        var schedule = (await schedules.ForResourcesAsync(Actor, "survey", [id], ct)).GetValueOrDefault(id);
+        return Ok(ApiResponse<ConsultationResponse>.Ok(row with { Schedule = schedule }));
+    }
 
     [HttpGet("{id:int}/assignment-candidates")]
     [Authorize(Policy = AccessPolicies.ManageUsers)]

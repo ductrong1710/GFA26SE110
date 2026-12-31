@@ -53,11 +53,13 @@ public sealed partial class ConsultationRepository
             next.PaymentScheduleType = current.PaymentScheduleType;
             next.PaymentBufferMinutes = current.PaymentBufferMinutes;
             next.PaymentLinkValidityMinutes = current.PaymentLinkValidityMinutes;
-            if (!SiteVisitLeadTimePolicy.TryResolveWorkStartAt(next, out var start) || start <= now ||
+            if (!SiteVisitLeadTimePolicy.TryResolveWorkStartAt(next, out var start) ||
                 !SiteVisitLeadTimePolicy.TryCalculateExpectedDepartureAt(next, out var departure))
                 throw new ConflictException("Không đủ thời gian chuẩn bị và di chuyển.");
+            start = change.WorkStart(old, start, departure, now);
+            if (start <= now) throw new ConflictException("Không đủ thời gian chuẩn bị và di chuyển.");
             SiteVisitLeadTimePolicy.ApplyReturnPlan(next, current.SurveyDurationMinutes, current.ReturnDurationSeconds);
-            await RequireAvailableEngineerAsync(id, actor, start, next.ExpectedReturnAt!.Value, true, ct);
+            await RequireAvailableEngineerAsync(id, actor, start, next.ExpectedReturnAt!.Value, true, ct, replan: true);
             now = clock.GetUtcNow();
             if (start <= now) throw new ConflictException("Giờ chuẩn bị đã qua.");
             next.WorkStartAt = start;

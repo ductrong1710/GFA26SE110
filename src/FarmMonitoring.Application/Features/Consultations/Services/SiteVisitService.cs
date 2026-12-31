@@ -644,7 +644,7 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
         if (admin) return "Chỉ kỹ sư được phân công mới có thể bắt đầu di chuyển.";
         if (proposal.DepartedAt == null && proposal.ProposedAt is { } appointment && Mf01Departure.IsExpired(now, appointment))
             return Mf01Departure.Expired;
-        if (proposal.AffectedAt.HasValue) return "Lịch công tác bị ảnh hưởng. Hãy chờ Admin xử lý lịch.";
+        if (proposal.AffectedAt.HasValue) return "Lịch công tác bị ảnh hưởng. Hãy liên hệ khách để hẹn lại hoặc phối hợp với Admin.";
         if (proposal.Revision != revisions.LastOrDefault()?.Revision) return "Lịch khảo sát này không còn là phiên bản hiện hành.";
         if (status != "WAITING_DEPARTURE") return "Công tác không ở trạng thái chờ xuất phát.";
         if (!HasUnstartedEligibleWork(lead, proposal, revisions))

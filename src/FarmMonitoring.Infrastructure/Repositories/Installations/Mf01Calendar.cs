@@ -9,7 +9,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 // the appointment day. Other modules keep TechnicianCalendar's own policy.
 internal static class Mf01Calendar
 {
-    internal static InstallationTripPlan Move(InstallationTripPlan saved, DateTimeOffset target, DateTimeOffset now)
+    internal static InstallationTripPlan Move(InstallationTripPlan saved, DateTimeOffset target, DateTimeOffset now,
+        Mf01ScheduleChange? change = null)
     {
         var at = target.ToUniversalTime();
         if (saved.OutboundSeconds < 0 || saved.ReturnSeconds < 0 || saved.PreparationMinutes < 0 ||
@@ -20,6 +21,7 @@ internal static class Mf01Calendar
         {
             var latest = at.AddSeconds(-saved.OutboundSeconds);
             var earliest = latest.AddMinutes(-saved.PreparationMinutes);
+            if (change != null) earliest = change.WorkStart(saved.AppointmentAt, earliest, latest, now);
             var completion = at.AddMinutes(saved.InstallationMinutes);
             if (earliest <= now) throw new ConflictException("Không còn đủ thời gian chuẩn bị và di chuyển.");
             return saved with { AppointmentAt = at, EarliestDepartureAt = earliest, LatestDepartureAt = latest,
@@ -36,14 +38,35 @@ internal static class Mf01Calendar
 
     internal static async Task<string?> ConflictAsync(AppDbContext db, int employee, DateTimeOffset start, DateTimeOffset end,
         int? installationId, int? serviceId, CancellationToken ct, DateTimeOffset now, bool installationTrip = false,
-        int? retrievalId = null, DateTimeOffset? fieldAppointment = null, bool includeConsultations = true)
+        int? retrievalId = null, DateTimeOffset? fieldAppointment = null, bool includeConsultations = true, bool replan = false)
     {
-        var reason = await TechnicianCalendar.ConflictAsync(db, employee, start, end, installationId, serviceId, ct, now,
-            installationTrip, retrievalId, fieldAppointment, includeConsultations);
-        if (reason != null) return reason;
-
         var first = TechnicianCalendar.FieldDayStart(start);
         var after = TechnicianCalendar.FieldDayStart(end).AddDays(1);
+        // A future booking can outlive today's open MF01 journey. Keep the shared
+        // hard stop for departure, assignment and all same-day operations.
+        if (replan && installationTrip && first > now &&
+            (await db.Set<InstallationTrip>().AnyAsync(t => t.TechnicianId == employee &&
+                t.DepartedAt != null && t.ReturnedAt == null, ct) ||
+             includeConsultations && await ConsultationRepository.EngineerVisits(db, employee)
+                .AnyAsync(p => p.DepartedAt != null && p.ReturnedAt == null && p.WorkStatus != "COMPLETED", ct)))
+        {
+            if (await db.ServiceJobs.AnyAsync(j => j.TechnicianId == employee &&
+                    j.Status == ServiceJobStatus.RETURNING_TO_HQ, ct) ||
+                await db.Set<ServiceVisit>().AnyAsync(v => v.TechnicianId == employee &&
+                    v.DepartureAt != null && v.ReturnedAt == null, ct) ||
+                await db.Set<InstallationJobHistory>().AnyAsync(h => h.TechnicianId == employee &&
+                    h.JobId != installationId && h.Action == InstallationJobAction.STARTED &&
+                    h.CreatedAt >= first && h.CreatedAt < after, ct) ||
+                await db.Set<ServiceJobHistory>().AnyAsync(h => h.TechnicianId == employee &&
+                    h.Action == ServiceJobAction.STARTED && h.CreatedAt >= first && h.CreatedAt < after, ct))
+                return TechnicianCalendar.FieldDayConflict;
+        }
+        else
+        {
+            var reason = await TechnicianCalendar.ConflictAsync(db, employee, start, end, installationId, serviceId, ct, now,
+                installationTrip, retrievalId, fieldAppointment, includeConsultations);
+            if (reason != null) return reason;
+        }
         if (await TechnicianCalendar.ReservedInstallations(db, employee, now)
                 .AnyAsync(j => j.Id != installationId && (j.TripStartAt ?? j.ScheduledAt) < after &&
                     (j.TripEndAt ?? j.ScheduledEndAt) >= first, ct) ||
@@ -65,11 +88,11 @@ internal static class Mf01Calendar
 
     internal static async Task EnsureFreeAsync(AppDbContext db, int employee, DateTimeOffset start, DateTimeOffset end,
         int? installationId, int? serviceId, CancellationToken ct, DateTimeOffset now, bool installationTrip = false,
-        DateTimeOffset? fieldAppointment = null, int? retrievalId = null)
+        DateTimeOffset? fieldAppointment = null, int? retrievalId = null, bool replan = false)
     {
         await TechnicianCalendar.LockEmployeeAsync(db, employee, ct);
         if (await ConflictAsync(db, employee, start, end, installationId, serviceId, ct, now,
-            installationTrip, retrievalId, fieldAppointment) is { } reason)
+            installationTrip, retrievalId, fieldAppointment, replan: replan) is { } reason)
             throw new ConflictException(reason);
     }
 }

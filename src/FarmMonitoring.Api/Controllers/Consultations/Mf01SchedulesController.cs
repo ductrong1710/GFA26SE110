@@ -23,6 +23,14 @@ public sealed class Mf01SchedulesController(ICurrentUser current, ConsultationRe
         int page = 1, int pageSize = 25, string? kind = null, int? id = null) =>
         ApiResponse<object>.Ok(await schedules.ListAsync(Actor, condition, needsAction, page, pageSize, kind, id, ct));
 
+    [HttpGet("{kind}/{id:int}")]
+    public async Task<ApiResponse<Mf01ScheduleView>> Detail(string kind, int id, CancellationToken ct)
+    {
+        var rows = await schedules.ForResourcesAsync(Actor, kind, [id], ct, embedded: false);
+        return ApiResponse<Mf01ScheduleView>.Ok(rows.GetValueOrDefault(id)
+            ?? throw new NotFoundException("Không tìm thấy lịch trong phạm vi truy cập."));
+    }
+
     [HttpGet("{kind}/{id:int}/history")]
     public async Task<ApiResponse<object>> History(string kind, int id, long? before, CancellationToken ct) =>
         ApiResponse<object>.Ok(await schedules.HistoryAsync(Actor, kind, id, before, ct));

@@ -1550,6 +1550,8 @@ public sealed class SiteVisitTests : IAsyncLifetime
         var before = await Data(engineer.GetAsync(path));
         Assert.Equal("WAITING_DEPARTURE", before.GetProperty("current").GetProperty("workStatus").GetString());
         Assert.True(before.GetProperty("current").GetProperty("canDepart").GetBoolean());
+        Assert.True(before.GetProperty("schedule").GetProperty("canDepart").GetBoolean());
+        Assert.False(before.GetProperty("schedule").GetProperty("canReschedule").GetBoolean());
         var current = before.GetProperty("current");
         Assert.Equal(current.GetProperty("proposedAt").GetDateTimeOffset().AddHours(-1), current.GetProperty("expectedDepartureAt").GetDateTimeOffset());
         var started = await Data(Depart(engineer, path, 1));
@@ -1818,12 +1820,14 @@ public sealed class SiteVisitTests : IAsyncLifetime
         Assert.Equal(3, (await Data(engineer.GetAsync(endpoint + "/history"))).GetArrayLength());
     }
 
-    [Fact]
-    public async Task Mf01_admin_replaces_engineer_before_contact_and_old_session_loses_access()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Mf01_admin_replaces_engineer_before_contact_and_old_session_loses_access(bool affected)
     {
         using var engineer = await Login("engineer@example.com");
         using var admin = await Login("admin@example.com");
-        var path = await ScheduledPaidVisit(engineer, admin, departureTimePassed: false);
+        var path = await ScheduledPaidVisit(engineer, admin, departureTimePassed: affected);
         var lead = path.Replace("/site-visit", "");
         var id = int.Parse(path.Split('/')[3]);
         using var next = await Login(await ConsultationTestAssignment.CreateEngineerAsync(factory, admin));
@@ -1834,9 +1838,30 @@ public sealed class SiteVisitTests : IAsyncLifetime
         visit.Payment!.Source = "MANUAL";
         visit.Payment.VerifiedBy = visit.ReviewedBy;
         await db.SaveChangesAsync();
+        if (affected)
+        {
+            visit.AffectedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+        }
         var input = new { engineerId = await ConsultationTestAssignment.EngineerIdAsync(next),
             expectedEngineerId = await ConsultationTestAssignment.EngineerIdAsync(engineer),
-            expectedScheduleRevision = 1, expectedEventId = 0, replacementReason = "Điều phối trước khi liên hệ" };
+            expectedScheduleRevision = 1, expectedEventId = 0, replacementReason = "Điều phối trước khi liên hệ",
+            replacementPreparationMinutes = affected ? 30 : (int?)null };
+        if (affected)
+        {
+            foreach (var client in new[] { admin, engineer })
+            {
+                var detail = await Data(client.GetAsync($"/api/mf01/schedules/survey/{id}"));
+                Assert.Equal("AFFECTED", detail.GetProperty("scheduleCondition").GetString());
+                Assert.Equal(client == admin, detail.GetProperty("canReassign").GetBoolean());
+                Assert.Equal(client == engineer, detail.GetProperty("canReschedule").GetBoolean());
+                Assert.False(detail.GetProperty("canDepart").GetBoolean());
+                Assert.Equal("AFFECTED", (await Data(client.GetAsync(path))).GetProperty("schedule").GetProperty("scheduleCondition").GetString());
+            }
+            await Expect(HttpStatusCode.NotFound, next.GetAsync($"/api/mf01/schedules/survey/{id}"));
+            await Expect(HttpStatusCode.Conflict, admin.PostAsJsonAsync(lead + "/assign",
+                input with { replacementPreparationMinutes = 120 }));
+        }
         using var assignment = await admin.PostAsJsonAsync(lead + "/assign", input);
         Assert.True(assignment.IsSuccessStatusCode, await assignment.Content.ReadAsStringAsync());
         await ConsultationTestAssignment.AcceptAsync(next, lead, assignment);

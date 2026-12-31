@@ -97,7 +97,10 @@ public sealed partial class ConsultationRepository
         }
         if (visit is { ScheduledAt: not null, ProposedAt: { } appointment, ReviewStatus: "APPROVED" or "RESCHEDULE_REQUESTED" })
         {
-            if ((visit.WorkStartAt ?? appointment) <= clock.GetUtcNow())
+            if ((visit.WorkStartAt ?? appointment) <= clock.GetUtcNow() &&
+                (!SiteVisitLeadTimePolicy.TryCalculateExpectedDepartureAt(visit, out var departure) ||
+                 departure <= clock.GetUtcNow() || !await new Mf01ScheduleRepository(db, clock)
+                     .AffectedAsync("survey", row.Id, ct)))
                 return "Không còn đủ thời gian chuẩn bị. Hãy thống nhất lịch mới.";
             var versions = await db.Set<SiteVisitProposal>().Include(p => p.Payment).Include(p => p.PayOsTransactions)
                 .Where(p => p.ConsultationId == row.Id).ToListAsync(ct);

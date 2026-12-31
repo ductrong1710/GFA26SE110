@@ -213,15 +213,22 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
         {
             await LockEngineerCalendarAsync(engineerId, ct);
             if (visit.DepartedAt != null || !SiteVisitLeadTimePolicy.TryResolveWorkStartAt(visit, out var start) ||
-                start <= clock.GetUtcNow() || request.ExpectedScheduleRevision.HasValue && request.ExpectedScheduleRevision != visit.Revision)
+                request.ExpectedScheduleRevision.HasValue && request.ExpectedScheduleRevision != visit.Revision)
                 throw new ConflictException("Lịch đã thay đổi hoặc không còn đủ thời gian chuẩn bị.");
+            if (SiteVisitLeadTimePolicy.TryCalculateExpectedDepartureAt(visit, out var departure) &&
+                visit.PreparationDurationSeconds is > 0)
+                visit.WorkStartAt = await new Mf01ScheduleRepository(db, clock).ReplacementStartAsync("survey", id,
+                    departure, departure.AddSeconds(-(double)visit.PreparationDurationSeconds.Value),
+                    request.ReplacementPreparationMinutes, ct);
+            else if (start <= clock.GetUtcNow() || request.ReplacementPreparationMinutes != null)
+                throw new ConflictException("Không đủ dữ liệu kế hoạch thay thế.");
             var last = await Mf01Journal.Events(db, "survey", id).Where(x => x.Source == null).MaxAsync(x => (long?)x.Id, ct) ?? 0;
             if ((request.ExpectedEventId ?? 0) != last)
                 throw new ConflictException("Hãy tải lại lịch trước khi thay đổi phân công.");
             db.Add(new Mf01ScheduleEvent { Kind = "survey", ResourceId = id, Revision = visit.Revision,
                 Action = "REASSIGNED", ActorId = administratorId, PreviousEmployeeId = previousEngineerId,
                 EmployeeId = engineerId, At = clock.GetUtcNow(), AppointmentAt = appointment, PreviousAt = appointment,
-                Note = request.ReplacementReason });
+                Note = Mf01ScheduleRepository.ReplacementNote(request.ReplacementReason, request.ReplacementPreparationMinutes) });
             await RequireAvailableEngineerAsync(id, engineerId, visit.WorkStartAt ?? appointment,
                 visit.ExpectedReturnAt ?? appointment, true, ct);
         }

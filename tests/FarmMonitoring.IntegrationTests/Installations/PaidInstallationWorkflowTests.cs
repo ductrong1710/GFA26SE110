@@ -558,6 +558,10 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         RunFieldWorkflowAsync(false, b03: scenario);
 
     [Fact]
+    public Task Mf012_affected_installation_after_pickup_uses_future_acceptance_deadline() =>
+        RunFieldWorkflowAsync(false, b03: 15);
+
+    [Fact]
     public Task Mf01_transfer_races_departure_after_pickup() => RunFieldWorkflowAsync(false, b03: 13);
 
     [Fact]
@@ -642,7 +646,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         var requestId = dossier.GetProperty("installationRequestId").GetInt32();
         var appointment = clock.GetUtcNow().AddHours(3);
         var supplementAppointment = NextFieldAppointment(appointment);
-        var trip = new InstallationTripRequest(await SeedOfficeAsync(), appointment, 0, 30);
+        var trip = new InstallationTripRequest(await SeedOfficeAsync(), appointment, b03 == 15 ? 30 : 0, 30);
         var assignmentRequest = new JobAssignmentRequest(techId, appointment, "B09", Trip: trip);
         var assignmentPath = $"/api/installation-requests/{requestId}/jobs";
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(assignmentPath, assignmentRequest)).StatusCode);
@@ -757,6 +761,14 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
                 var board = await ReadAsync(await tech.GetAsync($"/api/mf01/schedules?kind=installation&id={jobId}"));
                 var item = board.GetProperty("items")[0];
                 Assert.Equal("WAITING_RESCHEDULE", item.GetProperty("scheduleCondition").GetString());
+                foreach (var client in new[] { admin, tech })
+                {
+                    var schedule = (await ReadAsync(await client.GetAsync(root))).GetProperty("schedule");
+                    Assert.Equal("WAITING_RESCHEDULE", schedule.GetProperty("scheduleCondition").GetString());
+                    Assert.Equal(client == tech, schedule.GetProperty("canReschedule").GetBoolean());
+                    Assert.Equal(client == admin, schedule.GetProperty("canReassign").GetBoolean());
+                }
+                Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(endpoint)).StatusCode);
                 Assert.True(item.GetProperty("canReschedule").GetBoolean());
                 Assert.False(item.GetProperty("canDepart").GetBoolean());
                 var requestTime = new { expectedRevision = await Revision(), expectedEventId = item.GetProperty("eventId").GetInt64(),
@@ -765,6 +777,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
                 var preview = await ReadAsync(await tech.PostAsJsonAsync(endpoint + "/preview", requestTime));
                 Assert.Equal(at, preview.GetProperty("appointmentAt").GetDateTimeOffset());
                 await ReadAsync(await tech.PostAsJsonAsync(endpoint + "/confirm", requestTime));
+                Assert.Equal("RESCHEDULED", (await ReadAsync(await admin.GetAsync(endpoint))).GetProperty("scheduleCondition").GetString());
                 Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync(endpoint + "/confirm", requestTime)).StatusCode);
                 await CheckStock(1, 0);
                 var pendingPickup = new ConfirmStockPickup(await Revision(), id, true);
@@ -864,6 +877,58 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
                 clock.FixedUtcNow = pickup.AddMinutes(1);
             }
             await CheckStock(count + 1, count + 1);
+            if (scenario == 15)
+            {
+                await using var overnightScope = factory.Services.CreateAsyncScope();
+                var store = overnightScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var nextJob = await store.InstallationJobs.Include(j => j.InstallationRequest).SingleAsync(j => j.Id == jobId);
+                clock.FixedUtcNow = nextJob.TripStartAt!.Value.AddMinutes(5);
+                var yesterday = clock.GetUtcNow().AddDays(-1);
+                var assignedEngineer = await store.Users.SingleAsync(u => u.Email == "engineer@example.com");
+                var earlierLead = new Consultation { CustomerName = "Chuyến trước", Email = ownerEmail,
+                    OwnerId = nextJob.InstallationRequest.OwnerId, EngineerId = assignedEngineer.Id, CreatedAt = yesterday };
+                var earlierSurvey = new FarmSurvey { Consultation = earlierLead, EngineerId = assignedEngineer.Id,
+                    FarmName = "Vườn 1", FarmLocation = "Cần Thơ", CreatedAt = yesterday, Revision = 1 };
+                var prior = new InstallationJob
+                {
+                    InstallationRequest = new InstallationRequest
+                    {
+                        Proposal = new DeviceProposal { Consultation = earlierLead, Survey = earlierSurvey,
+                            CreatedByUserId = assignedEngineer.Id, CreatedAt = yesterday, Revision = 1,
+                            Status = ProposalStatus.DEPOSIT_CONFIRMED },
+                        FarmId = nextJob.InstallationRequest.FarmId, OwnerId = nextJob.InstallationRequest.OwnerId,
+                        SubmittedByUserId = nextJob.InstallationRequest.OwnerId, SubmittedAt = yesterday,
+                        Status = InstallationRequestStatus.APPROVED
+                    },
+                    TechnicianId = techId, ScheduledAt = yesterday, ScheduledEndAt = yesterday.AddHours(1),
+                    Status = InstallationJobStatus.IN_PROGRESS, CreatedAt = yesterday
+                };
+                store.Add(prior);
+                await store.SaveChangesAsync();
+                var priorTrip = new InstallationTrip { JobId = prior.Id, TechnicianId = techId,
+                    Number = 1, PlanJson = "{}", DepartedAt = yesterday };
+                store.Add(priorTrip);
+                await store.SaveChangesAsync();
+                var endpoint = $"/api/mf01/schedules/installation/{jobId}";
+                var view = await ReadAsync(await admin.GetAsync(endpoint));
+                Assert.True(view.GetProperty("requiresReplacementPlan").GetBoolean());
+                Assert.True(view.GetProperty("canReassign").GetBoolean());
+                Assert.Equal("AFFECTED", (await ReadAsync(await tech.GetAsync(endpoint))).GetProperty("scheduleCondition").GetString());
+                Assert.Equal(HttpStatusCode.Conflict, await Action("depart"));
+                var replace = assignmentRequest with { ExpectedRevision = await Revision(), TechnicianId = otherTechId,
+                    ReplacementPreparationMinutes = 10, Note = "Đã xác nhận KTV B sẵn sàng" };
+                var invitation = await ReadAsync(await admin.PostAsJsonAsync(root + "/assignment", replace));
+                Assert.True(invitation.GetProperty("acceptanceDeadlineAt").GetDateTimeOffset() > clock.GetUtcNow());
+                Assert.Equal(techId, (await ReadAsync(await admin.GetAsync(endpoint))).GetProperty("responsibleId").GetInt32());
+                Assert.Equal(HttpStatusCode.NoContent, (await other.PostAsJsonAsync(root + "/assignment-response",
+                    new JobResponseRequest(invitation.GetProperty("revision").GetInt32(), true, null))).StatusCode);
+                Assert.Equal(otherTechId, (await ReadAsync(await admin.GetAsync(endpoint))).GetProperty("responsibleId").GetInt32());
+                await store.Entry(priorTrip).ReloadAsync();
+                Assert.Equal(techId, priorTrip.TechnicianId);
+                Assert.Null(priorTrip.ReturnedAt);
+                await CheckStock(1, 1);
+                return;
+            }
             if (scenario is 13 or 14)
             {
                 var revision = await Revision();
@@ -3886,6 +3951,11 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             await worker.ServiceProvider.GetRequiredService<IInstallationFieldRepository>().WarnOverrunsAsync(checkAt, default);
         }
         await Task.WhenAll(RunWorkerAsync(), RunWorkerAsync());
+        await RunWorkerAsync();
+        Assert.Equal($"/app/installation-jobs/{bookings[0].Id}", await db.Notifications.AsNoTracking()
+            .Where(n => n.Subject!.StartsWith("Công tác qua đêm") && n.UserId == adminId && n.Channel == NotificationChannel.WEB)
+            .Select(n => n.NavigationPath).SingleAsync());
+        checkAt = checkAt.AddDays(1);
         await RunWorkerAsync();
         var notices = await db.Notifications.AsNoTracking().Where(n => n.Subject!.StartsWith("Công tác qua đêm") &&
             n.UserId == adminId && n.Channel == NotificationChannel.WEB).ToArrayAsync();

@@ -254,6 +254,149 @@ public sealed class RentalRetrievalTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Mf012_overnight_only_affects_occupied_days_and_can_replan_twice(bool returned)
+    {
+        await using var fixture = await Scenario.CreateAsync();
+        var f = fixture.Farm;
+        await fixture.ExpireSecondZone();
+        var first = await fixture.ScheduleAsync(f.ZoneAId);
+        var second = await fixture.ScheduleAsync(f.ZoneBId, 26);
+        await fixture.Depart(first);
+        var initial = await fixture.View(second);
+        Task Notify() => fixture.WithDb(db => new Mf01ScheduleRepository(db, fixture.Clock).NotifyAsync(default));
+        await Notify();
+        await fixture.WithDb(async db => Assert.Empty(await db.Set<Mf01ScheduleEvent>().Where(e => e.Action == "AFFECTED").ToArrayAsync()));
+        int? tripId = null;
+        await fixture.WithDb(async db => tripId = (await db.Set<RentalZoneRetrieval>().SingleAsync(x => x.Id == second)).ActiveTripId);
+        long token = 0;
+        for (var i = 0; i < (returned ? 1 : 2); i++)
+        {
+            var row = await fixture.View(second);
+            fixture.Clock.Now = row.Plan.AppointmentAt.AddHours(-7).AddMinutes(1);
+            await Task.WhenAll(Notify(), Notify());
+            await Notify();
+            await fixture.WithDb(async db =>
+            {
+                Assert.Equal(i + 1, await db.Set<Mf01ScheduleEvent>().CountAsync(e => e.Action == "AFFECTED" &&
+                    e.ResourceId == second && e.Kind == "retrieval"));
+                foreach (var actor in new[] { f.AdminId, initial.TechnicianId })
+                    Assert.Equal(i + 1, await db.Notifications.CountAsync(n => n.UserId == actor &&
+                        n.Channel == NotificationChannel.WEB && n.Subject == "Lịch công tác bị ảnh hưởng"));
+            });
+            if (returned)
+            {
+                await fixture.Act(first, "abort", note: "Khách yêu cầu dừng chuyến.");
+                await fixture.Act(first, "finish-return");
+            }
+            await Assert.ThrowsAsync<ConflictException>(() => fixture.Depart(second));
+            var change = new Mf01ScheduleChange(row.Revision, token, "AGREED", row.Plan.AppointmentAt.AddDays(1));
+            await fixture.WithRepo(repo => repo.ChangeTimeAsync(second, row.TechnicianId, change, false, default));
+            await fixture.WithDb(async db => token = await db.Set<Mf01ScheduleEvent>()
+                .Where(e => e.ResourceId == second && e.Kind == "retrieval" && e.Action == "AGREED").MaxAsync(e => e.Id));
+            await fixture.WithDb(async db => Assert.Equal(tripId,
+                (await db.Set<RentalZoneRetrieval>().SingleAsync(x => x.Id == second)).ActiveTripId));
+            Assert.Equal(returned, (await fixture.View(first)).ReturnedAt.HasValue);
+        }
+    }
+
+    [Fact]
+    public async Task Mf012_reassign_overnight_only_moves_next_trip_using_candidate_plan()
+    {
+        await using var fixture = await Scenario.CreateAsync();
+        var f = fixture.Farm;
+        await fixture.ExpireSecondZone();
+        var first = await fixture.ScheduleAsync(f.ZoneAId);
+        var second = await fixture.ScheduleAsync(f.ZoneBId, 26);
+        await fixture.Depart(first);
+        var old = await fixture.View(second);
+        fixture.Clock.Now = old.Plan.EarliestDepartureAt.AddMinutes(4);
+        var next = new User { Email = "replacement@example.test", FullName = "KTV B", CreatedAt = fixture.Clock.Now };
+        await fixture.WithDb(async db =>
+        {
+            next.UserRoles.Add(new UserRole { RoleId = (await db.Roles.SingleAsync(r => r.Name == RoleNames.Technician)).Id });
+            db.Add(next);
+            await db.SaveChangesAsync();
+        });
+        Task Replace(int? minutes) => fixture.WithRepo(async repo =>
+        {
+            await repo.ReassignAsync(second, f.AdminId, new(old.Revision, next.Id, "KTV B sẵn sàng", minutes), default);
+            return true;
+        });
+        await Assert.ThrowsAsync<ConflictException>(() => Replace(null));
+        await Assert.ThrowsAsync<ConflictException>(() => Replace(11));
+        await Replace(5);
+        Assert.Equal(old.TechnicianId, (await fixture.View(first)).TechnicianId);
+        Assert.Null((await fixture.View(first)).ReturnedAt);
+        var changed = await fixture.View(second);
+        Assert.Equal(next.Id, changed.TechnicianId);
+        Assert.Equal(old.Plan.AppointmentAt, changed.Plan.AppointmentAt);
+        Assert.Equal(old.Plan.LatestDepartureAt.AddMinutes(-5), changed.Plan.EarliestDepartureAt);
+        Assert.Equal(old.Items.Select(i => i.Id), changed.Items.Select(i => i.Id));
+        await fixture.CheckStockAsync(InventoryDeviceStatus.Issued, false);
+    }
+
+    [Fact]
+    public async Task Mf012_board_scopes_counts_and_refresh_for_late_and_expired_retrieval()
+    {
+        await using var fixture = await Scenario.CreateAsync();
+        var id = await fixture.ScheduleAsync(fixture.Farm.ZoneAId);
+        var row = await fixture.View(id);
+        using var admin = await fixture.LoginAsync("admin@example.com");
+        using var tech = await fixture.LoginAsync(fixture.TechnicianEmail);
+        using var owner = await fixture.LoginAsync("owner@example.com");
+        var path = $"/api/mf01/schedules/retrieval/{id}";
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync(path)).StatusCode);
+        foreach (var expired in new[] { false, true })
+        {
+            var now = fixture.Clock.Now = expired ? row.Plan.AppointmentAt : row.Plan.LatestDepartureAt.AddMinutes(15);
+            var code = expired ? "OVERDUE" : "AT_RISK";
+            foreach (var client in new[] { tech, admin })
+            {
+                var employee = client == tech;
+                var list = await ReadAsync(await client.GetAsync($"/api/mf01/schedules?kind=retrieval&id={id}&condition={code}&needsAction=true"));
+                Assert.Equal(employee ? 1 : 0, list.GetProperty("total").GetInt32());
+                Assert.Equal(employee ? 1 : 0, list.GetProperty("needsActionCount").GetInt32());
+                Assert.Equal(1, list.GetProperty("counts").GetProperty(code).GetInt32());
+                var detail = await ReadAsync(await client.GetAsync(path));
+                Assert.Equal(code, detail.GetProperty("scheduleCondition").GetString());
+                Assert.Equal(employee && !expired, detail.GetProperty("canDepart").GetBoolean());
+                Assert.Equal(employee, detail.GetProperty("canReschedule").GetBoolean());
+                Assert.Equal(expired ? 0 : 15, detail.GetProperty(expired ? "overdueMinutes" : "lateMinutes").GetInt32());
+                Assert.Equal(now.AddMinutes(1), detail.GetProperty("nextRefreshAt").GetDateTimeOffset());
+                var work = await ReadAsync(await client.GetAsync($"/api/rental-retrievals/{id}"));
+                Assert.Equal(code, work.GetProperty("schedule").GetProperty("scheduleCondition").GetString());
+                var dashboard = await ReadAsync(await client.GetAsync("/api/rental-retrievals"));
+                Assert.Equal(code, dashboard.GetProperty("trips")[0].GetProperty("schedule").GetProperty("scheduleCondition").GetString());
+            }
+            await fixture.WithDb(db => new Mf01ScheduleRepository(db, fixture.Clock).NotifyAsync(default));
+        }
+        await fixture.WithDb(async db => Assert.False(await db.Notifications.AnyAsync(n => n.UserId == fixture.Farm.AdminId &&
+            (n.Subject == "Trễ giờ xuất phát" || n.Subject == "Đã quá giờ hẹn"))));
+    }
+
+    [Fact]
+    public async Task Mf012_same_day_preparation_keeps_original_duration_and_history()
+    {
+        await using var fixture = await Scenario.CreateAsync();
+        var id = await fixture.ScheduleAsync(fixture.Farm.ZoneAId);
+        var old = await fixture.View(id);
+        var now = fixture.Clock.Now = old.Plan.AppointmentAt.AddMinutes(15);
+        var change = new Mf01ScheduleChange(old.Revision, 0, "AGREED", now.AddSeconds(old.Plan.OutboundSeconds).AddMinutes(10));
+        Task<Mf01SchedulePlan?> Apply(int? minutes) => fixture.WithRepo(r => r.ChangeTimeAsync(id, old.TechnicianId,
+            change with { RemainingPreparationMinutes = minutes }, false, default));
+        await Assert.ThrowsAsync<ConflictException>(() => Apply(null));
+        await Assert.ThrowsAsync<ConflictException>(() => Apply(16));
+        var plan = await Apply(0);
+        Assert.Equal(now.AddMinutes(10), plan!.WorkStartAt);
+        Assert.Equal(old.Plan.PreparationMinutes, (await fixture.View(id)).Plan.PreparationMinutes);
+        await fixture.WithDb(async db => Assert.Contains("0 phút", (await db.Set<Mf01ScheduleEvent>()
+            .SingleAsync(x => x.Kind == "retrieval" && x.ResourceId == id)).Note));
+        await fixture.Depart(id);
+    }
+
     [Fact]
     public async Task Mf01_retrieval_decline_and_admin_transfer_preserve_the_trip()
     {

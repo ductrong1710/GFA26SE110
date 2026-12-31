@@ -165,14 +165,14 @@ public sealed partial class ConsultationRepository : ISiteVisitRepository
     }
 
     private async Task RequireAvailableEngineerAsync(int consultationId, int engineerId,
-        DateTimeOffset start, DateTimeOffset end, bool departing, CancellationToken ct)
+        DateTimeOffset start, DateTimeOffset end, bool departing, CancellationToken ct, bool replan = false)
     {
-        if (await EngineerCalendarConflictAsync(consultationId, engineerId, start, end, departing, ct) is { } reason)
+        if (await EngineerCalendarConflictAsync(consultationId, engineerId, start, end, departing, ct, replan) is { } reason)
             throw new ConflictException(reason);
     }
 
     private async Task<string?> EngineerCalendarConflictAsync(int consultationId, int engineerId,
-        DateTimeOffset start, DateTimeOffset end, bool departing, CancellationToken ct)
+        DateTimeOffset start, DateTimeOffset end, bool departing, CancellationToken ct, bool replan = false)
     {
         var firstDay = VietnamDayStart(start);
         var afterLastDay = VietnamDayStart(end).AddDays(1);
@@ -182,11 +182,11 @@ public sealed partial class ConsultationRepository : ISiteVisitRepository
         var actualConflict = await EngineerVisits(engineerId).AnyAsync(p =>
             p.DepartedAt != null && (p.ReturnedAt != null || p.WorkStatus == "COMPLETED"
                 ? p.DepartedAt < afterLastDay && (p.ReturnedAt ?? p.SurveyCompletedAt ?? p.DepartedAt) >= firstDay
-                : p.ConsultationId != consultationId && departing), ct);
+                : p.ConsultationId != consultationId && departing && !(replan && firstDay > clock.GetUtcNow())), ct);
         if (overlaps || actualConflict)
             return "Bạn đã có lịch công tác tại vườn trong khoảng thời gian này. Vui lòng lựa chọn ngày khảo sát khác.";
         return await Mf01Calendar.ConflictAsync(db, engineerId, start, end, null, null, ct, clock.GetUtcNow(),
-            installationTrip: true, includeConsultations: false);
+            installationTrip: true, includeConsultations: false, replan: replan);
     }
 
     public async Task<IReadOnlyList<SiteVisitCalendarItem>> CalendarAsync(int engineerId, DateTimeOffset from, DateTimeOffset to,
@@ -255,9 +255,14 @@ public sealed partial class ConsultationRepository : ISiteVisitRepository
         var affected = await ReservedVisits(engineerId).Where(p => p.ConsultationId != sourceId &&
             p.DepartedAt == null && p.AffectedAt == null &&
             (p.WorkStartAt ?? p.ProposedAt) < tomorrow && (p.ExpectedReturnAt ?? p.ProposedAt) >= day).ToListAsync(ct);
+        if (affected.Count == 0) return;
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtext('mf01-schedule-notify'))", ct);
         foreach (var visit in affected)
         {
             visit.AffectedAt = now;
+            if (await db.Set<Mf01ScheduleEvent>().AnyAsync(e => e.Kind == "survey" &&
+                e.ResourceId == visit.ConsultationId && e.EmployeeId == engineerId && e.Action == "AFFECTED" &&
+                e.AppointmentAt == visit.ProposedAt && e.Revision == visit.Revision, ct)) continue;
             if (visit.ProposedAt is { } scheduled)
                 db.Add(new Mf01ScheduleEvent { Kind = "survey", ResourceId = visit.ConsultationId,
                     EmployeeId = engineerId, Revision = visit.Revision, PreviousAt = scheduled, AppointmentAt = scheduled,

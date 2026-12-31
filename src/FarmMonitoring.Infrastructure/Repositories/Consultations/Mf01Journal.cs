@@ -28,7 +28,7 @@ internal static class Mf01Journal
         db.Add(new Mf01ScheduleEvent
         {
             Kind = kind, ResourceId = id, Revision = revision, TripId = tripId, ActorId = actor, EmployeeId = actor,
-            Action = change.Outcome, At = now, PreviousAt = previous, AppointmentAt = appointment, Note = change.Note?.Trim()
+            Action = change.Outcome, At = now, PreviousAt = previous, AppointmentAt = appointment, Note = change.JournalNote()
         });
         var title = change.Agreed ? "Nhân viên đã chốt lịch mới" : "Khách không đồng ý đổi lịch. Cần Admin điều phối";
         var target = kind switch { "survey" => "Khảo sát", "installation" => "Lắp đặt", _ => "Thu hồi" };

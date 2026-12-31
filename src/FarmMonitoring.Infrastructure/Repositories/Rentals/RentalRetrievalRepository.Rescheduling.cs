@@ -7,7 +7,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class RentalRetrievalRepository
 {
-    public sealed record Replacement(int ExpectedRevision, int TechnicianId, string Note);
+    public sealed record Replacement(int ExpectedRevision, int TechnicianId, string Note, int? ReplacementPreparationMinutes = null);
 
     public async Task<Mf01SchedulePlan?> ChangeTimeAsync(int id, int actor, Mf01ScheduleChange change,
         bool preview, CancellationToken ct)
@@ -22,8 +22,9 @@ public sealed partial class RentalRetrievalRepository
         var previous = row.AppointmentAt;
         if (change.AppointmentAt is { } at)
         {
-            plan = Mf01Calendar.Move(plan, at, clock.GetUtcNow());
-            await RequireTechnicianAsync(actor, plan, clock.GetUtcNow(), id, ct);
+            plan = Mf01Calendar.Move(plan, at, clock.GetUtcNow(), change);
+            await Mf01Calendar.EnsureFreeAsync(db, actor, plan.EarliestDepartureAt, plan.ExpectedReturnAt,
+                null, null, ct, clock.GetUtcNow(), true, plan.AppointmentAt, id, replan: true);
             if (plan.EarliestDepartureAt <= clock.GetUtcNow()) throw new ConflictException("Giờ chuẩn bị đã qua.");
             if (preview) return Mf01Calendar.View(plan, row.Revision + 1);
             row.AppointmentAt = plan.AppointmentAt;
@@ -60,16 +61,22 @@ public sealed partial class RentalRetrievalRepository
             throw new FluentValidation.ValidationException("Chọn KTV khác và ghi lý do tối đa 1000 ký tự.");
         var plan = await RequireMutableAsync(row, ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM users WHERE id = {input.TechnicianId} FOR NO KEY UPDATE", ct);
+        var start = await new Mf01ScheduleRepository(db, clock).ReplacementStartAsync("retrieval", id,
+            plan.LatestDepartureAt, plan.LatestDepartureAt.AddMinutes(-plan.PreparationMinutes),
+            input.ReplacementPreparationMinutes, ct);
+        plan = plan with { EarliestDepartureAt = start };
         await RequireTechnicianAsync(input.TechnicianId, plan, clock.GetUtcNow(), id, ct);
         var now = clock.GetUtcNow();
         if (plan.EarliestDepartureAt <= now) throw new ConflictException("Cần thống nhất lịch mới trước khi điều phối.");
+        row.TripStartAt = start;
+        row.Trip.PlanJson = Write(plan);
         row.Trip.TechnicianId = input.TechnicianId;
         Record(row, actor, now, "REASSIGNED", new { old, input.TechnicianId, input.Note, row.Trip.Number });
         db.Add(new Mf01ScheduleEvent
         {
             Kind = "retrieval", ResourceId = id, Revision = row.Revision, TripId = row.Trip.Id, ActorId = actor,
             Action = "REASSIGNED", At = now, PreviousEmployeeId = old, EmployeeId = input.TechnicianId,
-            PreviousAt = row.AppointmentAt, AppointmentAt = row.AppointmentAt, Note = input.Note.Trim()
+            PreviousAt = row.AppointmentAt, AppointmentAt = row.AppointmentAt, Note = Mf01ScheduleRepository.ReplacementNote(input.Note.Trim(), input.ReplacementPreparationMinutes)
         });
         await WorkflowNotifications.AddWebForUserAsync(db, old, "Thay đổi phân công", $"Đã chuyển nhiệm vụ thu hồi #{id}.", now, ct);
         await WorkflowNotifications.AddWebForUserAsync(db, input.TechnicianId, "Phân công thu hồi",

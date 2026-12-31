@@ -266,7 +266,10 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
             var requestId = create ? id : await db.InstallationJobs.Where(x => x.Id == id)
                 .Select(x => (int?)x.InstallationRequestId).SingleOrDefaultAsync(ct)
                 ?? throw new NotFoundException("Không tìm thấy công việc lắp đặt.");
-            trip = await PreviewTripAsync(requestId, actorId, tripRequest, ct);
+            // An affected replacement keeps the saved route. PrepareTransferAsync
+            // checks the same office/durations and the candidate's own preparation.
+            if (request.ReplacementPreparationMinutes == null)
+                trip = await PreviewTripAsync(requestId, actorId, tripRequest, ct);
         }
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Stable user ordering serializes eligibility changes without opposing user locks.
@@ -319,6 +322,8 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
             job.Revision++;
         }
         now = clock.GetUtcNow();
+        if (transfer == null && request.ReplacementPreparationMinutes != null)
+            throw new ConflictException("Chỉ nhập kế hoạch riêng khi điều phối thay thế.");
         if (requiresAcceptance != (trip is not null))
             throw new BusinessRuleException("Cần lập kế hoạch di chuyển cho yêu cầu lắp đặt tại Farm mới.");
         var workStart = trip?.EarliestDepartureAt ?? request.ScheduledAt.ToUniversalTime();

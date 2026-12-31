@@ -6,6 +6,27 @@ namespace FarmMonitoring.UnitTests;
 
 public sealed class SiteVisitRoutePolicyTests
 {
+    [Theory]
+    [InlineData(null, 8, 0, false)]
+    [InlineData(0, 10, 0, true)]
+    [InlineData(30, 9, 30, true)]
+    [InlineData(60, 9, 0, false)]
+    public void Mf012_remaining_preparation_requires_explicit_same_day_confirmation(int? minutes, int hour, int minute, bool feasible)
+    {
+        var old = new DateTimeOffset(2027, 1, 8, 9, 0, 0, TimeSpan.FromHours(7));
+        var now = old.AddMinutes(15);
+        var change = new Mf01ScheduleChange(1, 0, "AGREED", old.AddHours(2), RemainingPreparationMinutes: minutes);
+        var start = change.WorkStart(old, old.AddHours(-1), old.AddHours(1), now);
+        Assert.Equal(old.Date.AddHours(hour).AddMinutes(minute), start.DateTime);
+        Assert.Equal(feasible, start > now);
+        if (minutes.HasValue)
+        {
+            Assert.Throws<ConflictException>(() => change.WorkStart(old.AddDays(-1), old.AddHours(-1), old.AddHours(1), now));
+            Assert.Throws<ConflictException>(() => (change with { AppointmentAt = old.AddDays(1) })
+                .WorkStart(old, old.AddHours(-1), old.AddHours(1), now));
+        }
+    }
+
     [Fact]
     public void Mf01_equal_price_is_not_evidence_of_the_original_visit()
     {
@@ -26,6 +47,7 @@ public sealed class SiteVisitRoutePolicyTests
     [InlineData(-90, false, false)]
     [InlineData(-60, false, false)]
     [InlineData(-45, true, false)]
+    [InlineData(-30, true, false)]
     [InlineData(-1, true, false)]
     [InlineData(0, false, true)]
     [InlineData(1, false, true)]
