@@ -654,12 +654,14 @@ it('shows one AE status with a date or online context for each survey', async ()
     { id: 1, displayStatus: 'AFFECTED', schedule: { scheduleCondition: 'AFFECTED' } },
     { id: 2, displayStatus: 'Approved', siteVisitAppointmentAt: '2026-12-07T14:00:00Z' },
     { id: 3, displayStatus: 'Approved', channel: 'ONLINE' },
+    { id: 4, displayStatus: 'IN_PROGRESS', status: 'IN_PROGRESS' },
   ]
   vi.spyOn(api, 'request').mockResolvedValue({ items })
   render(<ConsultationsPage />)
   expect(await screen.findByText('Lịch bị ảnh hưởng')).toBeTruthy()
   expect(screen.queryByRole('columnheader', { name: 'Lịch khảo sát' })).toBeNull()
   expect(screen.getAllByText('Đã hoàn thành')).toHaveLength(2)
+  expect(screen.getByText('Đang xử lý').closest('[data-tone]').dataset.tone).toBe('info')
   expect(screen.getByText('21:00 07/12/2026')).toBeTruthy()
   expect(screen.getByText('Trực tuyến')).toBeTruthy()
 })

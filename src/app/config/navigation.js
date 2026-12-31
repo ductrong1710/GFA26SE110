@@ -14,7 +14,6 @@ export const navigation = [
   { path: '/app/rental-retrievals', label: 'Thu hồi thiết bị', icon: 'route', group: 'Operations', permissions: [P.RENTAL_RETRIEVALS] },
   { path: '/app/rental-contracts', label: 'Hợp đồng thuê', icon: 'report', group: 'Operations', permissions: [P.RENTALS_VIEW] },
   { path: '/app/rental-supplements', label: 'Thuê bổ sung thiết bị', icon: 'report', group: 'Operations', permissions: [P.RENTAL_SUPPLEMENTS] },
-  { path: '/app/crop-conversions', label: 'Chuyển đổi cây trồng', icon: 'report', group: 'Operations', permissions: [P.RENTAL_SUPPLEMENTS] },
   { path: '/app/service-jobs', label: 'Công việc dịch vụ', icon: 'devices', group: 'Operations', permissions: [P.SERVICE_JOBS_VIEW] },
   { path: '/app/maintenance-schedules', label: 'Lịch bảo trì', icon: 'devices', group: 'Operations', permissions: [P.MAINTENANCE_MANAGE] },
   { path: '/app/device-incidents', label: 'Sự cố thiết bị', icon: 'alert', group: 'Operations', permissions: [P.INCIDENTS_VIEW] },
@@ -48,7 +47,8 @@ export function getNavigationForRole(role, canAny = permissions => hasAnyPermiss
     if (item.path === '/app/installation-jobs') return [{ ...item, section: installationSection }, ...adminInstallationPages]
     return [item]
   }) : navigation.filter(item => item.group !== 'SystemConfiguration')
-  return items.filter(({ permissions }) => canAny(permissions))
+  return items.filter(({ permissions }) => canAny(permissions)).map(item =>
+    role === ROLES.FARM_OWNER && item.path === '/app/reports' ? { ...item, label: 'Thống kê nông trại' } : item)
 }
 
 export function getCurrentNavigationItem(items, pathname) {

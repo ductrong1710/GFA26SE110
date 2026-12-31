@@ -237,6 +237,8 @@
   content: "";
 }
 
+.consultation-list-status[data-tone="info"] { color: #1759a7; }
+.consultation-list-status[data-tone="info"]::before { background: #246aca; }
 .consultation-list-status[data-tone="warning"] { color: #8a5a00; }
 .consultation-list-status[data-tone="warning"]::before { background: #c58a16; }
 .consultation-list-status[data-tone="success"] { color: #176b4d; }

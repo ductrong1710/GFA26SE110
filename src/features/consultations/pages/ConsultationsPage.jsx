@@ -196,7 +196,7 @@ function ConsultationListDetailLink({ id }) {
 }
 
 function ConsultationListStatus({ status, label = statusLabels[status] ?? 'Không xác định' }) {
-  const tone = ['Pending', 'Returned', 'NEW', 'NEEDS_REASSIGNMENT', 'PENDING_ACCEPTANCE'].includes(status) ? 'warning'
-    : ['IN_PROGRESS', 'COMPLETED', 'SURVEY_COMPLETED', 'Approved'].includes(status) ? 'success' : 'neutral'
+  const tone = status === 'IN_PROGRESS' ? 'info' : ['Pending', 'Returned', 'NEW', 'NEEDS_REASSIGNMENT', 'PENDING_ACCEPTANCE'].includes(status) ? 'warning'
+    : ['COMPLETED', 'SURVEY_COMPLETED', 'Approved'].includes(status) ? 'success' : 'neutral'
   return <span className="consultation-list-status" data-status={status} data-tone={tone}><span>{label}</span></span>
 }
