@@ -75,6 +75,10 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
                        select new
                        {
                            Lead = lead,
+                           Appointment = lead.Channel != "ONLINE" && visit != null && visit.Channel == "ON_SITE"
+                               && visit.ScheduledAt != null && visit.ReviewStatus == "APPROVED" ? visit.ProposedAt : null,
+                           WorkStatus = lead.Channel != "ONLINE" && visit != null && visit.Channel == "ON_SITE"
+                               && visit.ReviewStatus == "APPROVED" ? visit.WorkStatus : null,
                            Adjustment = db.Set<RentalAdjustment>().Where(x => x.ConsultationId == lead.Id && x.Status != RentalAdjustmentStatus.COMPLETED)
                                .Select(x => x.Status.ToString()).FirstOrDefault(),
                            Visit = lead.Channel == "ONLINE" || visit == null || visit.Channel != "ON_SITE" ? null
@@ -114,7 +118,11 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
                             .Where(h => h.Action == ConsultationAction.SURVEY_REPORT_SUBMITTED &&
                                 h.CreatedAt == r.SubmittedAt && h.UserId != null)
                             .OrderByDescending(h => h.Id).Select(h => h.UserId).FirstOrDefault() ?? r.EngineerId))
-                        .Select(user => user.FullName).FirstOrDefault()).FirstOrDefault(), x.Lead.OwnerId)).ToArrayAsync(ct);
+                        .Select(user => user.FullName).FirstOrDefault()).FirstOrDefault(), x.Lead.OwnerId)
+            {
+                SiteVisitAppointmentAt = x.Appointment,
+                SiteVisitWorkStatus = x.WorkStatus
+            }).ToArrayAsync(ct);
         return new(items, total, query.Page, query.PageSize);
     }
 

@@ -40,7 +40,11 @@ public sealed record ConsultationSummary(int Id, string ServiceNeed, string Stat
     string? Channel = null, string? OnlineReportStatus = null, DateTimeOffset? OnlineReportSubmittedAt = null,
     string? SiteVisitPaymentStatus = null, string? RentalPaymentStatus = null, string? RentalAdjustmentStatus = null,
     string? OnlineReportSubmittedByName = null, int? OwnerId = null)
-{ public Mf01ScheduleView? Schedule { get; init; } }
+{
+    public Mf01ScheduleView? Schedule { get; init; }
+    public DateTimeOffset? SiteVisitAppointmentAt { get; init; }
+    public string? SiteVisitWorkStatus { get; init; }
+}
 public sealed record ConsultationHistoryResponse(int Id, int? UserId, string Action, string Status,
     string? Notes, string? ContactResult, string? NextAction, DateTimeOffset CreatedAt,
     string? ActorName = null, string? PreviousEngineerName = null, string? AssignedEngineerName = null,
