@@ -185,6 +185,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
           </li>
         })}</ul>
       </SectionCard>
+      {row.activatedAt && <RentalRenewals endpoint={endpoint} file={file} reloadContract={query.reload} />}
       {(row.acceptanceId || current || row.canCancel) && <SectionCard className="contract-payment" title="Thanh toán đợt 2 · Tiền thuê còn lại"
         actions={stage && !cancelled && <PaymentStatus status={stage} label={rentalPaymentLabels[stage] ?? stage} />}>
         <ApiState vietnamese {...pay} />
@@ -273,7 +274,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
       {row.admin && (row.activatedAt || row.cancellation) && <div className="rental-document-actions">
         <Link className={actionButton} to={'/app/rental-retrievals?rental=' + contractId}>Xem phạm vi thu hồi</Link>
       </div>}
-      {row.activatedAt && <><RentalRenewals endpoint={endpoint} file={file} reloadContract={query.reload} />
+      {row.activatedAt && <>
         <RentalCropConversionLinks contractId={row.id} /><RentalSupplementLinks contractId={row.id} /><ZoneExpansionLinks contractId={row.id} /></>}
       <SectionCard title="Tài liệu hợp đồng">
         {pdfPath ? <>

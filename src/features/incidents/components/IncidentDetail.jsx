@@ -6,7 +6,7 @@ import { useApiQuery } from '../../../shared/hooks/useApiQuery'
 import { useAuth } from '../../../app/providers/AuthContext'
 import { PERMISSIONS as P } from '../../../app/config/permissions'
 import ApiState from '../../../shared/components/ApiState'
-import EvidenceImages from '../../../shared/components/EvidenceImages'
+import IncidentEvidence from './IncidentEvidence'
 import { PageHeader, SectionCard, StatusBadge } from '../../../shared/ui'
 import { displayTime, displayVietnameseTime } from '../../../shared/utils/display'
 import { listPath, positiveId, unidentifiedDevice, symptoms } from '../utils/incidentIntake.js'
@@ -37,7 +37,7 @@ export function IncidentDetail({ id, parents }) {
         {selected.reportedImpact && <div><dt>Tác động ghi nhận</dt><dd style={{ whiteSpace: 'pre-wrap' }}>{selected.reportedImpact}</dd></div>}
       </dl>}
       {selected.missionId != null && <p><Link to={`/app/missions/${selected.missionId}`}>Nhiệm vụ liên kết #{selected.missionId}</Link></p>}
-      <EvidenceImages images={selected.images} />
+      <IncidentEvidence images={selected.images} />
       {selected.serviceJobId && <Link to={`/app/service-jobs/${selected.serviceJobId}`}
         state={{ serviceJobParent: { to: listPath + '/' + selected.id + search, label: 'Sự cố #' + selected.id } }}>Xem công việc dịch vụ #{selected.serviceJobId}</Link>}
       {can(P.SERVICE_JOBS_MANAGE) && selected.status === 'OPEN' && !selected.serviceJobId && <ServiceJobAssignmentForm key={selected.id} incidentId={selected.id}

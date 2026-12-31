@@ -37,21 +37,25 @@ const activeFarm = { id: 8, name: 'North farm', isActive: true }
 function farmCatalog(items) {
   return vi.spyOn(api, 'get').mockImplementation(async path => ({ items: path === '/api/farms' ? items : [], pagination: { totalPages: 1 } }))
 }
+async function chooseUnknown() {
+  const select = screen.getByLabelText('Thiết bị gặp sự cố')
+  await waitFor(() => expect(select.disabled).toBe(false))
+  fireEvent.change(select, { target: { value: 'unknown' } })
+}
 function changeSource(value) {
   fireEvent.change(screen.getByLabelText('Cách báo sự cố'), { target: { value } })
 }
 it('loads active farms on demand and reports without a rental contract', async () => {
-  const get = farmCatalog([activeFarm, { id: 9, name: 'Inactive farm', isActive: false }])
+  farmCatalog([activeFarm, { id: 9, name: 'Inactive farm', isActive: false }])
   const request = mockApi()
   const normal = request.getMockImplementation()
   request.mockImplementation((path, options) => path === reportable ? Promise.resolve({ items: [], pagination: { totalPages: 0 } }) : normal(path, options))
   mount()
-  await screen.findByText('Không có hợp đồng đủ điều kiện báo sự cố.')
-  expect(get).not.toHaveBeenCalled()
-  changeSource('farm')
+  expect(screen.queryByLabelText('Hợp đồng thuê')).toBeNull()
   await screen.findByRole('option', { name: activeFarm.name })
   expect(screen.queryByRole('option', { name: 'Inactive farm' })).toBeNull()
   fireEvent.change(screen.getByLabelText('Nông trại'), { target: { value: '8' } })
+  await chooseUnknown()
   fireEvent.change(screen.getByLabelText('Mô tả sự cố'), { target: { value: '  Mất dữ liệu  ' } })
   fireEvent.click(screen.getByRole('button', { name: 'Gửi báo cáo sự cố' }))
   await screen.findByText(sent)
@@ -74,15 +78,17 @@ it('locks a linked report to the active farm returned for the mission', async ()
 it('reports a farm from a later page without sending the previously selected assignment', async () => {
   const request = mockApi()
   const get = vi.spyOn(api, 'get').mockImplementation(async (path, { page }) => ({
-    items: path !== '/api/farms' ? [] : page === 1 ? [{ ...activeFarm, id: 1, isActive: false }] : [activeFarm], pagination: { totalPages: path === '/api/farms' ? 2 : 1 },
+    items: path === reportable ? [{ id: 6, farmId: 8 }] : path !== '/api/farms' ? [] : page === 1 ? [{ ...activeFarm, id: 1, isActive: false }] : [activeFarm], pagination: { totalPages: path === '/api/farms' ? 2 : 1 },
   }))
   mount()
-  await fill()
+  await screen.findByText(activeFarm.name)
+  fireEvent.change(screen.getByLabelText('Nông trại'), { target: { value: '8' } })
+  await screen.findByText(/SN-42/)
+  fireEvent.change(screen.getByLabelText('Thiết bị gặp sự cố'), { target: { value: '6:44' } })
+  fireEvent.change(screen.getByLabelText('Mô tả sự cố'), { target: { value: 'No signal' } })
   fireEvent.change(screen.getByLabelText('Thêm ảnh minh chứng'), { target: { files: [new File(['photo'], 'sensor.png', { type: 'image/png' })] } })
   await screen.findByAltText('Ảnh minh chứng 1')
-  changeSource('farm')
-  await screen.findByRole('option', { name: activeFarm.name })
-  fireEvent.change(screen.getByLabelText('Nông trại'), { target: { value: '8' } })
+  await chooseUnknown()
   fireEvent.click(screen.getByRole('button', { name: 'Gửi báo cáo sự cố' }))
   await screen.findByText(sent)
   expect(get.mock.calls.filter(([path]) => path === '/api/farms').map(([, query]) => query.page)).toEqual([1, 2])
@@ -100,27 +106,24 @@ it.each([
   const normal = request.getMockImplementation()
   request.mockImplementation((path, options) => path === '/api/missions/13' ? Promise.reject(new Error('Access denied')) : normal(path, options))
   mount('/app/device-incidents/new' + (missionId ? '?missionId=' + missionId : ''))
-  if (missionId !== 'bad') changeSource('farm')
+  if (missionId && missionId !== 'bad') changeSource('farm')
   await screen.findByText(message)
   expect(screen.queryByRole('button', { name: 'Gửi báo cáo sự cố' })?.disabled ?? true).toBe(true)
   expect(request.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(0)
 })
-it('clears source identities and preserves the description when switching back to equipment', async () => {
+it('reports an unknown device with an optional video and empty description', async () => {
   const request = mockApi()
   farmCatalog([activeFarm])
-  mount()
-  await fill()
-  changeSource('farm')
-  await screen.findByRole('option', { name: activeFarm.name })
-  fireEvent.change(screen.getByLabelText('Nông trại'), { target: { value: '8' } })
-  changeSource('device')
-  expect(screen.getByLabelText('Hợp đồng thuê').value).toBe('')
-  expect(screen.getByLabelText('Mô tả sự cố').value).toBe('No signal')
-  expect(screen.getByRole('button', { name: 'Gửi báo cáo sự cố' }).disabled).toBe(true)
-  await fill()
+  mount('/app/device-incidents/new?farmId=8')
+  await screen.findByText(/Chưa có thiết bị đủ/)
+  await chooseUnknown()
+  fireEvent.change(screen.getByLabelText('Thêm video MP4'), { target: { files: [new File(['video'], 'clip.mp4', { type: 'video/mp4' })] } })
+  await screen.findByText('Xóa video')
   fireEvent.click(screen.getByRole('button', { name: 'Gửi báo cáo sự cố' }))
   await screen.findByText(sent)
-  expect(request).toHaveBeenCalledWith('/api/device-incidents', { method: 'POST', toast: false, body: { clientRequestId: expect.any(String), rentalDeviceAssignmentId: 44, description: 'No signal', images: [] } })
+  expect(request).toHaveBeenCalledWith('/api/device-incidents', expect.objectContaining({ body: expect.objectContaining({
+    farmId: 8, description: '', images: [{ contentType: 'video/mp4', dataBase64: btoa('video') }],
+  }) }))
 })
 it('shows a resolved incident without offering another service job', async () => {
   auth.owner = false; auth.manage = true
@@ -195,6 +198,13 @@ it.each([
   expect(body).not.toHaveProperty('rentalDeviceAssignmentId')
 })
 
+function mountLinked() {
+  const current = api.get.getMockImplementation()
+  api.get.mockImplementation((path, ...args) => path === reportable
+    ? Promise.resolve({ items: [{ id: 6, farmId: 8 }], pagination: { totalPages: 1 } })
+    : current(path, ...args))
+  mount('/app/device-incidents/new?contractId=6')
+}
 async function fill() {
   await screen.findByRole('option', { name: /Hợp đồng #6/ })
   expect(screen.queryByRole('option', { name: /Hợp đồng #7/ })).toBeNull()
@@ -216,7 +226,7 @@ it('reuses the key after a timeout and sends UTC and the observed zone independe
     if (submissions.length === 1) throw new Error('timeout')
     return { ...incident, ...options.body }
   })
-  mount(); await fill()
+  mountLinked(); await fill()
   await screen.findByRole('option', { name: 'South plot' })
   fireEvent.change(screen.getByLabelText('Khu vực quan sát'), { target: { value: '51' } })
   fireEvent.change(screen.getByLabelText('Loại triệu chứng'), { target: { value: 'ABNORMAL_DATA' } })
@@ -250,7 +260,7 @@ it('preserves field errors and conflicts and issues a new key for edited content
     if (bodies.length === 2) throw Object.assign(new Error(), { status: 409 })
     return incident
   })
-  mount(); await fill()
+  mountLinked(); await fill()
   const submit = screen.getByRole('button', { name: 'Gửi báo cáo sự cố' })
   fireEvent.click(submit)
   await screen.findByText('Mã triệu chứng không hợp lệ.')
@@ -281,14 +291,14 @@ it('clears the observed zone across farms and revalidates membership after a for
     revoked = true
     throw Object.assign(new Error(), { status: 403 })
   })
-  mount(); changeSource('farm')
+  mount()
   await screen.findByRole('option', { name: activeFarm.name })
   fireEvent.change(screen.getByLabelText('Nông trại'), { target: { value: '8' } })
   await screen.findByRole('option', { name: 'South plot' })
-  fireEvent.change(screen.getByLabelText('Khu vực quan sát'), { target: { value: '51' } })
+  fireEvent.change(screen.getByLabelText('Khu vực'), { target: { value: '51' } })
   fireEvent.change(screen.getByLabelText('Nông trại'), { target: { value: '9' } })
-  await screen.findByRole('option', { name: 'Nông trại chưa có khu vực' })
-  expect(screen.getByLabelText('Khu vực quan sát').value).toBe('')
+  await chooseUnknown()
+  expect(screen.getByLabelText('Khu vực').value).toBe('')
   fireEvent.change(screen.getByLabelText('Mô tả sự cố'), { target: { value: 'Missing readings' } })
   fireEvent.click(screen.getByRole('button', { name: 'Gửi báo cáo sự cố' }))
   await screen.findByText('Bạn không có quyền báo sự cố tại nông trại này.')
@@ -310,7 +320,7 @@ it('requires the owner to review a selected zone that disappeared after the cata
     removed = true
     throw Object.assign(new Error(), { status: 422 })
   })
-  mount(); await fill()
+  mountLinked(); await fill()
   const zone = screen.getByLabelText('Khu vực quan sát')
   await screen.findByRole('option', { name: 'South plot' })
   fireEvent.change(zone, { target: { value: '51' } })
@@ -326,14 +336,14 @@ it('requires the owner to review a selected zone that disappeared after the cata
   expect(submissions[1].clientRequestId).not.toBe(submissions[0].clientRequestId)
 })
 it('submits the rental assignment identity, including expired rentals, and displays saved evidence', async () => {
-  const request = mockApi(); mount(); await fill()
+  const request = mockApi(); mountLinked(); await fill()
   fireEvent.click(screen.getByRole('button', { name: 'Gửi báo cáo sự cố' }))
   await screen.findByText(sent)
   expect(request).toHaveBeenCalledWith('/api/device-incidents', { method: 'POST', toast: false, body: { clientRequestId: expect.any(String), rentalDeviceAssignmentId: 44, description: 'No signal', images: [] } })
   expect(screen.getByAltText('Ảnh minh chứng 1').src).toBe('data:image/png;base64,aGVsbG8=')
 })
 it('keeps the owner draft after rejection', async () => {
-  mockApi(true); mount(); await fill()
+  mockApi(true); mountLinked(); await fill()
   fireEvent.click(screen.getByRole('button', { name: 'Gửi báo cáo sự cố' }))
   expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Không thể gửi báo cáo với thiết bị đã chọn. Vui lòng kiểm tra hợp đồng, thiết bị và nội dung báo cáo.')
   expect(screen.getByLabelText('Mô tả sự cố').value).toBe('No signal')
@@ -373,7 +383,7 @@ it('blocks submission when the linked mission cannot be read', async () => {
   expect(request.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(0)
 })
 it('waits for images before submitting their encoded data', async () => {
-  const request = mockApi(); mount(); await fill()
+  const request = mockApi(); mountLinked(); await fill()
   fireEvent.change(screen.getByLabelText('Thêm ảnh minh chứng'), { target: { files: [new File(['photo'], 'evidence.png', { type: 'image/png' })] } })
   expect(screen.getByRole('button', { name: 'Gửi báo cáo sự cố' }).disabled).toBe(true)
   await screen.findByAltText('Ảnh minh chứng 1')
@@ -382,7 +392,7 @@ it('waits for images before submitting their encoded data', async () => {
   expect(request).toHaveBeenCalledWith('/api/device-incidents', { method: 'POST', toast: false, body: { clientRequestId: expect.any(String), rentalDeviceAssignmentId: 44, description: 'No signal', images: [{ contentType: 'image/png', dataBase64: btoa('photo') }] } })
 })
 
-it('submits the canonical stock serial and clears device selection when switching contracts', async () => {
+it('submits the canonical stock serial and clears device selection when switching zones', async () => {
   const request = mockApi(); const normal = request.getMockImplementation()
   request.mockImplementation((path, options) => {
     if (path === reportable) return Promise.resolve({ items: [
@@ -394,22 +404,33 @@ it('submits the canonical stock serial and clears device selection when switchin
     ] })
     return normal(path, options)
   })
-  mount(); await fill()
-  fireEvent.change(screen.getByLabelText('Hợp đồng thuê'), { target: { value: '9' } })
-  await screen.findByRole('option', { name: /Cảm biến đất · MF01-S44 · M-1 · Khu vực Zone A/ })
-  expect(screen.getByLabelText('Thiết bị được giao').value).toBe('')
-  fireEvent.change(screen.getByLabelText('Thiết bị được giao'), { target: { value: '44' } })
+  api.get.mockImplementation(async path => path === reportable ? request(path) : ({
+    items: path === '/api/farms' ? [activeFarm] : [{ id: 5, name: 'Zone A' }, { id: 7, name: 'Zone B' }], pagination: { totalPages: 1 },
+  }))
+  mount()
+  await screen.findByText(activeFarm.name)
+  fireEvent.change(screen.getByLabelText('Nông trại'), { target: { value: '8' } })
+  await screen.findByText('Zone A')
+  const area = screen.getByLabelText('Khu vực')
+  fireEvent.change(area, { target: { value: '5' } })
+  await screen.findByText(/MF01-S44/)
+  const device = screen.getByLabelText('Thiết bị gặp sự cố')
+  fireEvent.change(device, { target: { value: '9:44' } })
+  fireEvent.change(area, { target: { value: '7' } })
+  expect(device.value).toBe('')
+  expect(screen.queryByText(/MF01-S44/)).toBeNull()
+  fireEvent.change(area, { target: { value: '5' } })
+  fireEvent.change(device, { target: { value: '9:44' } })
   fireEvent.click(screen.getByRole('button', { name: 'Gửi báo cáo sự cố' }))
   await screen.findByText(sent)
   expect(request).toHaveBeenCalledWith('/api/device-incidents', { method: 'POST', toast: false,
-    body: { clientRequestId: expect.any(String), rentalContractId: 9, stockSerialId: 44, description: 'No signal', images: [] } })
+    body: { clientRequestId: expect.any(String), rentalContractId: 9, stockSerialId: 44, zoneId: 5, reportedZoneId: 5, description: '', images: [] } })
 })
 
 it('keeps separate drafts and photos when switching farms and users', async () => {
   mockApi()
   farmCatalog([activeFarm, { ...activeFarm, id: 9, name: 'West farm' }])
   const router = mount()
-  changeSource('farm')
   await screen.findByRole('option', { name: activeFarm.name })
   const farm = screen.getByLabelText('Nông trại')
   const description = screen.getByLabelText('Mô tả sự cố')
