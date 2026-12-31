@@ -279,7 +279,7 @@ export function ScheduleQueue({ kind, rows, reload, children, tabs }) {
         <strong>{kinds[kind]} #{s.id}</strong><span>{time(s.scheduledAt)}</span><ScheduleBadge schedule={s} />
         <div className="mf-actions">
           <DetailAction to={'/app/' + routes[kind] + '/' + s.id} state={{ consultationListSearch: '?' + params }} />
-          <Reassign schedule={s} reload={refresh} />
+          {kind !== 'survey' && <Reassign schedule={s} reload={refresh} />}
         </div>
       </article>)}
       {data?.total > 0 && <TablePagination page={page} totalItems={data.total} totalPages={Math.ceil(data.total / data.pageSize)}

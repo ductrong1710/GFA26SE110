@@ -1,5 +1,5 @@
 import DetailAction from '../../../shared/ui/DetailAction'
-import { ScheduleBadge, ScheduleQueue, Reassign } from '../../mf01/Schedule'
+import { ScheduleBadge, ScheduleQueue } from '../../mf01/Schedule'
 import { useEffect, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { Button, ConfigProvider, Input, Tabs } from 'antd'
@@ -124,7 +124,7 @@ export default function ConsultationsPage() {
         </div>
       </ConfigProvider>
       <DataTable className="consultation-list-table" vietnamese caption="Yêu cầu tư vấn" loading={query.loading}
-        rows={rows} columns={consultationListColumns(query.reload)}
+        rows={rows} columns={consultationListColumns()}
         error={query.error?.message} errorAction={<button type="button" className="app-ui-button" onClick={query.reload}>Thử lại</button>}
         emptyState={<EmptyState title="Không có yêu cầu tư vấn phù hợp." />}
         footer={<TablePagination page={page} totalPages={pagination?.totalPages ?? page}
@@ -155,7 +155,7 @@ const consultationWorkColumns = [
   { key: 'action', header: 'Thao tác', render: (_, row) => <ConsultationListDetailLink id={row.id} /> },
 ]
 
-function consultationListColumns(reload) {
+function consultationListColumns() {
   return [
     { key: 'id', header: 'Mã yêu cầu', render: value => <span className="consultation-list-id">#{value}</span> },
     { key: 'customerName', header: 'Khách hàng', render: (name, row) =>
@@ -166,9 +166,7 @@ function consultationListColumns(reload) {
       return appointment ? displayTime(appointment) : row.channel === 'ONLINE' ? 'Trực tuyến' : '—'
     } },
     { key: 'scheduleCondition', header: 'Trạng thái', render: (_, row) => <SurveyStatus row={row} /> },
-    { key: 'action', header: 'Thao tác', align: 'end', render: (_, row) => <div className="mf-actions">
-      <ConsultationListDetailLink id={row.id} /><Reassign schedule={row.schedule} reload={reload} />
-    </div> },
+    { key: 'action', header: 'Thao tác', align: 'end', render: (_, row) => <ConsultationListDetailLink id={row.id} /> },
   ]
 }
 

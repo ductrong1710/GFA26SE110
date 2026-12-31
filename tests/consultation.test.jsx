@@ -139,7 +139,7 @@ it('shows totals for every admin queue and uses the same filters on later pages'
 
 it('shows the survey condition instead of the request status and keeps the details link', async () => {
   vi.spyOn(api, 'request').mockResolvedValue({
-    items: [{ id: 42, status: 'IN_PROGRESS', schedule: { scheduledAt: '2026-12-08T02:00:00Z', scheduleCondition: 'AFFECTED' } }],
+    items: [{ id: 42, status: 'IN_PROGRESS', schedule: { kind: 'survey', canReassign: true, allowedActions: ['REASSIGN'], scheduledAt: '2026-12-08T02:00:00Z', scheduleCondition: 'AFFECTED' } }],
     pagination: { totalItems: 1, totalPages: 1, pageSize: 20 },
   })
   await useAuth.withImplementation(() => ({ can: () => true }), async () => {
@@ -151,6 +151,7 @@ it('shows the survey condition instead of the request status and keeps the detai
     expect(cells).toHaveLength(6)
     expect(cells[4].textContent).toContain('Lịch bị ảnh hưởng')
     expect(row.textContent).not.toContain('Đang xử lý')
+    expect(within(row).queryByRole('button', { name: 'Phân công lại' })).toBeNull()
     expect(within(row).getByRole('link', { name: 'Chi tiết' }).getAttribute('href')).toBe('/app/consultations/42')
   })
 })
