@@ -206,7 +206,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(1, await MigrationCheckpoint.InsertLegacyRentalTermsAsync(db, "Legacy company", "Legacy terms", author));
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync(next);
-        var terms = await db.Set<RentalTermsVersion>().AsNoTracking().SingleAsync();
+        var terms = await db.Set<RentalTermsVersion>().AsNoTracking()
+            .Select(row => new { row.NonPaymentForfeiture, row.Terms }).SingleAsync();
         Assert.False(terms.NonPaymentForfeiture);
         Assert.Equal("Legacy terms", terms.Terms);
         await migrator.MigrateAsync(previous);

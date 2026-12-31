@@ -540,7 +540,16 @@
         "FarmMonitoring.IntegrationTests.RentalTemplateDocxTests"
       ],
       "weight": 140,
-      "sourceCases": 12
+      "sourceCases": 13
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.RentalTemplatePublicationTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.RentalTemplatePublicationTests"
+      ],
+      "weight": 35,
+      "sourceCases": 3
     },
     {
       "name": "FarmMonitoring.IntegrationTests.RentalVersionMigrationTests",
@@ -849,6 +858,9 @@
         "FarmMonitoring.IntegrationTests.PayOsPaymentTests",
         "FarmMonitoring.IntegrationTests.PublicContentApiTests",
         "FarmMonitoring.IntegrationTests.RentalEntitlementTests",
+        "FarmMonitoring.IntegrationTests.RentalTemplateDocxTests",
+        "FarmMonitoring.IntegrationTests.RentalTemplatePublicationTests",
+        "FarmMonitoring.IntegrationTests.RentalVersionMigrationTests",
         "FarmMonitoring.IntegrationTests.ReportTests",
         "FarmMonitoring.IntegrationTests.RoleMigrationTests",
         "FarmMonitoring.IntegrationTests.RotationTransactionTests",
