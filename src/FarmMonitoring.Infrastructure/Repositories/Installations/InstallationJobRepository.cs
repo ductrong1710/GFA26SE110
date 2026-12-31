@@ -113,11 +113,11 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
         if (string.IsNullOrWhiteSpace(request.OfficeCode) || request.PreparationMinutes is not >= 0 ||
             request.InstallationMinutes is not > 0 || request.AppointmentAt <= now)
             throw new BusinessRuleException("Chọn trụ sở, giờ hẹn tương lai và thời lượng chuẩn bị, lắp đặt hợp lệ.");
-        var (destination, price, crop) = await ResolveTripDestinationAsync(requestId, request.OfficeCode, request.AppointmentAt, now, ct);
+        var (destination, price, crop, expires) = await ResolveTripDestinationAsync(requestId, request.OfficeCode, request.AppointmentAt, now, ct);
         var plan = await PlanFieldTripAsync(sites, routing, request, destination, now, ct, price?.ChargedMeters);
         if (crop is not null && (plan.ExpectedCompletionAt >= crop.Conversion.ExecutionDeadlineAt || plan.ExpectedReturnAt >= crop.Plan.ZoneEndsAt))
             throw new ConflictException("Lịch công tác vượt hạn thực hiện chuyển đổi hoặc hạn thuê Zone.");
-        if (price is not null && plan.ExpectedCompletionAt >= price.ZoneEndsAt)
+        if (plan.ExpectedCompletionAt >= expires)
             throw new ConflictException("Cần hoàn tất lắp đặt trước khi Zone hết hạn.");
         return plan;
     }
@@ -126,7 +126,7 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
     {
         if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator))
             throw new AccessDeniedException("Chỉ Admin được xem trước tuyến lắp đặt.");
-        var (destination, _, _) = await ResolveTripDestinationAsync(requestId, officeCode, null, clock.GetUtcNow(), ct);
+        var (destination, _, _, _) = await ResolveTripDestinationAsync(requestId, officeCode, null, clock.GetUtcNow(), ct);
         if (officeCode is null) return new(destination);
         var office = (await sites.ListOfficesAsync(ct)).SingleOrDefault(x => x.Code == officeCode);
         if (office?.Coordinates is not { IsValid: true } origin)
@@ -135,13 +135,14 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
     }
 
     private async Task<(SiteVisitCoordinates Destination, RentalSupplementRepository.QuoteSnapshot? Price,
-        CropConversionInstallation.Work? Crop)> ResolveTripDestinationAsync(int requestId, string? officeCode,
+        CropConversionInstallation.Work? Crop, DateTimeOffset? Expires)> ResolveTripDestinationAsync(int requestId, string? officeCode,
         DateTimeOffset? appointmentAt, DateTimeOffset now, CancellationToken ct)
     {
         var source = await db.InstallationRequests.AsNoTracking().Include(x => x.Farm).Include(x => x.Proposal)
             .SingleOrDefaultAsync(x => x.Id == requestId && x.Status == InstallationRequestStatus.APPROVED, ct)
             ?? throw new ConflictException("Yêu cầu lắp đặt chưa sẵn sàng lập lịch công tác.");
         SiteVisitCoordinates? destination;
+        DateTimeOffset? expires = null;
         RentalSupplementRepository.QuoteSnapshot? price = null;
         CropConversionInstallation.Work? crop = null;
         if (source.CropConversionEstimateId is not null)
@@ -158,6 +159,7 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
         {
             await ZoneExpansionRepository.RequireInstallationAsync(db, expansion, now, ct);
             var contract = ZoneExpansionRepository.RequireContract(expansion, now);
+            expires = contract.EndAt;
             if (appointmentAt >= contract.EndAt) throw new ConflictException("Lịch lắp đặt vượt thời hạn hợp đồng chính.");
             destination = source.Farm.Latitude is decimal lat && source.Farm.Longitude is decimal lon ? new(lat, lon) : null;
             if (destination is not { IsValid: true } && BoundaryGeometry.Deserialize(source.Farm.BoundaryGeoJson) is { } farmPolygon)
@@ -169,6 +171,8 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
         else if (source.RentalSupplementId is int supplement)
         {
             var (row, quote) = await RentalSupplementInstallation.ReadyAsync(db, supplement, now, ct);
+            var end = row.RentalZone.Rental.RentalContract!.EndAt;
+            expires = row.RentalZone.EndsAt < end ? row.RentalZone.EndsAt : end;
             price = RentalSupplementRepository.ReadQuote(quote);
             if ((officeCode is not null && officeCode != price.OfficeCode) || appointmentAt >= row.RentalZone.EndsAt)
                 throw new ConflictException("Chọn đúng cơ sở đã xác nhận và lịch trong hạn thuê Zone.");
@@ -195,7 +199,7 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
         }
         if (destination is not { IsValid: true })
             throw new ConflictException("Báo cáo khảo sát thiếu vị trí Farm hợp lệ để định tuyến.");
-        return (destination, price, crop);
+        return (destination, price, crop, expires);
     }
 
     internal static async Task<InstallationTripPlan> PlanFieldTripAsync(ISiteVisitRepository sites, ISiteVisitRoutingClient routing,
@@ -262,7 +266,10 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
             var requestId = create ? id : await db.InstallationJobs.Where(x => x.Id == id)
                 .Select(x => (int?)x.InstallationRequestId).SingleOrDefaultAsync(ct)
                 ?? throw new NotFoundException("Không tìm thấy công việc lắp đặt.");
-            trip = await PreviewTripAsync(requestId, actorId, tripRequest, ct);
+            // An affected replacement keeps the saved route. PrepareTransferAsync
+            // checks the same office/durations and the candidate's own preparation.
+            if (request.ReplacementPreparationMinutes == null)
+                trip = await PreviewTripAsync(requestId, actorId, tripRequest, ct);
         }
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Stable user ordering serializes eligibility changes without opposing user locks.
@@ -270,6 +277,7 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
         if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Cần quyền quản trị viên.");
         if (!(await RolesAsync(request.TechnicianId, ct)).Contains(RoleNames.Technician)) throw new BusinessRuleException("Chọn kỹ thuật viên đang hoạt động.");
         InstallationJob job;
+        InstallationTripPlan? transfer = null;
         bool requiresAcceptance;
         bool cropConversion;
         if (create) await CropConversionInstallation.LockForRequestAsync(db, id, ct);
@@ -300,26 +308,38 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
             if (cropConversion)
                 CropConversionInstallation.RequireReady(await CropConversionInstallation.LoadAsync(db, installation, ct), clock.GetUtcNow());
             if (job.Revision != request.ExpectedRevision) throw new ConflictException("Công việc đã thay đổi. Vui lòng tải lại trước khi phân công.");
+            if (job.Status == InstallationJobStatus.PENDING_ACCEPTANCE && job.AcceptanceDeadlineAt <= clock.GetUtcNow())
+                await ExpireAsync(job, clock.GetUtcNow(), ct);
             requiresAcceptance = job.AcceptanceDeadlineAt.HasValue;
-            if (await db.Set<InstallationTrip>().AnyAsync(x => x.JobId == job.Id, ct))
+            if (requiresAcceptance && !cropConversion && job.TripPlanJson != null)
+                transfer = await PrepareTransferAsync(job, installation, request, actorId, ct);
+            if (transfer != null) trip = transfer;
+            if (transfer == null && await db.Set<InstallationTrip>().AnyAsync(x => x.JobId == job.Id, ct))
                 throw new ConflictException("Nhiệm vụ đã có chuyến công tác. Dùng lịch lắp đặt bổ sung khi cần.");
-            if (job.Status is not (InstallationJobStatus.ASSIGNED or InstallationJobStatus.IN_PROGRESS or InstallationJobStatus.REWORK or
+            if (transfer == null && job.Status is not (InstallationJobStatus.ASSIGNED or InstallationJobStatus.IN_PROGRESS or InstallationJobStatus.REWORK or
                 InstallationJobStatus.PENDING_ACCEPTANCE or InstallationJobStatus.ACCEPTED or InstallationJobStatus.DECLINED or InstallationJobStatus.ACCEPTANCE_EXPIRED))
                 throw new ConflictException("Không thể phân công lại công việc ở trạng thái hiện tại.");
             job.Revision++;
         }
         now = clock.GetUtcNow();
+        if (transfer == null && request.ReplacementPreparationMinutes != null)
+            throw new ConflictException("Chỉ nhập kế hoạch riêng khi điều phối thay thế.");
         if (requiresAcceptance != (trip is not null))
             throw new BusinessRuleException("Cần lập kế hoạch di chuyển cho yêu cầu lắp đặt tại Farm mới.");
         var workStart = trip?.EarliestDepartureAt ?? request.ScheduledAt.ToUniversalTime();
         if (workStart <= now) throw new ConflictException("Giờ bắt đầu công tác đã qua. Hãy chọn lịch mới.");
-        if (!create && job.Status == InstallationJobStatus.PENDING_ACCEPTANCE && job.AcceptanceDeadlineAt <= now)
-            await ExpireAsync(job, now, ct);
         var end = trip?.ExpectedCompletionAt ?? (request.ScheduledEndAt ?? request.ScheduledAt.AddHours(2)).ToUniversalTime();
-        await TechnicianCalendar.EnsureFreeAsync(db, request.TechnicianId, workStart, trip?.ExpectedReturnAt ?? end,
+        await Mf01Calendar.EnsureFreeAsync(db, request.TechnicianId, workStart, trip?.ExpectedReturnAt ?? end,
             create ? null : job.Id, null, ct, now, trip is not null, request.ScheduledAt);
-        if (!create)
+        if (!create && transfer == null)
             await InstallationStockRepository.DiscardBeforePickupAsync(db, job.Id, now, ct);
+        if (workStart <= clock.GetUtcNow()) throw new ConflictException("Đã quá giờ chuẩn bị.");
+        if (!cropConversion && trip != null && transfer == null)
+        {
+            var source = await db.InstallationRequests.SingleAsync(x => x.Id == job.InstallationRequestId, ct);
+            if (source.RentalSupplementId != null || await ZoneExpansionRepository.ForProposalAsync(db, source.ProposalId, ct) != null)
+                await ValidateTimeScopeAsync(db, source, trip, clock.GetUtcNow(), ct);
+        }
         job.ScheduledEndAt = end;
         job.TripStartAt = trip?.EarliestDepartureAt;
         job.TripEndAt = trip?.ExpectedReturnAt;
@@ -360,13 +380,15 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
             throw new ConflictException("Nhiệm vụ đã quá hạn tiếp nhận.");
         if (request.Accept == true)
         {
-            await TechnicianCalendar.EnsureFreeAsync(db, actorId, job.TripStartAt ?? job.ScheduledAt,
+            await Mf01Calendar.EnsureFreeAsync(db, actorId, job.TripStartAt ?? job.ScheduledAt,
                 job.TripEndAt ?? job.ScheduledEndAt, job.Id, null, ct, now, job.TripStartAt.HasValue, job.ScheduledAt);
             job.Status = InstallationJobStatus.ACCEPTED;
+            await RecordTransferResponseAsync(job, "ACCEPTED", now, null, ct);
             History(job, InstallationJobAction.ACCEPTED, actorId, "Đã tiếp nhận, chờ chuẩn bị thiết bị.", now);
         }
         else
         {
+            await RecordTransferResponseAsync(job, "DECLINED_ASSIGNMENT", now, request.Reason, ct);
             job.Status = InstallationJobStatus.DECLINED;
             History(job, InstallationJobAction.DECLINED, actorId, request.Reason!.Trim(), now);
             await NotifyReassignAsync(job, "Kỹ thuật viên từ chối nhiệm vụ lắp đặt", now, ct);
@@ -397,6 +419,7 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
         var actor = await db.Set<InstallationJobHistory>().Where(x => x.JobId == job.Id &&
             (x.Action == InstallationJobAction.ASSIGNED || x.Action == InstallationJobAction.REASSIGNED))
             .OrderByDescending(x => x.Id).Select(x => x.UserId).FirstAsync(ct);
+        await RecordTransferResponseAsync(job, "EXPIRED", now, null, ct);
         job.Status = InstallationJobStatus.ACCEPTANCE_EXPIRED;
         job.Revision++;
         History(job, InstallationJobAction.ACCEPTANCE_EXPIRED, actor, "Hệ thống ghi nhận quá hạn tiếp nhận.", now);
@@ -413,8 +436,10 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
         var job = await LockAsync(id, ct);
         if (job.TechnicianId != actorId) throw new AccessDeniedException("Chỉ kỹ thuật viên được phân công mới được bắt đầu công việc này.");
         if (job.Revision != expectedRevision || job.Status != InstallationJobStatus.ASSIGNED) throw new ConflictException("Công việc đã thay đổi hoặc đã bắt đầu.");
+        now = clock.GetUtcNow();
+        Mf01Departure.RequireValid(now, job.ScheduledAt);
         var workEnd = TechnicianCalendar.ActualWorkEnd(now, job.ScheduledAt, job.ScheduledEndAt);
-        await TechnicianCalendar.EnsureFreeAsync(db, actorId, now, workEnd, job.Id, null, ct, now);
+        await Mf01Calendar.EnsureFreeAsync(db, actorId, now, workEnd, job.Id, null, ct, now);
         job.Status = InstallationJobStatus.IN_PROGRESS; job.Revision++;
         History(job, InstallationJobAction.STARTED, actorId, "Đã bắt đầu công việc lắp đặt.", now);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);

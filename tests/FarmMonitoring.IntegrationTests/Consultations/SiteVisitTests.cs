@@ -574,6 +574,18 @@ public sealed class SiteVisitTests : IAsyncLifetime
             Assert.Equal(succeeded.Id, receipt.PayOsTransactionId);
             Assert.Equal(100_000, succeeded.AmountVnd);
             Assert.Equal(persisted.RouteSnapshotJson, (await rows.SingleAsync()).RouteSnapshotJson);
+
+            var contact = $"/api/mf01/schedules/survey/{consultationId}/confirm";
+            var links = payOs.Amounts.Count;
+            var confirmed = ae.PostAsJsonAsync(contact, new { expectedRevision = 1, expectedEventId = 0,
+                outcome = "AGREED", appointmentAt = persisted.ProposedAt!.Value.AddDays(2) });
+            await Task.WhenAll(confirmed, Expect(HttpStatusCode.OK, visitor.PostAsJsonAsync(webhook, payOs.Verified(paid, 100_000))));
+            await Data(confirmed);
+            var replacement = await rows.SingleAsync(p => p.Revision == 2);
+            Assert.Equal(persisted.Id, replacement.InheritedPaymentProposalId);
+            Assert.Equal(persisted.PricingSnapshotJson, replacement.PricingSnapshotJson);
+            Assert.Equal(succeeded.Id, (await receipts.SingleAsync()).PayOsTransactionId);
+            Assert.Equal(links, payOs.Amounts.Count);
         }
         finally
         {
@@ -1398,8 +1410,29 @@ public sealed class SiteVisitTests : IAsyncLifetime
         public Task<PayOsVerifiedWebhook> VerifyWebhookAsync(string rawJson, CancellationToken ct) => throw new NotSupportedException();
     }
 
+    [Theory]
+    [InlineData(-10)]
+    [InlineData(-1440)]
+    public async Task Expired_visit_cannot_depart_or_create_history(int offset)
+    {
+        using var engineer = await Login("engineer@example.com");
+        using var admin = await Login("admin@example.com");
+        var path = await ScheduledPaidVisit(engineer, admin);
+        var id = int.Parse(path.Split('/')[3]);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var current = db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>().Where(x => x.ConsultationId == id);
+        var appointment = DateTimeOffset.UtcNow.AddMinutes(offset);
+        await current.ExecuteUpdateAsync(s => s.SetProperty(x => x.ProposedAt, appointment));
+        Assert.False((await Data(engineer.GetAsync(path))).GetProperty("current").GetProperty("canDepart").GetBoolean());
+        await Expect(HttpStatusCode.Conflict, Depart(engineer, path, 1));
+        Assert.Null((await current.SingleAsync()).DepartedAt);
+        Assert.False(await db.Set<FarmMonitoring.Domain.Entities.ConsultationHistory>()
+            .AnyAsync(h => h.ConsultationId == id && h.Action == FarmMonitoring.Domain.Entities.ConsultationAction.SITE_VISIT_DEPARTED));
+    }
+
     [Fact]
-    public async Task B912_late_departure_is_allowed_and_legacy_survey_requires_arrival_and_start()
+    public async Task B912_late_before_appointment_is_allowed_and_legacy_survey_requires_arrival_and_start()
     {
         using var engineer = await Login("engineer@example.com");
         using var admin = await Login("admin@example.com");
@@ -1411,7 +1444,7 @@ public sealed class SiteVisitTests : IAsyncLifetime
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>().Where(x => x.ConsultationId == id)
-            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ProposedAt, DateTimeOffset.UtcNow.AddMinutes(-10)));
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ProposedAt, DateTimeOffset.UtcNow.AddMinutes(10)));
         var departure = await Data(Depart(engineer, path, 1));
         Assert.True(departure.GetProperty("current").GetProperty("departedLate").GetBoolean());
         await Data(Arrive(engineer, path, 1, [Png]));
@@ -1517,6 +1550,8 @@ public sealed class SiteVisitTests : IAsyncLifetime
         var before = await Data(engineer.GetAsync(path));
         Assert.Equal("WAITING_DEPARTURE", before.GetProperty("current").GetProperty("workStatus").GetString());
         Assert.True(before.GetProperty("current").GetProperty("canDepart").GetBoolean());
+        Assert.True(before.GetProperty("schedule").GetProperty("canDepart").GetBoolean());
+        Assert.False(before.GetProperty("schedule").GetProperty("canReschedule").GetBoolean());
         var current = before.GetProperty("current");
         Assert.Equal(current.GetProperty("proposedAt").GetDateTimeOffset().AddHours(-1), current.GetProperty("expectedDepartureAt").GetDateTimeOffset());
         var started = await Data(Depart(engineer, path, 1));
@@ -1725,8 +1760,135 @@ public sealed class SiteVisitTests : IAsyncLifetime
         await Expect(HttpStatusCode.Conflict,Review(admin,path,1,true));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Mf01_contact_is_atomic_and_reuses_only_the_original_receipt(bool paid)
+    {
+        using var engineer = await Login("engineer@example.com");
+        using var admin = await Login("admin@example.com");
+        var path = await ScheduledPaidVisit(engineer, admin);
+        var id = int.Parse(path.Split('/')[3]);
+        var endpoint = $"/api/mf01/schedules/survey/{id}";
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var visits = db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>().Where(p => p.ConsultationId == id);
+        var original = await visits.Include(x => x.Payment).SingleAsync();
+        var proposed = DateTimeOffset.UtcNow.AddDays(3);
+        var change = new { expectedRevision = 1, expectedEventId = 0, outcome = "AGREED", appointmentAt = proposed };
+        await Expect(HttpStatusCode.Forbidden, admin.PostAsJsonAsync(endpoint + "/confirm", change));
+        await Expect(HttpStatusCode.Conflict, engineer.PostAsJsonAsync(endpoint + "/confirm", change));
+        if (paid)
+        {
+            original.Payment!.Source = "MANUAL";
+            original.Payment.VerifiedBy = original.ReviewedBy;
+        }
+        else
+        {
+            db.Remove(original.Payment!);
+            original.AmountVnd = 0;
+        }
+        await db.SaveChangesAsync();
+        await Data(engineer.PostAsJsonAsync(endpoint + "/preview", change));
+        Assert.Single(await visits.ToListAsync());
+        var results = await Task.WhenAll(engineer.PostAsJsonAsync(endpoint + "/confirm", change),
+            engineer.PostAsJsonAsync(endpoint + "/confirm", change));
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.Conflict);
+        var journal = db.Set<FarmMonitoring.Domain.Entities.Mf01ScheduleEvent>().Where(e => e.Kind == "survey" && e.ResourceId == id);
+        var first = await journal.SingleAsync();
+        await Data(engineer.PostAsJsonAsync(endpoint + "/confirm", new { expectedRevision = 2, expectedEventId = first.Id,
+            outcome = "AGREED", appointmentAt = proposed.AddHours(1) }));
+        var latest = await visits.SingleAsync(p => p.Revision == 3);
+        Assert.Equal(original.RouteSnapshotJson, latest.RouteSnapshotJson);
+        Assert.Equal(original.AmountVnd, latest.AmountVnd);
+        Assert.Equal(paid ? original.Id : (int?)null, latest.InheritedPaymentProposalId);
+        Assert.Equal("WAITING_DEPARTURE", latest.WorkStatus);
+        Assert.Equal(0, await visits.SelectMany(x => x.PayOsTransactions).CountAsync());
+        var token = await journal.MaxAsync(e => e.Id);
+        await Expect(HttpStatusCode.OK, engineer.PostAsJsonAsync(endpoint + "/confirm", new { expectedRevision = 3,
+            expectedEventId = token, outcome = "DECLINED", note = "Giữ giờ cũ" }));
+        Assert.Equal(3, await visits.CountAsync());
+        Assert.Equal(3, await journal.CountAsync());
+        var board = await Data(admin.GetAsync("/api/mf01/schedules?needsAction=true&pageSize=1"));
+        Assert.Equal(1, board.GetProperty("needsActionCount").GetInt32());
+        var item = board.GetProperty("items")[0];
+        Assert.Equal("WAITING_RESCHEDULE", item.GetProperty("scheduleCondition").GetString());
+        Assert.Equal("ADMIN", item.GetProperty("nextActor").GetString());
+        Assert.True(item.GetProperty("canReassign").GetBoolean());
+        Assert.False(item.GetProperty("canDepart").GetBoolean());
+        Assert.Equal(3, (await Data(engineer.GetAsync(endpoint + "/history"))).GetArrayLength());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Mf01_admin_replaces_engineer_before_contact_and_old_session_loses_access(bool affected)
+    {
+        using var engineer = await Login("engineer@example.com");
+        using var admin = await Login("admin@example.com");
+        var path = await ScheduledPaidVisit(engineer, admin, departureTimePassed: affected);
+        var lead = path.Replace("/site-visit", "");
+        var id = int.Parse(path.Split('/')[3]);
+        using var next = await Login(await ConsultationTestAssignment.CreateEngineerAsync(factory, admin));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var visit = await db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>().Include(p => p.Payment)
+            .SingleAsync(p => p.ConsultationId == id);
+        visit.Payment!.Source = "MANUAL";
+        visit.Payment.VerifiedBy = visit.ReviewedBy;
+        await db.SaveChangesAsync();
+        if (affected)
+        {
+            visit.AffectedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+        }
+        var input = new { engineerId = await ConsultationTestAssignment.EngineerIdAsync(next),
+            expectedEngineerId = await ConsultationTestAssignment.EngineerIdAsync(engineer),
+            expectedScheduleRevision = 1, expectedEventId = 0, replacementReason = "Điều phối trước khi liên hệ",
+            replacementPreparationMinutes = affected ? 30 : (int?)null };
+        if (affected)
+        {
+            foreach (var client in new[] { admin, engineer })
+            {
+                var detail = await Data(client.GetAsync($"/api/mf01/schedules/survey/{id}"));
+                Assert.Equal("AFFECTED", detail.GetProperty("scheduleCondition").GetString());
+                Assert.Equal(client == admin, detail.GetProperty("canReassign").GetBoolean());
+                Assert.Equal(client == engineer, detail.GetProperty("canReschedule").GetBoolean());
+                Assert.False(detail.GetProperty("canDepart").GetBoolean());
+                Assert.Equal("AFFECTED", (await Data(client.GetAsync(path))).GetProperty("schedule").GetProperty("scheduleCondition").GetString());
+            }
+            await Expect(HttpStatusCode.NotFound, next.GetAsync($"/api/mf01/schedules/survey/{id}"));
+            await Expect(HttpStatusCode.Conflict, admin.PostAsJsonAsync(lead + "/assign",
+                input with { replacementPreparationMinutes = 120 }));
+        }
+        using var assignment = await admin.PostAsJsonAsync(lead + "/assign", input);
+        Assert.True(assignment.IsSuccessStatusCode, await assignment.Content.ReadAsStringAsync());
+        await ConsultationTestAssignment.AcceptAsync(next, lead, assignment);
+        await Expect(HttpStatusCode.Forbidden, engineer.PostAsJsonAsync($"/api/mf01/schedules/survey/{id}/confirm",
+            new { expectedRevision = 1, expectedEventId = 0, outcome = "DECLINED", note = "Phiên cũ" }));
+        Assert.Equal(visit.ProposedAt, (await db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>().AsNoTracking()
+            .SingleAsync(p => p.ConsultationId == id)).ProposedAt);
+    }
+
     [Fact]
-    public async Task Paid_visit_can_be_rescheduled_without_creating_another_receipt()
+    public async Task Mf01_schedule_migration_round_trip_preserves_consultations()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var ids = await db.Consultations.OrderBy(c => c.Id).Select(c => c.Id).ToArrayAsync();
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("LinkRentalTermsAndDepositPolicies");
+        Assert.DoesNotContain(await db.Database.GetAppliedMigrationsAsync(), x => x.EndsWith("_Mf01ScheduleEvents"));
+        await migrator.MigrateAsync();
+        Assert.Equal(ids, await db.Consultations.OrderBy(c => c.Id).Select(c => c.Id).ToArrayAsync());
+        Assert.Empty(await db.Set<FarmMonitoring.Domain.Entities.Mf01ScheduleEvent>().ToArrayAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Paid_visit_can_be_rescheduled_without_creating_another_receipt(bool returned)
     {
         using var admin = await Login("admin@example.com");
         using var engineer = await Login("engineer@example.com");
@@ -1763,10 +1925,21 @@ public sealed class SiteVisitTests : IAsyncLifetime
         Assert.Equal("CONFIRMED", next.GetProperty("paymentStatus").GetString());
         Assert.Equal("PAID-RESCHEDULE", next.GetProperty("payment").GetProperty("reference").GetString());
         Assert.Equal(proposedAt.AddHours(-5.5), next.GetProperty("paymentDeadlineAt").GetDateTimeOffset());
-        var reviewed = (await Data(Review(admin, path, 2, true))).GetProperty("current");
+        var revision = 2;
+        if (returned)
+        {
+            await Data(Review(admin, path, 2, false, "Đổi giờ"));
+            var retry = await Data(routedEngineer.PostAsJsonAsync(path + "/proposals", new
+            {
+                expectedRevision = 2, proposedAt = proposedAt.AddHours(1), preparationHours = 2.5m, surveyDurationMinutes = 60
+            }));
+            Assert.Equal("PAID-RESCHEDULE", retry.GetProperty("current").GetProperty("payment").GetProperty("reference").GetString());
+            revision++;
+        }
+        var reviewed = (await Data(Review(admin, path, revision, true))).GetProperty("current");
         Assert.Equal("WAITING_DEPARTURE", reviewed.GetProperty("workStatus").GetString());
         Assert.NotNull(reviewed.GetProperty("scheduledAt").GetString());
-        await Expect(HttpStatusCode.Conflict, Schedule(admin, path, 2));
+        await Expect(HttpStatusCode.Conflict, Schedule(admin, path, revision));
         Assert.Equal(1, await db.Set<FarmMonitoring.Domain.Entities.SiteVisitPayment>().CountAsync(p => p.Reference == "PAID-RESCHEDULE"));
     }
 

@@ -75,4 +75,5 @@ public sealed record SiteVisitSnapshot(int Revision, string Channel, string? Off
 }
 public sealed record SiteVisitState(string? Channel, int Revision, SiteVisitSnapshot? Current, SiteVisitSnapshot[] History, IReadOnlyList<SiteVisitOffice> Offices, bool PayOsEnabled, SiteVisitTariff? Tariff, bool RoadRoutingEnabled = false, string? ProcessingChannel = null,
     int ProcessingVersion = 0, bool CanChangeProcessingChannel = false, DateTimeOffset? CompletedAt = null, bool CanComplete = false,
-    DateTimeOffset? ServerNow = null);
+    DateTimeOffset? ServerNow = null)
+{ public Mf01ScheduleView? Schedule { get; init; } }

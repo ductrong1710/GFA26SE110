@@ -3816,3 +3816,46 @@ Người có quyền xem kênh của thiết bị mở Nông trại và khu vự
 Cảm biến phải có tọa độ, còn liên kết với kênh và thuộc cùng bộ thu và Zone. Công việc lắp đặt đã được duyệt hoặc thiết bị đã gắn với hợp đồng được kích hoạt. Admin cũng xem được vị trí sau nghiệm thu khi chờ xác nhận hợp đồng hoặc thanh toán số dư. Màn hình nông trại lấy số đo vận hành theo kênh trong 12 giờ gần nhất và tra cứu lịch sử theo thời gian, không dùng số đo mẫu nghiệm thu. Khi thiếu tọa độ hoặc liên kết đã được giải phóng, hệ thống không dùng vị trí bộ thu thay thế. Thiết bị mất kết nối vẫn có thể có vị trí đã ghi nhận.
 
 Kiểm thử PostgreSQL `ChannelMapUsesInstalledSensorCoordinatesAndDropsReleasedBindings` xác nhận tọa độ lấy từ lần lắp cảm biến và bị ẩn sau khi gỡ liên kết.
+
+### MF01-UC-030 · Điều phối và hẹn lại trước khi đi · RS-01
+
+**IMPLEMENTED ở Backend.** Liên quan tiếp nhận tư vấn, khảo sát, phân công lắp đặt, kho, thuê bổ sung, mở rộng Zone, thu hồi và MF01-UC-029. RS-01 thay thế hướng dẫn cũ cho phép đi khi đã đến giờ hẹn, đòi khách từ chối trước khi đổi AE hoặc hủy cấp phát chỉ vì thay người trên nhiệm vụ đã nhận. Giữ quy trình ban đầu với khảo sát chưa trả phí, duyệt lần đầu, chuyển đổi cây trồng, nhiệm vụ đã đi và xử lý sau chuyến.
+
+**Tác nhân và điều kiện.** Admin điều phối. AE hoặc KTV đang phụ trách ghi nhận kết quả liên hệ. Hồ sơ còn hợp lệ, lịch chưa xuất phát, người dùng đang hoạt động và đã nhận việc nếu quy trình có lời mời. Khách trao đổi ngoài hệ thống.
+
+#### Luồng chính
+
+1. Mở lịch MF01, kiểm tra tình trạng, lý do, vai trò kế tiếp và phiên bản. Nếu đã qua giờ dự kiến xuất phát nhưng chưa tới giờ hẹn, cảnh báo trễ và giữ quyền đi khi đủ điều kiện riêng. Từ giờ hẹn trở đi phải lấy lịch mới.
+2. Nhân viên liên hệ khách, chọn AGREED, nhập giờ hẹn, xem kế hoạch từ snapshot đi, chuẩn bị, thời lượng và đường về. Kiểm tra mọi ngày Việt Nam bị chiếm, kể cả ngày về HQ. Lịch online không chiếm ngày hiện trường. Không bỏ qua lịch MF03 hoặc chuyến chưa về.
+3. Xác nhận với cùng phiên bản. Backend khóa lại bản ghi và lịch người phụ trách. AE có lịch duyệt và miễn phí hoặc biên nhận hợp lệ được chốt revision thời gian kế tiếp. Giữ nguồn phí, biên nhận, tuyến và bằng chứng duyệt gốc. Revision trả sửa trước đây vẫn đi qua luồng duyệt cũ.
+4. Lắp đặt cập nhật kế hoạch của cùng công việc, kể cả chuyến bổ sung chưa đi. Không đổi phiếu, serial hoặc báo cáo nguồn. Nếu chưa nhận hàng sau đổi giờ, phải tới mốc chuẩn bị mới. Nếu đã nhận, KTV tiếp tục giữ hàng. Thuê bổ sung và mở rộng Zone phải hoàn thành trước hạn áp dụng.
+5. Thu hồi lần đầu kiểm tra quyền thuê và các serial. Chuyến quay lại kiểm tra Zone còn cần kiểm tra kỹ thuật, giữ nguyên kết quả chuyến trước. Khi có lịch bay đang chờ hoặc đang chạy, dừng thao tác. Không ghi Mission.
+6. Lưu cùng giao dịch với nhật ký và thông báo. Tải lại quyền trên lịch mới. Không cần Admin duyệt lại giờ nhân viên tự chốt.
+
+#### MF01-UC-030-A01 · Khách từ chối
+
+Nhân viên chọn DECLINED và ghi lý do. Hệ thống giữ lịch nếu còn khả thi, báo Admin cần điều phối. Không hủy dịch vụ, đổi hợp đồng, thu hay hoàn tiền hoặc nhả kho. Không có lựa chọn chưa liên hệ được trong thao tác này.
+
+#### MF01-UC-030-A02 · Admin thay người
+
+1. Admin có thể yêu cầu liên hệ hoặc chọn người khác trước khi nhân viên báo kết quả. Kiểm tra lịch và thời gian còn lại. Không cho dùng giờ cũ để đi muộn.
+2. Khi chuyển việc, người cũ mất quyền thực hiện. AE và KTV lắp đặt phản hồi theo quy trình sẵn có. Với thu hồi, người mới phụ trách trực tiếp. Lịch sử giữ người đã thao tác.
+3. Nếu đã xuất thiết bị, KTV cũ tiếp tục chịu trách nhiệm tới khi KTV mới nhận việc thành công. Admin điều phối bàn giao thực tế. Nếu người mới từ chối hoặc hết hạn, lưu kết quả, giữ trách nhiệm hiện tại và giao tiếp cho người đủ điều kiện. Nếu đã qua giờ chuẩn bị, lịch thay thế của KTV lắp đặt cần khách đồng ý rõ ràng.
+
+#### MF01-UC-030-E01 · Ngoại lệ và dữ liệu
+
+- Sai quyền, quá hạn, trùng lịch, hết hiệu lực, chưa đối soát hoặc token cũ thì từ chối ghi. Sau tranh chấp phải đọc lại, không tự gửi lại.
+- Khi lịch vượt thời hạn thì liên hệ gia hạn, tải lại dữ liệu và kiểm tra lại. Nếu khách không gia hạn, dừng lắp đặt vượt hạn. **PENDING** chủ nghiệp vụ xác định kết thúc yêu cầu còn phí, giải quyết khoản đã thu và đối soát hàng đang giữ hoặc đã xuất. Không tự đặt chính sách tài chính.
+- Cảnh báo có căn cứ được lưu theo lịch và nguồn. Worker cảnh báo mới gửi WEB, giữ thông báo hiện hành cho phân công và liên hệ. Ưu tiên ảnh hưởng, quá giờ, cần điều phối hoặc hẹn lại, chờ duyệt, nguy cơ trễ rồi đã hẹn lại. Duy trì cảnh báo phụ.
+- **TESTED** trên PostgreSQL tạm qua SiteVisitTests, PaidInstallationWorkflowTests và RentalRetrievalTests cho đổi lịch, hai tab, thay AE, chuyển KTV trước và sau xuất kho, từ chối, quá hạn, webhook mô phỏng, lịch MF03, kiểm tra lại và cảnh báo lặp. SiteVisitRoutePolicyTests kiểm tra biên giờ và biên nhận. **UNVERIFIED** bàn giao vật lý, UI RS-02, vận hành thực tế và tải lớn.
+
+### MF01-UC-031 · Lịch qua ngày và chuẩn bị khi đổi giờ · RS-01.2
+
+**IMPLEMENTED Backend.** Thay thế phần tương ứng MF01-UC-030 về cảnh báo, cách tính thời gian, quyền điều phối và M5. Liên quan khảo sát có biên nhận hợp lệ hoặc miễn phí, lắp đặt, chuyến bổ sung, thuê bổ sung, mở rộng Zone, thu hồi và kiểm tra lại. Điều kiện đầu vào là kế hoạch chưa đi và quyền hiện hành. Không tính tư vấn online là chuyến hiện trường.
+
+1. Admin, AE và KTV xem cùng tình trạng trên hồ sơ được phép. Nếu qua giờ xuất phát dự kiến mà chưa tới hẹn, nhân viên vẫn đi được khi đủ điều kiện loại chuyến. Đúng giờ hẹn mà chưa đi thì khóa xuất phát. Lịch mới do nhân viên chốt sau khi khách đồng ý và máy chủ kiểm tra. Không cần Admin duyệt.
+2. Chuyến trước chiếm ngày Việt Nam tiếp theo thì đánh dấu kế hoạch bị ảnh hưởng. Gửi cảnh báo đến Admin và nhân viên. Nếu không có lịch bị ảnh hưởng thì không phát cảnh báo điều phối. Đã về HQ vẫn tính ngày thực tế đã đi.
+3. Hướng A. Nhân viên có thể đặt lại nhiệm vụ kế tiếp vào ngày trống dù chuyến cũ còn mở. Nếu cùng ngày hiện tại và cùng nhiệm vụ, xác nhận số phút chuẩn bị còn lại. Khi đổi ngày tính đủ lại. Ghi bằng chứng và giữ biên nhận, hợp đồng, phiếu, số lượng và serial. Có thể lặp với phiên bản mới.
+4. Hướng B. Admin chọn người đủ điều kiện trước khi lịch không còn khả thi. Có thể khai kế hoạch chuẩn bị riêng kèm căn cứ cho người thay thế khi bị ảnh hưởng. Kiểm tra lại thời lượng di chuyển, lịch và điều kiện tiếp nhận. Không lấy xác nhận đã chuẩn bị của người cũ. Lắp đặt vẫn giữ người chịu trách nhiệm cho tới khi tiếp nhận thành công. Khi từ chối hoặc hết hạn, chọn lại nếu còn khả thi. Không đổi người trên chuyến đã đi.
+5. Ngoại lệ. Khách từ chối thì ghi lý do và báo Admin. Xung đột ngày công tác, thay đổi phiên bản, thiếu quyền, thiếu thiết bị hoặc không đủ hạn hợp đồng thì không được vượt điều kiện tương ứng. Không tự hủy, hoàn tiền hay tạo lại giao dịch. Khách đã trả phí thuê bổ sung nhưng không gia hạn nằm ngoài RS-01 và RS-02.
+6. **TESTED** SiteVisitRoutePolicyTests, SiteVisitTests, PaidInstallationWorkflowTests và RentalRetrievalTests kiểm tra biên giờ, quyền, ca qua đêm, tiếp nhận, tranh chấp và bảo toàn dữ liệu trên PostgreSQL tạm. **PENDING** UI, tải lớn và xác minh bàn giao vật lý.

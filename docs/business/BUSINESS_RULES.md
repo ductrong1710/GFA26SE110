@@ -1482,3 +1482,16 @@ Database có policy nhưng chưa có điều khoản cho phép tải mẫu Word 
 ### FE-03 — Kết thúc cấu hình thủ công
 
 Admin quản lý thông tin doanh nghiệp, tỷ lệ và điều khoản tại Mẫu hợp đồng điện tử. Chỉ ghi qua phát hành Word. Ba API ghi độc lập trả 410 kể cả khi Database chưa có mẫu. Các API đọc vẫn phục vụ báo giá, tra cứu mẫu và lịch sử. Không sửa giá dịch vụ, đơn giá thiết bị hoặc hồ sơ đã xác lập khi thay mẫu.
+
+## RS-01 · Quy tắc lịch MF01 thay thế quy tắc cũ trong MF01-UC-030
+
+1. Giờ máy chủ quyết định. Được đi sớm theo từng loại chuyến. Sau mốc dự kiến xuất phát và trước giờ hẹn chỉ cảnh báo trễ. Khi chưa đi và đã tới giờ hẹn, khóa lịch cũ. Kiểm tra toàn bộ ngày hiện trường theo giờ Việt Nam, gồm ngày về HQ và xung đột dịch vụ khác.
+2. AE đã được duyệt, đã thanh toán hợp lệ hoặc miễn phí và KTV đang phụ trách được tự chốt thay đổi thời gian sau khi khách đồng ý. Giữ nguyên tuyến, phạm vi, chứng từ và giá. Lịch khảo sát chưa trả phí giữ giới hạn cũ. Từ chối chỉ yêu cầu Admin điều phối. Admin được thay người trước khi khách từ chối.
+3. Không dùng việc thay giờ hoặc chuyển KTV trên nhiệm vụ đã nhận để hủy phiếu hay giải phóng serial. Giữ nguyên người xuất kho lịch sử. Người giữ thiết bị vẫn chịu trách nhiệm trong thời gian người mới chờ nhận, từ chối hoặc hết hạn. Khi tiếp nhận thành công chuyển quyền và trách nhiệm cùng giao dịch.
+4. Không tự đổi quyền Zone, kết quả kiểm thử hoặc ngày hết hạn. Chặn kế hoạch thuê bổ sung hoặc mở rộng vượt hạn. Chỉ tiếp tục sau khi kiểm tra lại hạn còn hiệu lực. Nhánh chấm dứt kèm xử lý phí chưa có quyết định. Xem MF01-UC-030 và API RS-01 để biết quyền, dữ liệu và bằng chứng.
+
+## RS-01.2 · Áp dụng MF01-UC-031 thay phần tương ứng RS-01
+
+1. Trễ xuất phát tính từ sau giờ đi dự kiến đến trước giờ hẹn. Không bắt buộc Admin xử lý. Đến giờ hẹn mà chưa đi phải hẹn lại trước khi đi. Cảnh báo mới ưu tiên hơn nhãn đã chốt. Cùng công việc có cùng tình trạng, bộ đếm cần xử lý và thao tác phụ thuộc vai trò. Xem bảng năm mã trong API RS-01.2.
+2. Mỗi người một chuyến hiện trường trên mỗi ngày Việt Nam bị chiếm. Chuyến qua ngày chỉ làm ảnh hưởng những ngày có căn cứ. Cho lập lại kế hoạch tương lai khi đang đi, giữ khóa xuất phát. Xác nhận chuẩn bị chỉ dùng cho cùng người và nhiệm vụ trong ngày hiện tại. Mặc định tính đủ. Điều phối lịch bị ảnh hưởng dựa trên kế hoạch người thay thế và hạn tiếp nhận còn hiệu lực.
+3. Không thay đổi SLA, bảo vệ kho, hiệu lực hợp đồng hay biên nhận. M5 đã trả phí nhưng không gia hạn nằm ngoài phạm vi. Không có quyết định xử lý phí mới.

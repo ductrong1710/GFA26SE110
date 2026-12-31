@@ -48,6 +48,7 @@ public static class DependencyInjection
         services.AddHostedService<PasswordResetWorker>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddSingleton(new BoundaryRuntimeOptions(development));
+        services.AddScoped<Mf01ScheduleRepository>();
         services.AddScoped<ConsultationRepository>();
         services.AddScoped<ISiteVisitRepository>(provider => provider.GetRequiredService<ConsultationRepository>());
         services.AddOptions<PayOsSettings>().Bind(configuration.GetSection("PayOS"))
@@ -66,6 +67,7 @@ public static class DependencyInjection
         services.AddScoped<IRentalDepositPolicies, RentalDepositPolicyRepository>();
         services.AddScoped<IConsultationRepository>(provider => provider.GetRequiredService<ConsultationRepository>());
         services.AddHostedService<ConsultationAssignmentWorker>();
+        services.AddHostedService<Mf01ScheduleWorker>();
         services.AddScoped<IProposalRepository, ProposalRepository>();
         services.AddScoped<InstallationDossierRepository>();
         services.AddScoped<IInstallationDossierRepository>(provider => provider.GetRequiredService<InstallationDossierRepository>());

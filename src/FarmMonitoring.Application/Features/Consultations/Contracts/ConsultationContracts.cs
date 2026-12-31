@@ -11,7 +11,8 @@ public sealed record SubmitNewGardenConsultationRequest(string FarmLocation, dec
 public sealed record OwnerConsultationContact(string FullName, string Email, string? Phone);
 public sealed record OwnerConsultation(int Id, string FarmLocation, decimal? FarmArea, string? CropType,
     string ServiceNeed, string Content, string? PreferredChannel, string Status, DateTimeOffset CreatedAt);
-public sealed record AssignConsultationRequest(int EngineerId, int? ExpectedEngineerId = null, int? ExpectedAssignmentId = null, string? ReplacementReason = null);
+public sealed record AssignConsultationRequest(int EngineerId, int? ExpectedEngineerId = null, int? ExpectedAssignmentId = null, string? ReplacementReason = null,
+    int? ExpectedScheduleRevision = null, long? ExpectedEventId = null, int? ReplacementPreparationMinutes = null);
 public sealed record RespondToConsultationAssignment(int AssignmentId, bool Accept, string? Reason);
 public sealed record ConsultationAssignmentAttempt(int Id, string Status, DateTimeOffset AssignedAt,
     DateTimeOffset ResponseDeadline, DateTimeOffset? RespondedAt, string? Reason, string? EngineerName)
@@ -38,7 +39,8 @@ public sealed record ConsultationSummary(int Id, string ServiceNeed, string Stat
     string? CustomerName = null, string? FarmLocation = null, string? EngineerName = null,
     string? Channel = null, string? OnlineReportStatus = null, DateTimeOffset? OnlineReportSubmittedAt = null,
     string? SiteVisitPaymentStatus = null, string? RentalPaymentStatus = null, string? RentalAdjustmentStatus = null,
-    string? OnlineReportSubmittedByName = null, int? OwnerId = null);
+    string? OnlineReportSubmittedByName = null, int? OwnerId = null)
+{ public Mf01ScheduleView? Schedule { get; init; } }
 public sealed record ConsultationHistoryResponse(int Id, int? UserId, string Action, string Status,
     string? Notes, string? ContactResult, string? NextAction, DateTimeOffset CreatedAt,
     string? ActorName = null, string? PreviousEngineerName = null, string? AssignedEngineerName = null,
@@ -49,7 +51,8 @@ public sealed record ConsultationResponse(int Id, string CustomerName, string Ph
     string? EngineerName = null, ConsultationAssignmentAttempt? Assignment = null, bool CanReplacePendingAssignment = false,
     RentalAdjustmentView? RentalAdjustment = null, bool CanAssignNormally = false, bool EngineerTaskCompleted = false,
     bool CanRequestReturn = false, bool CanRequestCancellation = false, bool CanApproveAssignmentRequest = false,
-    int? ZoneExpansionId = null, int? CropConversionId = null);
+    int? ZoneExpansionId = null, int? CropConversionId = null)
+{ public Mf01ScheduleView? Schedule { get; init; } }
 
 public sealed class SubmitConsultationValidator : AbstractValidator<SubmitConsultationRequest>
 {

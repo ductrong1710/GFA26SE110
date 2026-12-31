@@ -1,3 +1,6 @@
+using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Infrastructure.Persistence.Repositories;
 using FarmMonitoring.Api.Authorization;
 using FarmMonitoring.Api.Contracts;
 using FarmMonitoring.Application.Features.Consultations;
@@ -10,8 +13,11 @@ namespace FarmMonitoring.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/consultations/{id:int}/site-visit")]
 [Authorize]
-public sealed class SiteVisitsController(SiteVisitService service) : ControllerBase
+public sealed class SiteVisitsController(SiteVisitService service, Mf01ScheduleRepository schedules,
+    ICurrentUser current) : ControllerBase
 {
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
+
     [HttpGet("/api/consultations/site-visit-calendar")]
     [Authorize(Policy = AccessPolicies.ProcessConsultations)]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<SiteVisitCalendarItem>>>> Calendar(int year, int month, CancellationToken ct) =>
@@ -44,8 +50,14 @@ public sealed class SiteVisitsController(SiteVisitService service) : ControllerB
 
     [HttpGet]
     [Authorize(Policy = AccessPolicies.ReadConsultations)]
-    public async Task<ActionResult<ApiResponse<SiteVisitState>>> Get(int id, CancellationToken ct) =>
-        Ok(ApiResponse<SiteVisitState>.Ok(await service.GetAsync(id, ct)));
+    public async Task<ActionResult<ApiResponse<SiteVisitState>>> Get(int id, CancellationToken ct)
+    {
+        var row = await service.GetAsync(id, ct);
+        var schedule = (await schedules.ForResourcesAsync(Actor, "survey", [id], ct)).GetValueOrDefault(id);
+        if (schedule is { CanDepart: false } && row.Current is { CanDepart: true } snapshot)
+            row = row with { Current = snapshot with { CanDepart = false, CanDepartReason = "Lịch công tác đang bị khóa. Kiểm tra cảnh báo lịch." } };
+        return Ok(ApiResponse<SiteVisitState>.Ok(row with { Schedule = schedule }));
+    }
 
     [HttpPost("proposals")]
     [Authorize(Policy = AccessPolicies.ProcessConsultations)]

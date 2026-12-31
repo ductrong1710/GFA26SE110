@@ -79,7 +79,7 @@ public sealed partial class RentalRetrievalRepository
         {
             if (row.Status == RentalRetrievalStatus.Scheduled)
             {
-                if (trip.DepartedAt is null && row.InFieldWindow(now, departing: true)) actions.Add("depart");
+                if (trip.DepartedAt is null && !Mf01Departure.IsExpired(now, row.AppointmentAt) && row.InFieldWindow(now, departing: true)) actions.Add("depart");
                 if (trip.DepartedAt != null && trip.ReturnStartedAt is null)
                 {
                     actions.Add("abort");
@@ -155,7 +155,9 @@ public sealed partial class RentalRetrievalRepository
                 var plan = Read<InstallationTripPlan>(trip.PlanJson);
                 await RequireTechnicianAsync(actor, plan, now, row.Id, ct);
                 if (TechnicianCalendar.FieldDayStart(now) != TechnicianCalendar.FieldDayStart(plan.AppointmentAt))
-                    await TechnicianCalendar.EnsureFreeAsync(db, actor, now, now, null, null, ct, now, true, now, row.Id);
+                    await Mf01Calendar.EnsureFreeAsync(db, actor, now, now, null, null, ct, now, true, now, row.Id);
+                now = clock.GetUtcNow();
+                Mf01Departure.RequireValid(now, plan.AppointmentAt);
                 trip.DepartedAt = now;
                 break;
             case "arrive":

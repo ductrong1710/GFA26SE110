@@ -111,9 +111,9 @@ public sealed partial class ConsultationRepository
         {
             var visit = await db.Set<SiteVisitProposal>().Where(p => p.ConsultationId == row.Id)
                 .OrderByDescending(p => p.Revision).FirstOrDefaultAsync(ct);
-            if (visit is { AffectedAt: not null, ScheduledAt: not null, DepartedAt: null, ProposedAt: { } appointment, ReviewStatus: not "WITHDRAWN" })
+            if (visit is { ScheduledAt: not null, DepartedAt: null, ProposedAt: { } appointment, ReviewStatus: not "WITHDRAWN" })
             {
-                if (appointment <= now) throw new ConflictException("Giờ hẹn khảo sát đã qua.");
+                if ((visit.WorkStartAt ?? appointment) <= now) throw new ConflictException("Không còn đủ thời gian chuẩn bị khảo sát. Hãy yêu cầu điều phối lại.");
                 await LockEngineerCalendarAsync(engineerId, ct);
                 await RequireAvailableEngineerAsync(row.Id, engineerId, visit.WorkStartAt ?? appointment,
                     visit.ExpectedReturnAt ?? appointment, true, ct);
@@ -121,6 +121,14 @@ public sealed partial class ConsultationRepository
                 visit.ReviewStatus = "APPROVED";
             }
         }
+        var transfer = await Mf01Journal.Events(db, "survey", row.Id).Where(e => e.Source == null)
+            .OrderByDescending(e => e.Id).FirstOrDefaultAsync(ct);
+        if (transfer is { Action: "REASSIGNED" } && transfer.EmployeeId == engineerId)
+            db.Add(new Mf01ScheduleEvent { Kind = "survey", ResourceId = row.Id, EmployeeId = engineerId,
+                PreviousEmployeeId = transfer.PreviousEmployeeId, Revision = transfer.Revision,
+                Action = accepted ? "ACCEPTED" : action == ConsultationAction.ASSIGNMENT_EXPIRED ? "EXPIRED" : "DECLINED_ASSIGNMENT",
+                PreviousAt = transfer.AppointmentAt, AppointmentAt = transfer.AppointmentAt, At = now,
+                ActorId = action == ConsultationAction.ASSIGNMENT_EXPIRED ? null : engineerId, Note = reason });
         row.Status = accepted ? ConsultationStatus.IN_PROGRESS : ConsultationStatus.NEEDS_REASSIGNMENT;
         if (!accepted) row.EngineerId = null;
         AddAssignmentEvent(row, engineerId, action, reason, now);

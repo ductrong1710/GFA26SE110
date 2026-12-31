@@ -1387,3 +1387,11 @@ Quản trị viên dùng tài khoản có quyền đọc và mốc thời gian �
     psql -X -v ON_ERROR_STOP=1 -v cutoff=2025-01-01T00:00:00Z -f scripts/Review-Retention.sql
 
 Mốc tương lai cho valid_cutoff=false. Báo cáo đếm token hết hạn và đã qua mốc thu hồi nếu có, tách mọi mắt xích thay thế khỏi token độc lập. Với video, chỉ đếm phần tải dở chưa có video hoàn tất khi dịch vụ cùng nhiệm vụ đã đóng, nghiệm thu đã ghi trước mốc và không còn tải lên. Thiếu lịch sử thì giữ ngoài danh sách. Dung lượng là tổng byte nội dung các phần, chưa tính chi phí lưu trữ. Script chỉ đọc, không cấp quyền xóa hoặc đặt thời hạn lưu. Nếu hết thời gian truy vấn, chạy lại ngoài giờ cao điểm.
+
+## RS-01 · Nhật ký điều phối MF01
+
+Migration bổ sung `20261231082155_Mf01ScheduleEvents` tạo `mf01_schedule_events`. Kế hoạch chính thức vẫn nằm trong site_visit_proposals, installation_jobs, installation_trips và rental_zone_retrievals. Không tạo bản sao lịch hoặc sửa migration cũ.
+
+- Khóa tài nguyên gồm Kind và ResourceId. TripId nhận diện chuyến khi có. Revision gắn bản nghiệp vụ. Id sự kiện thao tác mới nhất kiểm soát trường hợp revision không tăng như AE ghi nhận khách từ chối. Source khác null dành cho cảnh báo tự động, có chỉ mục duy nhất theo tài nguyên, revision, action, source.
+- PreviousAt, AppointmentAt, At dùng thời điểm UTC. ActorId có thể trống khi worker thực hiện. PreviousEmployeeId, EmployeeId, ResponsibleId, ResumeStatus phân biệt người cũ, người được giao, người giữ hàng và trạng thái cần khôi phục sau khi nhận. Không đổi chủ thể lịch sử của chứng từ kho.
+- Đã thử Up, Down và Up trên PostgreSQL cách ly. Down xóa bảng mới. Nếu đã phát sinh sự kiện, phải dừng ghi, sao lưu và đối chiếu cả phân công, kho và thanh toán trước khi khôi phục bản đồng bộ. Không chạy Down trực tiếp trên dữ liệu thật. Không chạy ứng dụng cũ ghi vào các nhiệm vụ đang chuyển trách nhiệm.

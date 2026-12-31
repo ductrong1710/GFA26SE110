@@ -23,7 +23,8 @@ public sealed partial class RentalRetrievalRepository(AppDbContext db, TimeProvi
         TermView[] Zones, Asset[] Eligible, Asset[] Protected, Asset[] InProgress, Asset[] Recovered);
     public sealed record Candidate(int RentalId, string Farm, string Owner, DateTimeOffset? EndsAt, bool Cancelled);
     public sealed record TripSummary(int Id, int RentalId, string Farm, string Technician, string Status,
-        DateTimeOffset AppointmentAt, DateTimeOffset? ReturnedAt);
+        DateTimeOffset AppointmentAt, DateTimeOffset? ReturnedAt)
+    { public Mf01ScheduleView? Schedule { get; init; } }
     public sealed record Dashboard(Candidate[] Candidates, TripSummary[] Trips);
     public sealed record ScheduleInput(int TechnicianId, int[]? ZoneIds, bool IncludeShared, InstallationTripRequest Trip, int Revision = 0);
     public sealed record TechnicianOption(int Id, string Name, string? BusyReason);
@@ -41,7 +42,8 @@ public sealed partial class RentalRetrievalRepository(AppDbContext db, TimeProvi
         string Status, int Revision, string? FollowUp, InstallationTripPlan Plan, DateTimeOffset? DepartedAt, DateTimeOffset? ArrivedAt,
         DateTimeOffset? StartedAt, DateTimeOffset? FieldFinishedAt, DateTimeOffset? ReturnStartedAt, DateTimeOffset? ReturnedAt,
         ItemView[] Items, Asset[] Retained, TermView[] Zones, TermView[] RequiredFlights, FlightView[] Flights, EventView[] History,
-        string[] Actions, string? BlockedReason, Visit[] PreviousVisits);
+        string[] Actions, string? BlockedReason, Visit[] PreviousVisits)
+    { public Mf01ScheduleView? Schedule { get; init; } }
 
     private async Task<bool> AuthorizeAsync(int actor, bool adminOnly, CancellationToken ct)
     {
@@ -306,7 +308,7 @@ public sealed partial class RentalRetrievalRepository(AppDbContext db, TimeProvi
         if (await db.Set<InstallationTrip>().AnyAsync(x => x.TechnicianId == technician &&
             (x.RentalRetrievalId == null || x.RentalRetrievalId != work) && x.DepartedAt != null && x.ReturnedAt == null, ct))
             throw new ConflictException("Kỹ thuật viên còn chuyến chưa xác nhận về HQ.");
-        await TechnicianCalendar.EnsureFreeAsync(db, technician, plan.EarliestDepartureAt,
+        await Mf01Calendar.EnsureFreeAsync(db, technician, plan.EarliestDepartureAt,
             plan.ExpectedReturnAt, null, null, ct, now, true, plan.AppointmentAt, work);
     }
 

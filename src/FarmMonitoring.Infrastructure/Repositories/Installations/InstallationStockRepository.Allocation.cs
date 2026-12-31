@@ -94,11 +94,15 @@ internal sealed partial class InstallationStockRepository
         (plan.IsInitialQuantityFlow || plan.HasApprovedScope && !plan.IsCropConversion && plan.Requirements.All(x => x.LineId > 0)) &&
         (report is null || report.TripId != plan.SupplementTripId || ReadAllocation(report) is not null);
 
+    // The approved report keeps its original timestamp. Only an audited change on this trip can supersede it.
+    private static bool MatchesAppointment(Preparation plan, Allocation data) =>
+        data.Appointment == plan.Job.ScheduledAt || plan.PreviousAppointments.Contains(data.Appointment);
+
     private static void VerifyAllocation(Preparation plan, Allocation data, InstallationStockReport report)
     {
         if (!plan.SnapshotMatches || plan.Hold.Id != report.HoldId || plan.Hold.Status != RentalStockHoldStatus.Confirmed ||
-            plan.Hold.ReleasedAt != null || plan.Job.TechnicianId != report.TechnicianId ||
-            plan.SupplementTripId != report.TripId || plan.Job.ScheduledAt != data.Appointment ||
+            plan.Hold.ReleasedAt != null || !plan.Covers(report.TechnicianId) ||
+            plan.SupplementTripId != report.TripId || !MatchesAppointment(plan, data) ||
             !HeldScope(plan).SequenceEqual(data.Scope) || !(plan.HasApprovedScope || MatchesConfirmedScope(plan)))
             throw new ConflictException("Phạm vi giữ kho, lịch hoặc phân công đã thay đổi. Hãy tải lại nhiệm vụ.");
     }
@@ -270,7 +274,9 @@ internal sealed partial class InstallationStockRepository
         // JSON retains ticks, PostgreSQL timestamptz stores microseconds.
         static long Micros(DateTimeOffset value) => value.UtcTicks / TimeSpan.TicksPerMicrosecond;
         var job = plan.Job;
-        if (job.Status != InstallationJobStatus.ACCEPTED || job.ScheduledAt != data.Appointment ||
+        if (plan.PreviousAppointments.Length > 0 && clock.GetUtcNow() < job.TripStartAt)
+            return "Chưa đến giờ chuẩn bị theo lịch mới.";
+        if (job.Status != InstallationJobStatus.ACCEPTED || !MatchesAppointment(plan, data) ||
             job.TripStartAt is not { } start || job.TripEndAt is not { } end ||
             job.TripPlanJson is null || JsonSerializer.Deserialize<InstallationTripPlan>(job.TripPlanJson, Json) is not { } trip ||
             Micros(trip.AppointmentAt) != Micros(job.ScheduledAt) || Micros(trip.EarliestDepartureAt) != Micros(start) ||
@@ -308,7 +314,7 @@ internal sealed partial class InstallationStockRepository
         now = clock.GetUtcNow();
         if (await PickupBlockedAsync(plan, data, ct) is { } reason) throw new ConflictException(reason);
         // Check the assigned trip, not the interval between warehouse pickup and travel.
-        await TechnicianCalendar.EnsureFreeAsync(db, actor, job.TripStartAt!.Value, job.TripEndAt!.Value,
+        await Mf01Calendar.EnsureFreeAsync(db, actor, job.TripStartAt!.Value, job.TripEndAt!.Value,
             jobId, null, ct, now, true, job.ScheduledAt);
         ValidateLayout(plan, data.Entries, true);
         var devices = await ValidateDevicesAsync(plan, data.Entries, report.Id, ct);
@@ -346,7 +352,7 @@ internal sealed partial class InstallationStockRepository
         var job = await TechnicianJobAsync(jobId, actor, true, ct);
         var report = await CurrentAllocationAsync(jobId, input.ReportId, ct);
         var data = ReadAllocation(report)!;
-        if (job.Revision != input.ExpectedRevision || report.Status != Status.Allocated || report.TechnicianId != actor ||
+        if (job.Revision != input.ExpectedRevision || report.Status != Status.Allocated || !((await PreparationAsync(job, ct)).Covers(report.TechnicianId)) ||
             items.Any(item => !report.Serials.Any(s => s.ReleasedAt == null && s.Device.DeviceCode == item.Serial)))
             throw new ConflictException("Mã không thuộc lần cấp phát đang chờ nhận.");
         var issues = items.Select(x => x with { Reason = x.Reason.Trim() }).ToArray();

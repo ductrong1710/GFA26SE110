@@ -4291,6 +4291,80 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.Mf01ScheduleEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int?>("ActorId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("AppointmentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset>("PreviousAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("PreviousEmployeeId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ResourceId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ResponsibleId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ResumeStatus")
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Source")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int?>("TripId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Kind", "ResourceId", "Id");
+
+                    b.HasIndex("Kind", "ResourceId", "Revision", "Action", "Source")
+                        .IsUnique()
+                        .HasFilter("\"Source\" IS NOT NULL");
+
+                    b.ToTable("mf01_schedule_events", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_mf01_schedule_target", "\"Kind\" IN ('survey','installation','retrieval') AND \"ResourceId\" > 0 AND \"Revision\" >= 0");
+                        });
+                });
+
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.Mission", b =>
                 {
                     b.Property<int>("Id")

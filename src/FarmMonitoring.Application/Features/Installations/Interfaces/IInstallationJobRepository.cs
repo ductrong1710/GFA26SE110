@@ -14,6 +14,7 @@ public interface IInstallationJobRepository
         DateTimeOffset now, CancellationToken ct);
     Task<InstallationRoutePreview> PreviewRouteAsync(int requestId, int actorId, string? officeCode, CancellationToken ct);
     Task<int> AssignAsync(int id, bool create, int actorId, JobAssignmentRequest request, DateTimeOffset now, CancellationToken ct);
+    Task<Mf01SchedulePlan?> ChangeTimeAsync(int id, int actor, Mf01ScheduleChange change, bool preview, CancellationToken ct);
     Task StartAsync(int id, int actorId, int expectedRevision, DateTimeOffset now, CancellationToken ct);
     Task RespondAsync(int id, int actorId, JobResponseRequest request, DateTimeOffset now, CancellationToken ct);
     Task ExpireAssignmentsAsync(DateTimeOffset now, CancellationToken ct);

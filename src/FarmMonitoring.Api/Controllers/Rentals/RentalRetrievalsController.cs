@@ -15,21 +15,36 @@ namespace FarmMonitoring.Api.Controllers;
 [Authorize(Policy = AccessPolicies.OperationalUser)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class RentalRetrievalsController(RentalRetrievalRepository retrievals, MissionService missions,
-    MissionLaunchService launch, ICurrentUser current) : ControllerBase
+    MissionLaunchService launch, ICurrentUser current, Mf01ScheduleRepository schedules) : ControllerBase
 {
     private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
 
     [HttpGet]
-    public async Task<ApiResponse<RentalRetrievalRepository.Dashboard>> List(CancellationToken ct) =>
-        ApiResponse<RentalRetrievalRepository.Dashboard>.Ok(await retrievals.ListAsync(Actor, ct));
+    public async Task<ApiResponse<RentalRetrievalRepository.Dashboard>> List(CancellationToken ct)
+    {
+        var page = await retrievals.ListAsync(Actor, ct);
+        var views = await schedules.ForResourcesAsync(Actor, "retrieval", page.Trips.Select(x => x.Id).ToArray(), ct);
+        return ApiResponse<RentalRetrievalRepository.Dashboard>.Ok(page with
+        {
+            Trips = page.Trips.Select(x => x with { Schedule = views.GetValueOrDefault(x.Id) }).ToArray()
+        });
+    }
 
     [HttpGet("rentals/{rental:int}")]
     public async Task<ApiResponse<RentalRetrievalRepository.ScopeView>> Preview(int rental, CancellationToken ct) =>
         ApiResponse<RentalRetrievalRepository.ScopeView>.Ok(await retrievals.PreviewAsync(rental, Actor, ct));
 
     [HttpGet("{id:int}")]
-    public async Task<ApiResponse<RentalRetrievalRepository.Detail>> Get(int id, CancellationToken ct) =>
-        ApiResponse<RentalRetrievalRepository.Detail>.Ok(await retrievals.GetAsync(id, Actor, ct));
+    public async Task<ApiResponse<RentalRetrievalRepository.Detail>> Get(int id, CancellationToken ct)
+    {
+        var row = await retrievals.GetAsync(id, Actor, ct);
+        var schedule = (await schedules.ForResourcesAsync(Actor, "retrieval", [id], ct)).GetValueOrDefault(id);
+        return ApiResponse<RentalRetrievalRepository.Detail>.Ok(row with
+        {
+            Schedule = schedule,
+            Actions = schedule is { CanDepart: false } ? row.Actions.Where(x => x != "depart").ToArray() : row.Actions
+        });
+    }
 
     [HttpPost("rentals/{rental:int}")]
     public async Task<ApiResponse<int>> Schedule(int rental, RentalRetrievalRepository.ScheduleInput input, CancellationToken ct) =>
