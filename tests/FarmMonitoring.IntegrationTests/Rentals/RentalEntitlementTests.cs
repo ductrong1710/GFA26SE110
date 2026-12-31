@@ -56,7 +56,8 @@ public sealed class RentalEntitlementTests(ApiFactory factory)
         await db.SaveChangesAsync();
         var repository = new SensorRepository(db, TimeProvider.System);
         async Task<FarmMonitoring.Application.Features.Sensors.InstalledSensorPosition?> Position(bool admin = false) =>
-            Assert.Single((await repository.ListChannelsAsync(fixture.ZoneANodeId, new PageQuery(), admin, default)).Items).InstalledSensor;
+            Assert.Single((await repository.ListChannelsAsync(fixture.ZoneANodeId, new PageQuery(),
+                new FarmMonitoring.Application.Features.Farms.FarmAccessScope(admin ? fixture.AdminId : fixture.OwnerId, admin), default)).Items).InstalledSensor;
         var position = Assert.IsType<FarmMonitoring.Application.Features.Sensors.InstalledSensorPosition>(await Position());
         Assert.Equal(setup.Id, position.SetupId);
         Assert.Equal(10.123456m, position.Latitude);

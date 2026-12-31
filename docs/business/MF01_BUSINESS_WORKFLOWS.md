@@ -356,6 +356,8 @@ Phân biệt từ chối lần giao và yêu cầu trả hồ sơ đã nhận. [
 
 ##### Kết quả và bàn giao
 
+Chủ nông trại xem vị trí gateway và cảm biến đã nghiệm thu trong lúc chờ thanh toán hoặc xác nhận hợp đồng. Hệ thống vẫn kiểm tra quyền truy cập nông trại, các liên kết thiết bị còn hiệu lực và quyền đọc số đo.
+
 AE đang phụ trách được xem bảng đối chiếu khảo sát với kết quả xác minh từ báo cáo hiện trường mới nhất đã gửi tại mục **Kết quả xác minh**. AE không có quyền xem danh sách yêu cầu lắp đặt, công việc kỹ thuật hay hợp đồng thuê theo vai trò này. Quyền này không bao gồm bản nháp, chỉnh sửa hay duyệt báo cáo.
 
 **Điểm vào và thao tác.** Admin mở hồ sơ NEW hoặc cần phân công lại, chọn AE đang hoạt động và kiểm lịch nếu đã có lịch đi vườn.
