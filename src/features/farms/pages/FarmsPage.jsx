@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import { sensorType } from '../../../shared/utils/mapColors.js'
 import { positiveRouteNumber } from '../../../shared/utils/routeParams'
 import Breadcrumb from '../../../shared/components/Breadcrumb'
@@ -99,8 +100,8 @@ export default function FarmsPage() {
     { key: 'zones', header: 'Khu vực', render: (_, item) => `${zones.filter(({ farmId }) => farmId === item.id).length} khu vực` },
     { key: 'area', header: 'Diện tích', render: (_, item) => item.areaHectares == null ? '—' : `${item.areaHectares.toLocaleString('vi-VN', { maximumFractionDigits: 4 })} ha` },
     { key: 'status', header: 'Trạng thái', render: (_, item) => <StatusBadge status={item.isActive ? 'SUCCESS' : 'INFO'} label={item.isActive ? 'Đang hoạt động' : 'Chưa kích hoạt'} /> },
-    { key: 'actions', header: 'Thao tác', render: (_, item) => <Link className="app-ui-button farm-table-view-button"
-      to={'/app/farms?farmId=' + item.id + (page > 1 ? '&page=' + page : '')} onClick={() => setActiveNodeId(null)}>Xem chi tiết</Link> },
+    { key: 'actions', header: 'Thao tác', render: (_, item) => <DetailAction
+      to={'/app/farms?farmId=' + item.id + (page > 1 ? '&page=' + page : '')} onClick={() => setActiveNodeId(null)} /> },
   ]
   return <div className="app-ui farms-page">
     {farm ? <>

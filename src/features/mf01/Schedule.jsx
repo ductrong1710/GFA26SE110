@@ -1,5 +1,6 @@
+import DetailAction from '../../shared/ui/DetailAction'
 import { useEffect, useEffectEvent, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { showToast } from '../../shared/utils/toast'
 import { api } from '../../shared/api'
 import { listAll } from '../../shared/api/resources'
@@ -275,7 +276,7 @@ export function ScheduleQueue({ kind, rows, reload, children, tabs }) {
       {data?.items?.map(s => <article key={s.id}>
         <strong>{kinds[kind]} #{s.id}</strong><span>{time(s.scheduledAt)}</span><ScheduleBadge schedule={s} />
         <div className="mf-actions">
-          <Link className={button} to={'/app/' + routes[kind] + '/' + s.id} state={{ consultationListSearch: '?' + params }}>Chi tiết</Link>
+          <DetailAction to={'/app/' + routes[kind] + '/' + s.id} state={{ consultationListSearch: '?' + params }} />
           <Reassign schedule={s} reload={refresh} />
         </div>
       </article>)}

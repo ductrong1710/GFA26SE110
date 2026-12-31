@@ -1,5 +1,5 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import PaymentStatus from '../../payments/components/PaymentStatus'
-import { Link } from 'react-router-dom'
 import { SectionCard } from '../../../shared/ui'
 import { formatVnd } from '../../../shared/utils/display'
 import { ConsultationFactList } from './ConsultationOverview.jsx'
@@ -37,7 +37,7 @@ export function RentalDepositSummary({ proposal }) {
     ['Trạng thái giữ kho', rentalHoldLabels[deposit?.holdStatus] ?? 'Chưa có lượt giữ kho'],
   ]
   return <SectionCard title="Tóm tắt đặt cọc thuê thiết bị" className="consultation-deposit-summary"
-    actions={<Link className="app-ui-button" to={`/app/payments/rental-deposits/${proposal.consultationId}/${proposal.id}`}>Xem chi tiết thanh toán</Link>}>
+    actions={<DetailAction aria-label="Chi tiết thanh toán" to={`/app/payments/rental-deposits/${proposal.consultationId}/${proposal.id}`} />}>
     <section className="consultation-deposit-summary__cost"><h3>Chi phí</h3><ConsultationFactList fields={fields.slice(0, 6)} /></section>
     <section><h3>Giao dịch</h3><ConsultationFactList fields={fields.slice(6, 7)} /></section>
     <section><h3>Triển khai</h3><ConsultationFactList fields={fields.slice(7)} /></section>

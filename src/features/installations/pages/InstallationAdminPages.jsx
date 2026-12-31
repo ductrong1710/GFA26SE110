@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import { useState } from 'react'
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../../shared/api'
@@ -73,7 +74,7 @@ export function InstallationReportsAdminPage() {
       { key: 'approved', header: 'Trạng thái', render: (value, row) => <><StatusBadge status={approval(value)} label={reports[approval(value)]} />
         {row.tripId == null && row.confirmedAt && <p>Đã xác nhận bàn giao</p>}</> },
       { key: 'action', header: 'Thao tác', render: (_, row) =>
-        <Link className={button} to={withQuery(reportPath(row.jobId, row.id), params)}>Xem chi tiết</Link> },
+        <DetailAction to={withQuery(reportPath(row.jobId, row.id), params)} /> },
     ]} />
 }
 
@@ -96,7 +97,7 @@ export function InstallationAcceptanceAdminListPage() {
       { key: 'action', header: 'Thao tác', render: (_, row) => {
         const detail = new URLSearchParams(params)
         detail.set('round', row.id)
-        return <Link className={button} to={withQuery(acceptanceList + '/' + row.jobId, detail)}>Xem chi tiết</Link>
+        return <DetailAction to={withQuery(acceptanceList + '/' + row.jobId, detail)} />
       } },
     ]} />
 }

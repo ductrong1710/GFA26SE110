@@ -1109,30 +1109,6 @@
   border-color: var(--ui-primary);
 }
 
-.app-ui .consultation-visit__report-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 10px 14px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--ui-success-bg);
-  color: var(--ui-primary);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.3;
-  cursor: pointer;
-}
-
-.app-ui .consultation-visit__report-trigger:hover {
-  background: color-mix(in srgb, var(--ui-success-bg), var(--ui-primary) 10%);
-}
-
-.consultation-visit__report-trigger:focus-visible {
-  outline: 2px solid var(--ui-primary);
-  outline-offset: 3px;
-}
-
 .management-dialog.consultation-visit__report-dialog {
   position: fixed;
   inset: 0;
@@ -1346,17 +1322,6 @@
 }
 :is(.site-work-progress--arrived, .installation-trip-progress) .site-work-progress__milestones > summary::-webkit-details-marker { display: none; }
 :is(.site-work-progress--arrived, .installation-trip-progress) .site-work-progress__milestones > summary svg { color: var(--ui-primary); }
-.site-work-progress__milestone-toggle { color: var(--ui-muted); white-space: nowrap; }
-.site-work-progress__milestone-toggle::after {
-  content: '';
-  width: 6px;
-  height: 6px;
-  margin-inline: 4px;
-  border: solid currentColor;
-  border-width: 0 1px 1px 0;
-  transform: rotate(45deg);
-}
-.site-work-progress__milestones[open] .site-work-progress__milestone-toggle::after { transform: rotate(225deg); }
 .site-work-progress--arrived .site-work-progress__milestones dl { padding-inline: 10px; }
 .installation-trip-progress .site-work-progress__milestones > dl { padding: 4px 10px 12px; }
 .site-work-progress__arrival-proof {

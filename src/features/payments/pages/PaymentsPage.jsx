@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import PaymentStatus from '../components/PaymentStatus'
 import ApiState from '../../../shared/components/ApiState'
 import Icon from '../../../shared/components/Icon'
@@ -62,14 +63,14 @@ export default function PaymentsPage() {
         { key: 'status', header: 'Trạng thái', render: value => <PaymentStatus status={value} label={paymentStatusLabels[value]} /> },
         { key: 'createdAt', header: 'Ngày tạo', render: date },
         { key: 'paidAt', header: 'Ngày thanh toán', render: date },
-        { key: 'action', header: 'Thao tác', render: (_, row) => <Link className="app-ui-button" style={{ whiteSpace: 'nowrap' }}
+        { key: 'action', header: 'Thao tác', render: (_, row) => <DetailAction
           state={{ paymentList: pathname + locationSearch }} to={row.paymentType === 'RENTAL_DEPOSIT'
             ? `/app/payments/rental-deposits/${row.consultationId}/${row.rentalProposalId}?orderCode=${row.orderCode}`
             : row.paymentType === 'RENTAL_BALANCE'
               ? `/app/payments/rental-balances/${row.electronicRentalId}/${row.orderCode}`
               : row.zoneExpansionId ? `/app/zone-expansions/${row.zoneExpansionId}`
                 : row.cropConversionId ? `/app/crop-conversions/${row.cropConversionId}`
-                : `/app/payments/site-visits/${row.consultationId}/${row.orderCode}`}>Chi tiết</Link> },
+                : `/app/payments/site-visits/${row.consultationId}/${row.orderCode}`} /> },
       ]} footer={pagination && <TablePagination page={page} {...pagination} onPageChange={value => change('page', value)}
         disabled={query.loading} label="Phân trang giao dịch" itemLabel="giao dịch" />} />
   </div>

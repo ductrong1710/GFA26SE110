@@ -164,7 +164,7 @@ test('links the successful payment to the consultation and exact order', () => {
   const notice = { ...rows[0], subject: 'Khách hàng đã đặt cọc thuê thiết bị',
     message: 'Yêu cầu tư vấn #42: Khách hàng Nguyễn Văn A đã thanh toán đặt cọc thuê thiết bị 66.000 VNĐ lúc 30/11/2026 15:00 (UTC+7). Phương án #7, giao dịch #22.' }
   render(<MemoryRouter><NotificationsPanel notifications={{ latest: [notice], pending: null }} /></MemoryRouter>)
-  expect(screen.getByRole('link', { name: 'Xem chi tiết tư vấn' }).getAttribute('href')).toBe('/app/consultations/42')
+  expect(screen.getByRole('link', { name: 'Chi tiết tư vấn' }).getAttribute('href')).toBe('/app/consultations/42')
   expect(screen.getByRole('link', { name: /Khách hàng đã đặt cọc/i }).getAttribute('href')).toBe('/app/payments/rental-deposits/42/7?orderCode=22')
 })
 

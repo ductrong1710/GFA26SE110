@@ -1,7 +1,7 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import PaymentStatus from '../../payments/components/PaymentStatus'
 import { useState } from 'react'
 import { Calendar, ConfigProvider } from 'antd'
-import { Link } from 'react-router-dom'
 import Breadcrumb from '../../../shared/components/Breadcrumb'
 import ApiState from '../../../shared/components/ApiState'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
@@ -111,7 +111,7 @@ export default function SiteVisitCalendarPage() {
           </dl>
           <footer>
             <button type="button" className="app-ui-button" onClick={() => setOpenedDay(null)}>Đóng</button>
-            <Link className="app-ui-button app-ui-button--primary" to={`/app/consultations/${visit.consultationId}`}>Xem chi tiết hồ sơ tư vấn →</Link>
+            <DetailAction aria-label="Chi tiết hồ sơ tư vấn" to={`/app/consultations/${visit.consultationId}`} />
           </footer>
         </article>)}
       </div>

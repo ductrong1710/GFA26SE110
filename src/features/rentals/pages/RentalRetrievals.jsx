@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import Reschedule from '../../mf01/Reschedule'
 import { ScheduleBadge, ScheduleQueue, Reassign, SchedulePanel } from '../../mf01/Schedule'
 import PaymentStatus from '../../payments/components/PaymentStatus'
@@ -71,7 +72,7 @@ function Overview({ admin, rental }) {
         <Link to={route + '/' + trip.id}><strong>{trip.farm}</strong> · Chuyến #{trip.id}</Link>
         <span>{time(trip.appointmentAt)} · {trip.technician}</span>
         <ScheduleBadge schedule={trip.schedule} />
-        <div className="mf-actions"><Link to={route + '/' + trip.id}>Chi tiết</Link><Reassign schedule={trip.schedule} reload={query.reload} /></div>
+        <div className="mf-actions"><DetailAction to={route + '/' + trip.id} /><Reassign schedule={trip.schedule} reload={query.reload} /></div>
         <span><Tag>{statusLabels[trip.status]}</Tag>{trip.returnedAt && ' Đã về HQ'}</span>
       </li>)}</ul> : <p className="retrieval-muted">Chưa có chuyến thu hồi.</p>}
       </ScheduleQueue>

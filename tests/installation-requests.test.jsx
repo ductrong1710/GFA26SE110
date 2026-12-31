@@ -22,7 +22,7 @@ it('shows submitted evidence and returns a request with its correction reason', 
   const list = '/app/installation-requests?search=Bank&status=SUBMITTED&page=2'
   render(list)
   expect(screen.queryByText('Bank receipt checked')).toBeNull()
-  fireEvent.click(await screen.findByRole('link', { name: 'Xem chi tiết yêu cầu #8' }))
+  fireEvent.click(await screen.findByRole('link', { name: 'Chi tiết yêu cầu #8' }))
   await screen.findByText('Bank receipt checked')
   expect(screen.getByRole('link', { name: 'Yêu cầu lắp đặt' }).getAttribute('href')).toBe(list)
   expect(screen.queryByRole('link', { name: 'Quay lại' })).toBeNull()

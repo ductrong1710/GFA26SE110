@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import PaymentStatus from '../../payments/components/PaymentStatus'
 import { useState } from 'react'
 import { Tabs } from 'antd'
@@ -103,12 +104,11 @@ export default function InstallationRequestsPage() {
         { key: 'requestedInstallationAt', header: 'Lịch lắp đặt đề nghị', render: date },
         { key: 'technicianName', header: 'Kỹ thuật viên', render: name => name ?? 'Chưa phân công' },
         { key: 'status', header: 'Trạng thái', render: (status, row) => badge(status, row.jobStatus) },
-        { key: 'action', header: 'Thao tác', render: (_, row) => <Link className="app-ui-button consultation-detail-link"
+        { key: 'action', header: 'Thao tác', render: (_, row) => <DetailAction
           to={withFilters(listPath + (row.requestId || typeof row.id === 'number'
             ? '/' + (row.requestId ?? row.id) : '/proposals/' + row.proposalId), params)}
-          aria-label={row.requestId || typeof row.id === 'number' ? 'Xem chi tiết yêu cầu #' + (row.requestId ?? row.id)
-            : 'Xem chi tiết phương án #' + row.proposalId}>
-          Xem chi tiết <Icon name="chevron" size={14} /></Link> },
+          aria-label={row.requestId || typeof row.id === 'number' ? 'Chi tiết yêu cầu #' + (row.requestId ?? row.id)
+            : 'Chi tiết phương án #' + row.proposalId} /> },
       ]} footer={pagination?.totalItems > 0 && <TablePagination page={page} totalPages={pagination.totalPages}
         pageSize={pagination.pageSize} totalItems={pagination.totalItems} onPageChange={next => update({ page: next === 1 ? null : next })}
         disabled={query.loading} itemLabel="yêu cầu" />} />

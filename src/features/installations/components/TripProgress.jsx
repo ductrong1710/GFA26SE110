@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import { useMemo } from 'react'
 import { displayVietnameseTime as time } from '../../../shared/utils/display'
 import { actualDuration, appointmentCountdown, arrivalTiming, departureTone } from '../../consultations/utils/siteVisitTime'
@@ -76,7 +77,7 @@ export function TripProgress({ trip, serverTime, archived = false }) {
     {!archived && outbound.length < 2 && <p>Kế hoạch đã lưu chưa có hình học tuyến đi.</p>}
     <details className="site-work-progress__milestones"><summary>
       <span><Icon name="clock3" size={17} /> Mốc thời gian công tác</span>
-      <span className="site-work-progress__milestone-toggle">Xem chi tiết</span>
+      <DetailAction as="span" />
     </summary>
       <InstallationTripTimes trip={plan} className="site-work-progress__facts">
         <div><dt>Thời gian lắp đặt dự kiến</dt><dd>{plan.installationMinutes} phút</dd></div>

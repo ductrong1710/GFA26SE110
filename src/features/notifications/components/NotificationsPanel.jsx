@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import { workflowText } from '../../../shared/utils/workflowText'
 import { useEffect, useRef, useState } from 'react'
 import { Avatar, Badge, Button, ConfigProvider, Dropdown, Empty, Input, Segmented, Select, Skeleton, Typography } from 'antd'
@@ -262,7 +263,7 @@ export default function NotificationsPanel({ notifications, canViewInstallations
           <Button type="text" disabled={pending !== null} aria-label={`Tùy chọn ${label}`} icon={<Icon name="more" size={18} />} />
         </Dropdown>}
         </div>
-        {consultation && target !== consultation && <Link className="notification-related" to={consultation} onClick={mark}>Xem chi tiết tư vấn</Link>}
+        {consultation && target !== consultation && <DetailAction className="notification-related" aria-label="Chi tiết tư vấn" to={consultation} onClick={mark} />}
       </li>
     })}</ul>
     {loading && <div className="notification-skeleton" role="status"

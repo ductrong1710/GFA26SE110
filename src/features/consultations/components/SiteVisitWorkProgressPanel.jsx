@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import { useEffect, useRef, useState } from 'react'
 import { siteVisitWorkLabels as labels } from '../constants/consultationStatus'
 import { api } from '../../../shared/api'
@@ -247,7 +248,7 @@ export default function SiteVisitWorkProgressPanel({ consultationId, visit, edit
     </>}
     <details className="site-work-progress__milestones"><summary>{compactArrival ? <>
       <span><Icon name="clock3" size={17} /> Mốc thời gian công tác</span>
-      <span className="site-work-progress__milestone-toggle">Xem chi tiết</span>
+      <DetailAction as="span" />
     </> : 'Mốc thời gian công tác'}</summary>
       <dl className="site-work-progress__facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     </details>

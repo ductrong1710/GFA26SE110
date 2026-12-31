@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { displayVietnameseTime as time } from '../../../shared/utils/display'
@@ -206,8 +207,8 @@ export function ReportReview({ row, record, content, surveyChannel, products, ad
               <span>{[zone.crop, ha(polygonHa(zone.boundary) ?? number(zone.declaredAreaHa)),
                 (zone.deviceRecommendations ?? []).reduce((sum, item) => sum + item.quantity, 0) + ' thiết bị'].filter(Boolean).join(' · ')}</span>
             </div>
-            <button type="button" className="app-ui-button" aria-label={'Xem chi tiết · ' + zone.name}
-              onClick={() => setReviewZone(zone)}>Xem chi tiết <Icon name="chevron" size={16} /></button>
+            <DetailAction aria-label={'Chi tiết · ' + zone.name}
+              onClick={() => setReviewZone(zone)} />
           </li>)}
         </ul> : <p>Chưa có khu vực canh tác.</p>}
         {farmMapOpen && <ManagementDialog title="Bản đồ trang trại" className="report-review-zone-dialog" onClose={() => setFarmMapOpen(false)}>

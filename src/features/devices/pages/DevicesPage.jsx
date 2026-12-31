@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import ApiState from '../../../shared/components/ApiState'
 import { useState } from 'react'
 import { useOutletContext, useSearchParams } from 'react-router-dom'
@@ -37,7 +38,7 @@ export default function DevicesPage() {
   const open = (kind, record, mode = 'edit') => setDialog({ kind, record, mode })
   const rentalColumn = { key: 'rental', header: 'Thuê thiết bị', render: rental => rental ? <><strong>{farmWorkspace.farms.find(f => f.id === rental.farmId)?.name ?? `Nông trại #${rental.farmId}`}</strong><p>{displayTime(rental.startAt)} – {displayTime(rental.endAt)}</p><StatusBadge status={rental.status} /></> : 'Chưa gán vào hợp đồng thuê' }
   const actions = { key: 'actions', header: 'Thao tác', render: (_, record) => <div className="management-row-actions">
-    {tab === 'gateway' && <button onClick={() => setDetail({ id: record.id, owner: credentialOwner })}>Chi tiết</button>}
+    {tab === 'gateway' && <DetailAction onClick={() => setDetail({ id: record.id, owner: credentialOwner })} />}
     {manage ? <><button onClick={() => open(tab, record)}>Chỉnh sửa</button><button onClick={() => open(tab, record, 'toggle')}>{record.isActive ? 'Ngừng hoạt động' : 'Kích hoạt'}</button>
       {tab === 'gateway' && <>{record.gatewayType === UAV_GATEWAY && <button onClick={() => open('gateway', record, 'assign')}>{record.uavId ? 'Gán / Hủy gán' : 'Gán bộ thu'}</button>}<button onClick={() => setCredential({ gateway: record, owner: credentialOwner })}>Khóa truy cập</button></>}
     </> : tab === 'uav' && 'Chỉ xem'}

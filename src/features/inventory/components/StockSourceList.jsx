@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import { Link } from 'react-router-dom'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
@@ -33,10 +34,10 @@ export default function StockSourceList({ source, title, page, onPageChange }) {
         ...context,
         { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value}
           label={service ? undefined : (trips ? retrievalLabels : states)[value]} /> },
-        { key: 'action', header: 'Đối chiếu', render: (_, row) => <Link className="app-ui-button"
-          state={service ? { serviceJobParent: { to: '/app/inventory/stock-requests?source=service-jobs&page=' + page, label: title } } : undefined}
-          to={'/app/' + source + '/' + row.id + (service ? '?materials=list' : '')}>
-          {service ? 'Phiếu vật tư' : 'Xem chi tiết'}</Link> },
+        { key: 'action', header: 'Đối chiếu', render: (_, row) => service
+          ? <Link className="app-ui-button" state={{ serviceJobParent: { to: '/app/inventory/stock-requests?source=service-jobs&page=' + page, label: title } }}
+              to={'/app/' + source + '/' + row.id + '?materials=list'}>Phiếu vật tư</Link>
+          : <DetailAction to={'/app/' + source + '/' + row.id} /> },
       ]} footer={pagination && <TablePagination {...pagination} page={page} onPageChange={onPageChange} />} />
   </section>
 }

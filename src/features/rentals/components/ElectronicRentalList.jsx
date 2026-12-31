@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import '../styles/electronic-rental.css'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -28,7 +29,7 @@ export function ElectronicRentalList() {
           const due = row.admin && row.zonePeriods?.filter(term => zoneRenewalStatus(term.endsAt) !== 'Còn hạn')
           const detail = path + '/' + row.id
           return <div className="rental-document-actions">
-            <Link className="app-ui-button" style={{ whiteSpace: 'nowrap' }} to={detail}>Chi tiết</Link>
+            <DetailAction to={detail} />
             {due?.length > 0 && <Link to={detail + '?renewZone=' + due[0].zoneId}>{due.length} Khu vực cần theo dõi</Link>}
           </div>
         } },

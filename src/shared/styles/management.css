@@ -5,12 +5,6 @@
 .management-role-list { display: grid; gap: 6px; }
 .management-role-list > span { color: var(--ui-primary); font-size: 12px; }
 .management-row-actions { display: flex; flex-wrap: wrap; gap: 8px 12px; }
-.app-ui .consultation-detail-link {
-  border-color: #b8cdc0;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-.app-ui .consultation-detail-link:hover { border-color: var(--ui-primary); background: #e8f5ee; }
 .consultation-jobs { display: grid; gap: 12px; list-style: none; margin: 0; padding: 0; }
 .consultation-job {
   display: flex;

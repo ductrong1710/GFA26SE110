@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import { useDashboard } from '../hooks/useDashboard'
 import ApiState from '../../../shared/components/ApiState'
 import DashboardOperations from '../components/DashboardOperations'
@@ -96,7 +97,7 @@ export default function FarmOwnerDashboard() {
             <p>Dữ liệu bộ thu ghi nhận có thể đang chờ đồng bộ. Mở nhiệm vụ bay để xem kết quả đã đồng bộ.</p>
             <p>Chưa có dữ liệu hoàn thành điểm bay.</p></div>
           <div className="owner-mission-battery"><span>Pin thiết bị bay</span><BatteryIndicator value={mission.progress.batteryPercent} /></div>
-          <Link className="app-ui-button owner-detail-link" to={`/app/missions/${mission.id}`}>Xem chi tiết <AppIcon name="chevron" size={15} /></Link>
+          <DetailAction to={`/app/missions/${mission.id}`} />
         </> : <EmptyState title="Chưa có nhiệm vụ bay đang thực hiện" description="Lượt thu thập tiếp theo sẽ hiển thị tại đây khi bắt đầu." />}
       </SectionCard>
 

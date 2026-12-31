@@ -1,6 +1,7 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import { ScheduleBadge, ScheduleQueue, Reassign } from '../../mf01/Schedule'
 import { useEffect, useState } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { Button, ConfigProvider, Input, Tabs } from 'antd'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
@@ -170,20 +171,18 @@ function SurveyStatus({ row }) {
   if (row.status === 'COMPLETED' || row.status === 'CANCELLED') return <ConsultationListStatus status={row.status} />
   if (row.schedule?.scheduleCondition) return <ScheduleBadge schedule={row.schedule} />
   const work = row.siteVisitWorkStatus
+  const report = reportLabels[row.onlineReportStatus]
+  if (report && (!work || work === 'COMPLETED')) return <ConsultationListStatus status={row.onlineReportStatus} label={report} />
   const label = work === 'COMPLETED' ? 'Đã hoàn thành khảo sát' : siteVisitWorkLabels[work]
   if (label) return <ConsultationListStatus status={work} label={label} />
   if (row.schedule?.scheduledAt || row.siteVisitAppointmentAt) return <ConsultationListStatus status="SCHEDULED" label="Đã có lịch" />
-  const report = reportLabels[row.onlineReportStatus]
-  if (report) return <ConsultationListStatus status={row.onlineReportStatus} label={report} />
   if (row.status === 'IN_PROGRESS' && row.channel === 'ON_SITE') return <span>Chưa có lịch</span>
   return <ConsultationListStatus status={row.status} label={row.status === 'IN_PROGRESS' ? 'Đang tư vấn' : undefined} />
 }
 
 function ConsultationListDetailLink({ id }) {
   const { search } = useLocation()
-  return <Link className="consultation-list-action" to={`/app/consultations/${id}`} state={{ consultationListSearch: search }}>
-    Chi tiết <Icon name="chevron" size={14} />
-  </Link>
+  return <DetailAction to={`/app/consultations/${id}`} state={{ consultationListSearch: search }} />
 }
 
 function ConsultationListStatus({ status, label = statusLabels[status] ?? 'Không xác định' }) {

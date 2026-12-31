@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import Reschedule from '../../mf01/Reschedule'
 import { ScheduleBadge, ScheduleQueue, Reassign, SchedulePanel } from '../../mf01/Schedule'
 import { jobSearch } from '../utils/jobNavigation'
@@ -106,8 +107,8 @@ export default function InstallationJobsPage() {
         { key: 'scheduledAt', header: 'Lịch lắp đặt', render: displayVietnameseTime },
         { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={labels[value]} /> },
         { key: 'schedule', header: 'Tình trạng lịch', render: s => <ScheduleBadge schedule={s} /> },
-        { key: 'action', header: 'Thao tác', render: (_, row) => <div className="mf-actions"><Link className="app-ui-button" style={{ whiteSpace: 'nowrap' }}
-          to={jobRoute + '/' + row.id + (params.size ? '?' + params : '')}>Chi tiết</Link><Reassign schedule={row.schedule} reload={query.reload} /></div> },
+        { key: 'action', header: 'Thao tác', render: (_, row) => <div className="mf-actions"><DetailAction
+          to={jobRoute + '/' + row.id + (params.size ? '?' + params : '')} /><Reassign schedule={row.schedule} reload={query.reload} /></div> },
       ]} footer={pagination?.totalItems > 0 && <TablePagination page={page} totalPages={pagination.totalPages} pageSize={pagination.pageSize}
         totalItems={pagination.totalItems} onPageChange={next => setParams({ ...filters, page: next })} />} />
     </ScheduleQueue>

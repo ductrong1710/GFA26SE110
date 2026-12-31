@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import PaymentStatus from '../../payments/components/PaymentStatus'
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
@@ -49,7 +50,7 @@ function List() {
         { key: 'id', header: 'Mã', render: id => '#' + id }, { key: 'customer', header: 'Khách hàng' },
         { key: 'zone', header: 'Trang trại và khu vực', render: zone => zone.farm + ' · ' + zone.zone },
         { key: 'status', header: 'Trạng thái', render: (_, row) => badge(row) },
-        { key: 'action', header: 'Thao tác', render: (_, row) => <Link to={pagePath + '/' + row.id + (params.size ? '?' + params : '')}>Xem chi tiết</Link> },
+        { key: 'action', header: 'Thao tác', render: (_, row) => <DetailAction to={pagePath + '/' + row.id + (params.size ? '?' + params : '')} /> },
       ]} footer={pagination && <TablePagination {...pagination} page={page} onPageChange={value => update('page', value)} itemLabel="yêu cầu" />} />
   </div>
 }
