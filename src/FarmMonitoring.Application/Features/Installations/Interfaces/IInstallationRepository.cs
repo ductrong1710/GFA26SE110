@@ -7,7 +7,7 @@ namespace FarmMonitoring.Application.Interfaces;
 
 public interface IInstallationRepository
 {
-    Task<PagedResult<InstallationSummary>> ListAsync(int actorId, bool admin, bool engineer, InstallationRequestQuery query, CancellationToken ct);
+    Task<PagedResult<InstallationSummary>> ListAsync(int actorId, bool admin, InstallationRequestQuery query, CancellationToken ct);
     Task<PagedResult<AdminInstallationRequestRow>> ListAdminRequestsAsync(InstallationAdminListQuery query, CancellationToken ct);
     Task<PagedResult<AdminInstallationReportRow>> ListAdminReportsAsync(InstallationAdminListQuery query, CancellationToken ct);
     Task<AdminInstallationReportRow?> GetAdminReportAsync(int jobId, int reportId, CancellationToken ct);

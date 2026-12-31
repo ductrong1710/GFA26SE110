@@ -52,9 +52,27 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
         {
             var assigned = await rows.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Skip(skip).Take(query.PageSize)
                 .Select(x => new ConsultationSummary(x.Id, x.ServiceNeed, x.Status.ToString(), x.CreatedAt,
-                    x.CustomerName, null, null, null, null, null, null, null, db.Set<RentalAdjustment>()
+                    x.CustomerName, null, null, x.Channel ?? x.PreferredChannel,
+                    reports.Where(r => r.ConsultationId == x.Id).OrderByDescending(r => r.Revision)
+                        .Select(r => r.Status.ToString()).FirstOrDefault(), null, null, null, db.Set<RentalAdjustment>()
                         .Where(a => a.ConsultationId == x.Id && a.Status != RentalAdjustmentStatus.COMPLETED)
                         .Select(a => a.Status.ToString()).FirstOrDefault())).ToArrayAsync(ct);
+            var ids = assigned.Where(x => x.Channel != "ONLINE").Select(x => x.Id).ToArray();
+            var visits = await db.Set<SiteVisitProposal>().Where(p => ids.Contains(p.ConsultationId))
+                .GroupBy(p => p.ConsultationId)
+                .Select(g => g.OrderByDescending(p => p.Revision).Select(p => new
+                {
+                    p.ConsultationId, p.Channel, p.ReviewStatus, p.ScheduledAt, p.ProposedAt, p.WorkStatus
+                }).First()).ToDictionaryAsync(p => p.ConsultationId, ct);
+            for (var i = 0; i < assigned.Length; i++)
+            {
+                if (visits.GetValueOrDefault(assigned[i].Id) is { Channel: "ON_SITE", ReviewStatus: "APPROVED" } visit)
+                    assigned[i] = assigned[i] with
+                    {
+                        SiteVisitAppointmentAt = visit.ScheduledAt != null ? visit.ProposedAt : null,
+                        SiteVisitWorkStatus = visit.WorkStatus
+                    };
+            }
             return new(assigned, await rows.CountAsync(ct), query.Page, query.PageSize);
         }
 

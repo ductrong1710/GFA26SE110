@@ -43,8 +43,9 @@ public sealed record JobDetail(int Id, int InstallationRequestId, int FarmId, in
     InstallationProgress? Progress = null)
 {
     public Mf01ScheduleView? Schedule { get; init; }
-    public SurveyVerificationView? SurveyVerification { get; init; }
 }
+public sealed record SurveyVerificationRow(int Id, int ConsultationId, string CustomerName, string FarmName, DateTimeOffset? SubmittedAt);
+public sealed record SurveyComparison(string FarmName, SurveyVerificationView? SurveyVerification);
 public sealed record InstallationProgress(string Stage, string Responsible, string Instruction,
     string? Acceptance, bool? ContractConfirmed, bool? PaymentVerified, bool? Activated, int OutstandingReturns);
 public sealed record InstallationTaskRow(int Id, int? JobId, string Farm, string? Technician, string Action, int? ReportId);
@@ -63,6 +64,14 @@ public sealed class InstallationJobService(IInstallationJobRepository repository
     IValidator<JobAssignmentRequest> validator, IValidator<PageQuery> pages, TimeProvider clock)
 {
     private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
+    public async Task<PagedResult<SurveyVerificationRow>> VerificationsAsync(PageQuery query, CancellationToken ct)
+    {
+        await pages.ValidateAndThrowAsync(query, ct);
+        return await repository.VerificationsAsync(Actor, query, ct);
+    }
+
+    public Task<SurveyComparison> VerificationAsync(int id, CancellationToken ct) => repository.VerificationAsync(Actor, id, ct);
+
     public async Task<PagedResult<JobSummary>> ListAsync(InstallationJobListQuery query, CancellationToken ct)
     {
         await pages.ValidateAndThrowAsync(query, ct);

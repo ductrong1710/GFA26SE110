@@ -44,6 +44,18 @@ public sealed record ConsultationSummary(int Id, string ServiceNeed, string Stat
     public Mf01ScheduleView? Schedule { get; init; }
     public DateTimeOffset? SiteVisitAppointmentAt { get; init; }
     public string? SiteVisitWorkStatus { get; init; }
+    public string DisplayStatus => Status switch
+    {
+        "CANCELLED" or "COMPLETED" => Status,
+        _ when Schedule?.ScheduleCondition is { } condition => condition,
+        "NEW" or "PENDING_ACCEPTANCE" or "NEEDS_REASSIGNMENT" => Status,
+        _ when RentalAdjustmentStatus != null => "IN_PROGRESS",
+        _ when SiteVisitWorkStatus is not (null or "COMPLETED") => SiteVisitWorkStatus,
+        _ when OnlineReportStatus is "Approved" or "Pending" or "Returned" => OnlineReportStatus,
+        _ when SiteVisitWorkStatus == "COMPLETED" => "SURVEY_COMPLETED",
+        _ when Schedule?.ScheduledAt != null || SiteVisitAppointmentAt != null => "SCHEDULED",
+        _ => Status
+    };
 }
 public sealed record ConsultationHistoryResponse(int Id, int? UserId, string Action, string Status,
     string? Notes, string? ContactResult, string? NextAction, DateTimeOffset CreatedAt,

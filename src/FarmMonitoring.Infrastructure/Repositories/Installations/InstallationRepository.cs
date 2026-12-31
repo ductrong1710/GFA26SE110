@@ -10,11 +10,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class InstallationRepository(AppDbContext db) : IInstallationRepository
 {
-    public async Task<PagedResult<InstallationSummary>> ListAsync(int actorId, bool admin, bool engineer, InstallationRequestQuery query, CancellationToken ct)
+    public async Task<PagedResult<InstallationSummary>> ListAsync(int actorId, bool admin, InstallationRequestQuery query, CancellationToken ct)
     {
         var farms = FarmAccessQuery.AssignedFarmIds(db, actorId);
         var rows = from request in db.InstallationRequests.AsNoTracking()
-                   where (admin || engineer && request.Proposal.Consultation.EngineerId == actorId ||
+                   where (admin ||
                        request.OwnerId == actorId && farms.Contains(request.FarmId))
                    join assignedJob in db.InstallationJobs on request.Id equals assignedJob.InstallationRequestId into jobs
                    from job in jobs.DefaultIfEmpty()

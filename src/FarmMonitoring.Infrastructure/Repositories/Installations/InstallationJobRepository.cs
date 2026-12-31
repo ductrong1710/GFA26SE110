@@ -21,13 +21,51 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
     {
         var admin = roles.Contains(RoleNames.FarmAdministrator);
         var tech = roles.Contains(RoleNames.Technician);
-        var engineer = roles.Contains(RoleNames.FarmEngineer);
         var farms = FarmAccessQuery.AssignedFarmIds(db, actorId);
         return db.InstallationJobs.AsNoTracking().Where(x => admin || tech && x.TechnicianId == actorId &&
             x.Status != InstallationJobStatus.DECLINED && x.Status != InstallationJobStatus.ACCEPTANCE_EXPIRED ||
-            engineer && x.InstallationRequest.Proposal.Consultation.EngineerId == actorId ||
             x.InstallationRequest.OwnerId == actorId && farms.Contains(x.InstallationRequest.FarmId));
     }
+    private async Task<IQueryable<InstallationJob>> EngineerJobsAsync(int actor, CancellationToken ct)
+    {
+        if (!(await RolesAsync(actor, ct)).Contains(RoleNames.FarmEngineer)) throw AccessDeniedException.OutsideScope();
+        return db.InstallationJobs.AsNoTracking().Where(j =>
+            j.InstallationRequest.Proposal.Consultation.EngineerId == actor);
+    }
+
+    public async Task<PagedResult<SurveyVerificationRow>> VerificationsAsync(int actor, PageQuery query, CancellationToken ct)
+    {
+        var jobs = await EngineerJobsAsync(actor, ct);
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var term = query.Search.Trim().ToLower();
+            jobs = jobs.Where(j => j.InstallationRequest.Farm.Name.ToLower().Contains(term) ||
+                j.InstallationRequest.Proposal.Consultation.CustomerName.ToLower().Contains(term));
+        }
+        var count = await jobs.CountAsync(ct);
+        var items = await jobs.OrderByDescending(j => j.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
+            .Select(j => new SurveyVerificationRow(j.Id, j.InstallationRequest.Proposal.ConsultationId,
+                j.InstallationRequest.Proposal.Consultation.CustomerName, j.InstallationRequest.Farm.Name,
+                db.InstallationReports.Where(r => r.JobId == j.Id && r.FieldTripId != null && r.FieldSnapshotJson != null)
+                    .OrderByDescending(r => r.Revision).Select(r => (DateTimeOffset?)r.CreatedAt).FirstOrDefault()))
+            .ToArrayAsync(ct);
+        return new(items, count, query.Page, query.PageSize);
+    }
+
+    public async Task<SurveyComparison> VerificationAsync(int actor, int id, CancellationToken ct)
+    {
+        var jobs = await EngineerJobsAsync(actor, ct);
+        var row = await jobs.Where(j => j.Id == id).Select(j => new
+        {
+            j.InstallationRequest.Farm.Name,
+            Report = db.InstallationReports.Where(r => r.JobId == j.Id && r.FieldTripId != null && r.FieldSnapshotJson != null)
+                .OrderByDescending(r => r.Revision).Select(r => new { r.Id, r.FieldSnapshotJson }).FirstOrDefault()
+        }).SingleOrDefaultAsync(ct) ?? throw AccessDeniedException.OutsideScope();
+        var verification = row.Report?.FieldSnapshotJson is { } json
+            ? JsonSerializer.Deserialize<VerificationSnapshot>(json, TripJson)?.Verification : null;
+        return new(row.Name, verification is null ? null : verification with { ReportId = row.Report!.Id });
+    }
+
     public async Task<PagedResult<JobSummary>> ListAsync(int actorId, InstallationJobListQuery query, CancellationToken ct)
     {
         var rows = Scoped(actorId, await RolesAsync(actorId, ct));
@@ -85,16 +123,6 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
             roles.Contains(RoleNames.Technician) && row.TechnicianId == actorId;
         var survey = row.InstallationRequest.SurveyZoneLinksJson is not null
             ? await ReadSurveyAsync(proposal, managesJob, ct) : null;
-        SurveyVerificationView? verification = null;
-        if (roles.Contains(RoleNames.FarmEngineer) && proposal?.Consultation.EngineerId == actorId)
-        {
-            var report = await db.InstallationReports.AsNoTracking()
-                .Where(r => r.JobId == id && r.FieldTripId != null && r.FieldSnapshotJson != null)
-                .OrderByDescending(r => r.Revision).Select(r => new { r.Id, r.FieldSnapshotJson }).FirstOrDefaultAsync(ct);
-            if (report?.FieldSnapshotJson is { } json &&
-                JsonSerializer.Deserialize<VerificationSnapshot>(json, TripJson)?.Verification is { } submitted)
-                verification = submitted with { ReportId = report.Id };
-        }
         var customerAcceptance = (survey is not null || row.InstallationRequest.RentalSupplementId != null ||
             row.InstallationRequest.CropConversionEstimateId != null) && await db.Set<InstallationAcceptance>().AnyAsync(x => x.JobId == id, ct);
         return new(row.Id, row.InstallationRequestId, row.InstallationRequest.FarmId, row.TechnicianId, row.ScheduledAt, row.Status.CurrentStatus().ToString(), row.Revision,
@@ -105,7 +133,7 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
             row.ScheduledEndAt > row.ScheduledAt ? row.ScheduledEndAt : row.ScheduledAt.AddHours(2),
             row.AcceptanceDeadlineAt, proposal?.RequestedInstallationAt, survey,
             row.TripPlanJson is { } plan ? JsonSerializer.Deserialize<InstallationTripPlan>(plan, TripJson) : null, technicianName, customerAcceptance,
-            row.AcceptanceDeadlineAt is not null && managesJob ? await ProgressAsync(row, ct) : null) { SurveyVerification = verification };
+            row.AcceptanceDeadlineAt is not null && managesJob ? await ProgressAsync(row, ct) : null);
     }
 
     public async Task<InstallationTripPlan> PreviewTripAsync(int requestId, int actorId, InstallationTripRequest request, CancellationToken ct)

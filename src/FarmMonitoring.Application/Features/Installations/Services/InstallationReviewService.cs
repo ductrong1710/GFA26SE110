@@ -45,8 +45,9 @@ public sealed class InstallationReviewService(IInstallationRepository repository
         if (!string.IsNullOrEmpty(query.Status) && query.Status is not ("SUBMITTED" or "RETURNED" or "READY_TO_ASSIGN" or "WAITING_CONTRACT_SIGNATURE") &&
             !Enum.GetNames<InstallationJobStatus>().Contains(query.Status))
             throw new ValidationException("Trạng thái yêu cầu lắp đặt không hợp lệ.");
-        return await repository.ListAsync(id, user.UserRoles.Any(x => x.Role.Name == RoleNames.FarmAdministrator),
-            user.UserRoles.Any(x => x.Role.Name == RoleNames.FarmEngineer), query, ct);
+        var admin = user.UserRoles.Any(x => x.Role.Name == RoleNames.FarmAdministrator);
+        if (!admin && !user.UserRoles.Any(x => x.Role.Name == RoleNames.FarmOwner)) throw AccessDeniedException.OutsideScope();
+        return await repository.ListAsync(id, admin, query, ct);
     }
     public async Task<PagedResult<AdminInstallationRequestRow>> ListAdminRequestsAsync(InstallationAdminListQuery query, CancellationToken ct)
     {
