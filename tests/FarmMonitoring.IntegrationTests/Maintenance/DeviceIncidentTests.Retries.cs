@@ -89,7 +89,7 @@ public partial class DeviceIncidentTests
     {
         using var owner = await Login("owner@example.com");
         using var admin = await Login("admin@example.com");
-        var f = await new RentalEntitlementTests(factory).SeedMf01FarmGraphAsync();
+        var f = await SeedActivatedIncidentFarmAsync();
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var mission = new Mission { FarmId = f.FarmId, UavId = f.UavId, GatewayId = f.GatewayId,

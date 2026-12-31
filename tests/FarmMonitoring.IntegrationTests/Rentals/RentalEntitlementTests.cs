@@ -21,6 +21,48 @@ namespace FarmMonitoring.IntegrationTests;
 public sealed class RentalEntitlementTests(ApiFactory factory)
 {
     [Fact]
+    public async Task Mf01_farm_incident_requires_activation_and_farm_access()
+    {
+        var farm = await SeedMf01FarmGraphAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var rental = await db.Set<ElectronicRental>().SingleAsync(x => x.Id == farm.ElectronicRentalId);
+        Assert.Null(rental.ActivatedAt);
+
+        async Task<HttpClient> LoginAsync(string email)
+        {
+            var client = factory.CreateApiClient();
+            using var login = await client.PostAsJsonAsync("/api/auth/login", new { email, password = "Test-password-123!" });
+            login.EnsureSuccessStatusCode();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+                (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("accessToken").GetString());
+            return client;
+        }
+        const string path = "/api/device-incidents";
+        var request = new { farmId = farm.FarmId, description = "Gateway offline" };
+        using var owner = await LoginAsync(factory.SeedOwnerEmail);
+        using var pending = await owner.PostAsJsonAsync(path, request);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, pending.StatusCode);
+
+        rental.ActivatedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        using var admin = await LoginAsync(factory.SeedAdminEmail);
+        var email = $"unassigned-{Guid.NewGuid():N}@example.test";
+        using var user = await factory.CreateFixtureUserAsync(admin, new
+        {
+            email, fullName = "Unassigned owner", password = "Test-password-123!", roles = new[] { "FarmOwner" }
+        });
+        user.EnsureSuccessStatusCode();
+        using var other = await LoginAsync(email);
+        using var denied = await other.PostAsJsonAsync(path, request);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.False(await db.DeviceIncidents.AnyAsync(x => x.FarmId == farm.FarmId));
+
+        using var created = await owner.PostAsJsonAsync(path, request);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+    }
+
+    [Fact]
     public async Task ChannelMapUsesInstalledSensorCoordinatesForRegisteredGatewayInsteadOfNode()
     {
         var fixture = await SeedMf01FarmGraphAsync();
