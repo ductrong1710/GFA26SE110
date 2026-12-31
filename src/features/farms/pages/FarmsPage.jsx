@@ -21,11 +21,25 @@ import '../../../shared/styles/admin-workspace.css'
 import { farmListCrumb } from '../utils/farmNavigation'
 
 function IncidentActions({ farm, zones, zone, devices, onSelect }) {
-  const farmLink = <Link className="app-ui-button" to={'/app/device-incidents/new?farmId=' + farm.id}>Báo sự cố tại nông trại</Link>
-  if (!zones.length) return farmLink
+  const blocked = !farm.isActive || farm.awaitingActivation
+  function action(label, zoneId) {
+    const className = 'app-ui-button' + (zoneId || !zone ? ' app-ui-button--primary' : '')
+    if (blocked) return <button type="button" className={className} disabled aria-describedby="incident-disabled">{label}</button>
+    const params = new URLSearchParams({ farmId: farm.id })
+    if (zoneId) params.set('zoneId', zoneId)
+    return <Link className={className} to={'/app/device-incidents/new?' + params}>{label}</Link>
+  }
+  const actions = <div className="farm-owner-actions" style={{ alignItems: 'center', marginBottom: 16 }}>
+    {zone && <h4>{zone.name} · {devices.filter(item => !item.unlocatedChannels && item.zoneId === zone.id).length} thiết bị</h4>}
+    {zone && action('Báo sự cố tại khu vực', zone.id)}
+    {action('Báo sự cố tại nông trại')}
+    {blocked && <span id="incident-disabled" role="status">{farm.awaitingActivation
+      ? 'Bạn có thể báo sự cố sau khi hợp đồng được kích hoạt.'
+      : 'Bạn có thể báo sự cố khi nông trại hoạt động.'}</span>}
+  </div>
+  if (!zones.length) return actions
   const tabs = zones.length === 1 && zone ? zones : [{ id: '', name: 'Toàn nông trại' }, ...zones]
   const selected = zone ?? tabs[0]
-  const count = devices.filter(item => !item.unlocatedChannels && item.zoneId === selected.id).length
   function move(event, index) {
     const positions = { ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1 }
     if (!Object.hasOwn(positions, event.key)) return
@@ -43,12 +57,7 @@ function IncidentActions({ farm, zones, zone, devices, onSelect }) {
     </div>
     {tabs.map(item => <div key={item.id} role="tabpanel" hidden={item !== selected}
       id={'farm-zone-panel-' + item.id} aria-labelledby={'farm-zone-tab-' + item.id}>
-      {item === selected && <div className="farm-owner-actions" style={{ alignItems: 'center', marginBottom: 16 }}>
-        {zone && <h4>{zone.name} · {count} thiết bị</h4>}
-        {zone && <Link className="app-ui-button app-ui-button--primary"
-          to={'/app/device-incidents/new?farmId=' + farm.id + '&zoneId=' + zone.id}>Báo sự cố tại khu vực</Link>}
-        {farmLink}
-      </div>}
+      {item === selected && actions}
     </div>)}
   </>
 }
@@ -128,7 +137,7 @@ export default function FarmsPage() {
           <div><span>Ranh giới</span><strong>{farm.boundaryReference ? 'Đang tham khảo' : farm.boundary ? 'Đã ghi nhận' : 'Chưa ghi nhận'}</strong></div>
         </div>
         {farm.boundaryReference && <p className="farm-boundary-note">Ranh giới khảo sát chỉ mang tính tham khảo, chưa được kích hoạt.</p>}
-        {can(PERMISSIONS.INCIDENTS_CREATE) && farm.isActive &&
+        {can(PERMISSIONS.INCIDENTS_CREATE) &&
           <IncidentActions farm={farm} zones={farmZones} zone={zone} devices={view.devices} onSelect={handleZoneSelect} />}
         <FarmLiveOverview key={farm.id}
           view={view}
