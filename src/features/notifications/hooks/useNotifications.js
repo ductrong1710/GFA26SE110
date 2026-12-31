@@ -123,6 +123,15 @@ export function useNotifications(userId, role, open = false, { term = "", group 
   }
 
   const unreadCount = summary.data?.unreadCount
+  const previousSummary = useRef(null)
+  useEffect(() => {
+    if (!Number.isInteger(unreadCount)) return
+    const previous = previousSummary.current
+    previousSummary.current = { identity, unreadCount }
+    if (previous?.identity === identity && unreadCount > previous.unreadCount) {
+      window.dispatchEvent(new Event('smartfarm:notification'))
+    }
+  }, [identity, unreadCount])
   return { ...visible, unreadOnly, setUnreadOnly: setFilter, unreadCount,
     hasUnread: unreadCount > 0 || (unreadCount == null && visible.items.some(item => item.status !== 'READ')),
     loadMore: () => { if (current.current && visible.cursor) void loadPage(current.current, visible.cursor) },

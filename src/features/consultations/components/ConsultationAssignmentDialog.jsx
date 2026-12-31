@@ -4,11 +4,12 @@ import { useApiQuery } from '../../../shared/hooks/useApiQuery'
 import ApiState from '../../../shared/components/ApiState'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 
-export default function ConsultationAssignmentDialog({ id, engineerId, pendingAssignmentId, canAssign, onClose, onSaved, refreshDetail, fallbackFocusRef,
+export default function ConsultationAssignmentDialog({ id, schedule, engineerId, pendingAssignmentId, canAssign, onClose, onSaved, refreshDetail, fallbackFocusRef,
   preferredEngineerLabel = 'Kỹ sư khảo sát ban đầu' }) {
   const searchRef = useRef(null)
   const radioName = useId()
   const inFlight = useRef(false)
+  const [minutes, setMinutes] = useState('')
   const [reason, setReason] = useState('')
   const [search, setSearch] = useState('')
   const [selection, setSelection] = useState(null)
@@ -24,7 +25,7 @@ export default function ConsultationAssignmentDialog({ id, engineerId, pendingAs
   const eligible = candidate => candidate.canAssign ?? !candidate.blockedReason
   const selected = visible.find(candidate => candidate.id === selection?.id && eligible(candidate) &&
     selection.expectedEngineerId === expectedEngineerId)
-  const canSubmit = Boolean(selected && (!pendingAssignmentId || reason.trim()) && canAssign && !pending && !candidates.error && !detailStale)
+  const canSubmit = Boolean(selected && (!(pendingAssignmentId || schedule) || reason.trim()) && canAssign && !pending && !candidates.error && !detailStale)
 
   async function reloadDetail() {
     setDetailStale(true)
@@ -47,12 +48,14 @@ export default function ConsultationAssignmentDialog({ id, engineerId, pendingAs
         method: 'POST', retry: false, body: {
           engineerId: selected.id,
           expectedEngineerId,
+          ...(schedule && { expectedScheduleRevision: schedule.scheduleRevision, expectedEventId: schedule.eventId,
+            replacementReason: reason.trim(), ...(minutes && { replacementPreparationMinutes: Number(minutes) }) }),
           ...(pendingAssignmentId ? { expectedAssignmentId: pendingAssignmentId, replacementReason: reason.trim() } : {}),
         },
       })
       onSaved()
     } catch (err) {
-      setError(err.message)
+      setError(schedule && err.status === 409 ? 'Lịch hoặc phân công đã thay đổi. ' + err.message : err.message)
       setSelection(null)
       setReason('')
       candidates.reload()
@@ -74,7 +77,10 @@ export default function ConsultationAssignmentDialog({ id, engineerId, pendingAs
       <div className="consultation-assignment-dialog__controls">
         <label>Tìm kỹ sư theo tên<input type="search" ref={searchRef} value={search}
           onChange={event => { setSearch(event.target.value); setSelection(null) }} disabled={pending} /></label>
-        {pendingAssignmentId && <label>Lý do phân công lại<textarea value={reason} onChange={event => setReason(event.target.value)}
+        {schedule?.scheduleCondition === 'AFFECTED' && <label>Chuẩn bị của người mới (phút)
+          <input type="number" min="0" value={minutes} required={schedule.requiresReplacementPlan}
+            placeholder="Theo định mức gốc" disabled={pending} onChange={event => setMinutes(event.target.value)} /></label>}
+        {(pendingAssignmentId || schedule) && <label>Lý do phân công lại<textarea value={reason} onChange={event => setReason(event.target.value)}
           maxLength={1000} required disabled={pending} /></label>}
         {error && <p role="alert" className="management-error">{error}</p>}
         {detailStale && !pending && <button type="button" className="app-ui-button" onClick={reloadDetail}>Tải lại hồ sơ</button>}

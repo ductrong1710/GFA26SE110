@@ -264,7 +264,7 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
   const canCreateLink = admin && awaitingPayment && !appointmentPassed && !deadlinePassed
   const paidTooLate = current?.payment?.paidAt && Date.parse(current.payment.paidAt) >= cutoff
   const affectedBeforeDeparture = current?.affectedAt && !current.departedAt
-  const canRequestReschedule = admin && !payOsUnresolved && current?.channel === 'ON_SITE' && current.proposedAt &&
+  const canRequestReschedule = admin && !visit.schedule?.scheduleWarnings?.includes('WAITING_RESCHEDULE') && !visit.schedule?.allowedActions?.includes('REQUEST_RESCHEDULE') && !visit.schedule?.scheduleWarnings?.includes('CUSTOMER_DECLINED') && !payOsUnresolved && current?.channel === 'ON_SITE' && current.proposedAt &&
     (visit.processingChannel ?? visit.channel) === 'ON_SITE' && (
       affectedBeforeDeparture && ['PENDING', 'APPROVED'].includes(current.reviewStatus) ||
       current.reviewStatus === 'APPROVED' && (
@@ -320,7 +320,7 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
       {siteForm && form.destination && <button type="button" disabled={busy || preview.loading || adjusted.loading}
         onClick={() => { setError(''); preview.reload() }}>Lấy báo giá mới</button>}</p>}
     {!readOnly && <fieldset disabled={busy || awaitingRefresh} className="management-form consultation-visit__controls">
-      {editable && rescheduleRequested && !payOsUnresolved && <form className="management-form" onSubmit={event => {
+      {editable && !visit.schedule?.canReschedule && rescheduleRequested && !payOsUnresolved && <form className="management-form" onSubmit={event => {
         event.preventDefault()
         if (reschedule.error || current.returnDurationSeconds && !hasSurveyDuration) return
         save('/site-visit/proposals', { proposedAt: new Date(form.proposedAt + '+07:00').toISOString(),
@@ -484,7 +484,7 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
       {admin && payOsBlocked && ' Hãy đối soát đơn hiện tại trước khi yêu cầu hẹn lại.'}
     </p>}
     {current.payment && !current.scheduledAt && workStarted && <p role="status">Đã ghi nhận thanh toán. Thời điểm bắt đầu công tác đã qua.</p>}
-    {rescheduleRequested && <p role="status">Chờ kỹ sư đề xuất lịch mới.</p>}
+    {rescheduleRequested && !visit.schedule?.canReschedule && <p role="status">Chờ kỹ sư đề xuất lịch mới.</p>}
     {current.amountVnd > 0 && !current.paymentDeadlineAt && current.paymentDeadlineDate && <p>Hạn thanh toán đến hết ngày {calendarDate(current.paymentDeadlineDate)} (giờ Việt Nam).</p>}
     {deadlinePassed && <p role="status"><PaymentStatus status="EXPIRED" label="Đã hết hạn thanh toán." /> Cần yêu cầu kỹ sư hẹn lại với khách hàng.</p>}
     {awaitingPayment && linkExpired && !deadlinePassed && <p role="status"><PaymentStatus status="EXPIRED" label="Link PayOS đã hết hạn." /> Hạn thanh toán vẫn còn. Quản trị viên có thể đối soát trước khi tạo link mới.</p>}

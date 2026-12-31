@@ -1,3 +1,4 @@
+import { ScheduleBadge, ScheduleQueue, Reassign } from '../../mf01/Schedule'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { Button, ConfigProvider, Input, Select, Tabs } from 'antd'
@@ -62,7 +63,7 @@ export default function ConsultationsPage() {
   const requestedStatus = params.get('status')
   const status = admin && Object.hasOwn(consultationStatusFilters, requestedStatus) ? requestedStatus : 'all'
   function selectFilter(value) {
-    updateList({ queue: value === 'all' ? '' : value, payment: '', page: 1 })
+    updateList({ needsAction: '', condition: '', schedulePage: '', queue: value === 'all' ? '' : value, payment: '', page: 1 })
   }
   const counts = {
     all: useConsultationCount('all', admin),
@@ -87,10 +88,16 @@ export default function ConsultationsPage() {
           <h2 id="consultation-work-list-title">Danh sách công việc</h2>
           <span>{pagination?.totalItems ?? '—'} hồ sơ</span>
         </header>
+        <ScheduleQueue kind="survey" rows={query.data?.items} reload={query.reload}>
         <DataTable className="consultation-list-table" vietnamese caption="Công việc tư vấn được giao"
-          rows={query.data?.items ?? []} columns={consultationWorkColumns} loading={query.loading}
+          rows={query.data?.items ?? []} columns={query.data?.items?.some(row => row.schedule) ? [
+            ...consultationWorkColumns.slice(0, -1),
+            { key: 'schedule', header: 'Lịch khảo sát', render: s => s && <>{displayTime(s.scheduledAt)} <ScheduleBadge schedule={s} /></> },
+            consultationWorkColumns.at(-1),
+          ] : consultationWorkColumns} loading={query.loading}
           error={query.error?.message} errorAction={<button type="button" className="app-ui-button" onClick={query.reload}>Thử lại</button>}
           emptyState={<EmptyState title="Chưa có công việc được giao" />} footer={footer} />
+        </ScheduleQueue>
       </section>
     </div>
   }
@@ -113,13 +120,16 @@ export default function ConsultationsPage() {
         <h2 id="consultation-list-title">Danh sách yêu cầu</h2>
         <span>{counts.all ?? '—'} hồ sơ</span>
       </header>
-      <Tabs className="consultation-list-tabs" type="line" animated={false} activeKey={activeFilter} onChange={selectFilter}
+      <ScheduleQueue kind="survey" rows={rows} reload={query.reload} tabs={(action, count, show) =>
+      <Tabs className="consultation-list-tabs" type="line" animated={false} activeKey={action ? 'schedule' : activeFilter}
+        onChange={key => key === 'schedule' ? show() : selectFilter(key)}
         items={Object.entries(consultationFilters).map(([key, { label }]) => ({
           key,
           label: <span className="consultation-list-tab-label">{label}
             <span className="consultation-list-tab-count">{counts[key] ?? '—'}</span>
           </span>,
-        }))} />
+        })).concat({ key: 'schedule', label: <span className="consultation-list-tab-label">Cần xử lý lịch
+          <span className="consultation-list-tab-count">{count ?? '—'}</span></span> })} />}>
       <ConfigProvider theme={consultationToolbarTheme}>
         <div className="consultation-list-toolbar" role="search">
           <Input.Search className="consultation-list-search"
@@ -134,12 +144,13 @@ export default function ConsultationsPage() {
         </div>
       </ConfigProvider>
       <DataTable className="consultation-list-table" vietnamese caption="Yêu cầu tư vấn" loading={query.loading}
-        rows={visibleRows} columns={consultationListColumns}
+        rows={visibleRows} columns={rows.some(row => row.schedule) ? scheduledColumns(query.reload) : consultationListColumns}
         error={query.error?.message} errorAction={<button type="button" className="app-ui-button" onClick={query.reload}>Thử lại</button>}
         emptyState={<EmptyState title="Không có hồ sơ phù hợp với trạng thái đã chọn." />}
         footer={<TablePagination page={page} totalPages={pagination?.totalPages ?? page}
           pageSize={pagination?.pageSize} totalItems={pagination?.totalItems} onPageChange={setPage}
           disabled={!pagination || query.loading} label="Phân trang yêu cầu tư vấn" />} />
+      </ScheduleQueue>
     </section>
   </div>
 }
@@ -162,6 +173,21 @@ const consultationListColumns = [
   { key: 'status', header: 'Trạng thái', render: (_, row) => <ConsultationListStatus status={consultationListStatus(row)} /> },
   { key: 'action', header: 'Thao tác', align: 'end', render: (_, row) => <ConsultationListDetailLink id={row.id} /> },
 ]
+
+function scheduledColumns(reload) {
+  return [
+    consultationListColumns[0],
+    { key: 'customerName', header: 'Khách hàng', render: (name, row) =>
+      <><strong>{name}</strong><small className="consultation-customer-type">{row.farmLocation}</small></> },
+    consultationListColumns[3],
+    { key: 'schedule', header: 'Lịch khảo sát', render: s => s ? displayTime(s.scheduledAt) : '—' },
+    consultationListColumns[4],
+    { key: 'scheduleCondition', header: 'Tình trạng lịch', render: (_, row) => <ScheduleBadge schedule={row.schedule} /> },
+    { key: 'action', header: 'Thao tác', render: (_, row) => <div className="mf-actions">
+      <ConsultationListDetailLink id={row.id} /><Reassign schedule={row.schedule} reload={reload} />
+    </div> },
+  ]
+}
 
 function ConsultationListDetailLink({ id }) {
   const { search } = useLocation()

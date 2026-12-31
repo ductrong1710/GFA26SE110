@@ -1,3 +1,5 @@
+import Reschedule from '../../mf01/Reschedule'
+import { ScheduleBadge, ScheduleQueue, Reassign, SchedulePanel } from '../../mf01/Schedule'
 import PaymentStatus from '../../payments/components/PaymentStatus'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -64,11 +66,15 @@ function Overview({ admin, rental }) {
       </li>)}</ul> : <p className="retrieval-muted">Chưa có hợp đồng cần theo dõi.</p>}
     </SectionCard>}
     {data && <SectionCard title="Chuyến công tác">
+      <ScheduleQueue kind="retrieval" rows={data.trips} reload={query.reload}>
       {data.trips.length ? <ul className="retrieval-list">{data.trips.map(trip => <li key={trip.id}>
         <Link to={route + '/' + trip.id}><strong>{trip.farm}</strong> · Chuyến #{trip.id}</Link>
         <span>{time(trip.appointmentAt)} · {trip.technician}</span>
+        <ScheduleBadge schedule={trip.schedule} />
+        <div className="mf-actions"><Link to={route + '/' + trip.id}>Chi tiết</Link><Reassign schedule={trip.schedule} reload={query.reload} /></div>
         <span><Tag>{statusLabels[trip.status]}</Tag>{trip.returnedAt && ' Đã về HQ'}</span>
       </li>)}</ul> : <p className="retrieval-muted">Chưa có chuyến thu hồi.</p>}
+      </ScheduleQueue>
     </SectionCard>}
   </>
 }
@@ -281,12 +287,12 @@ function WorkDialog({ row, action, item, close, reload }) {
 }
 
 function Work({ id, admin }) {
-  const query = useApiQuery('retrieval-work:' + id, signal => api.request(retrievalApi + '/' + id, { signal }), true, 5000)
+  const query = useApiQuery('retrieval-work:' + id, signal => api.request(retrievalApi + '/' + id, { signal }), true, 5000, { keepDataOnReload: true })
   const [dialog, setDialog] = useState(null)
   const [reschedule, setReschedule] = useState(false)
   const [revisit, setRevisit] = useState(false)
   const [tab, setTab] = useState('devices')
-  const row = query.data
+  const row = [403, 404].includes(query.error?.status) ? null : query.data
   const open = (action, item) => setDialog({ action, item })
   return <>
     <PageHeader title={row ? row.farm + ' · Chuyến #' + row.id : 'Chuyến thu hồi #' + id}
@@ -296,10 +302,14 @@ function Work({ id, admin }) {
       <SectionCard title="Lịch và tiến độ">
         <p><Tag>{statusLabels[row.status]}</Tag>{row.owner} · {row.technician} · {row.plan.officeName}
           {admin && <> · <Link to={'/app/rental-contracts/electronic/' + row.rentalId}>HĐ-{row.rentalId}</Link></>}</p>
-        <TripTimes plan={row.plan} row={row} />
+        {row.schedule ? <SchedulePanel schedule={row.schedule} reload={query.reload} employee={row.technician}>
+          {!admin && <Reschedule schedule={row.schedule} reload={query.reload} />}
+        </SchedulePanel> : <TripTimes plan={row.plan} row={row} />}
         {row.blockedReason && <p role="status">{row.blockedReason}</p>}
         {row.followUp && <p>Tiếp tục xử lý · {row.followUp}</p>}
-        <Space wrap>{row.actions.filter(action => !['record', 'receive', 'inspect', 'flight-plan'].includes(action)).map(action =>
+        <Space wrap>{row.actions.filter(action => !['record', 'receive', 'inspect', 'flight-plan'].includes(action) &&
+          !(row.schedule && action === 'reschedule') && (action !== 'depart' || !row.schedule ||
+            row.schedule.canDepart && row.schedule.allowedActions.includes('DEPART'))).map(action =>
           <Button key={action} onClick={() => {
             if (action === 'reschedule') setReschedule(!reschedule)
             else if (action === 'flight-revisit') setRevisit(!revisit)

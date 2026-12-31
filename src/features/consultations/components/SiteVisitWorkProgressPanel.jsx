@@ -107,7 +107,9 @@ export default function SiteVisitWorkProgressPanel({ consultationId, visit, edit
   const tone = waitingOrTraveling && !beforeWorkStart ? departureTone(appointment, now, driveSeconds, status) : 'normal'
   const expectedDeparture = current.expectedDepartureAt ? Date.parse(current.expectedDepartureAt)
     : Number.isFinite(appointment) && Number.isFinite(Number(driveSeconds)) ? appointment - Number(driveSeconds) * 1000 : NaN
-  const shouldLeave = status === 'WAITING_DEPARTURE' && !beforeWorkStart && Number.isFinite(expectedDeparture) && now >= expectedDeparture
+  const canDepart = current.canDepart === true && (!visit.schedule ||
+    (visit.schedule.canDepart && visit.schedule.allowedActions.includes('DEPART')))
+  const shouldLeave = canDepart && status === 'WAITING_DEPARTURE' && !beforeWorkStart && Number.isFinite(expectedDeparture) && now >= expectedDeparture
   const actualTrip = actualDuration(departed, arrived ?? (status === 'TRAVELING' ? now : NaN))
   const actualSurvey = actualDuration(surveyStarted, completed ?? (status === 'SURVEYING' ? now : NaN))
 
@@ -193,7 +195,7 @@ export default function SiteVisitWorkProgressPanel({ consultationId, visit, edit
   if (waitingOrTraveling) {
     timers.push({
       key: status === 'WAITING_DEPARTURE' && beforeWorkStart ? 'work-start' : 'appointment',
-      label: status === 'WAITING_DEPARTURE' && beforeWorkStart ? 'Thời gian còn lại đến giờ được phép xuất phát' : 'Thời gian còn lại đến lịch hẹn',
+      label: status === 'WAITING_DEPARTURE' && beforeWorkStart ? 'Thời gian còn lại đến giờ được phép xuất phát' : countdown?.state === 'overdue' ? 'Thời gian đã quá hẹn' : 'Thời gian còn lại đến lịch hẹn',
       value: countdown?.text ?? '—',
       detail: status === 'WAITING_DEPARTURE' && beforeWorkStart ? '' : countdown?.state === 'overdue' ? 'Đã quá giờ hẹn' : '',
       primary: true, tone,
@@ -233,7 +235,7 @@ export default function SiteVisitWorkProgressPanel({ consultationId, visit, edit
         Bạn nên xuất phát ngay để đảm bảo lịch hẹn.
       </p>}
     </div>}
-    {current.affectedAt && <p role="status">Lịch công tác bị ảnh hưởng.</p>}
+    {!visit.schedule && current.affectedAt && <p role="status">Lịch công tác bị ảnh hưởng.</p>}
     {current.workIssue && <p>Lý do gián đoạn: {current.workIssue}</p>}
     {(returnAction || status === 'COMPLETED') && <>
       {status === 'WAITING_RETURN' && current.surveyCompletedAt && <p>Đã hoàn thành khảo sát.</p>}
@@ -275,7 +277,7 @@ export default function SiteVisitWorkProgressPanel({ consultationId, visit, edit
       {current.canDepart !== true && current.canDepartReason && <p className="site-work-progress__departure-reason" role="status">{current.canDepartReason}</p>}
       <div className="site-work-progress__actions">
         <button type="button" className="app-ui-button app-ui-button--primary"
-          disabled={busy || current.canDepart !== true} onClick={() => setConfirm('depart')}>{busy ? 'Đang cập nhật…' : 'Bắt đầu di chuyển'}</button>
+          disabled={busy || !canDepart} onClick={() => setConfirm('depart')}>{busy ? 'Đang cập nhật…' : 'Bắt đầu di chuyển'}</button>
       </div>
     </>}
     {editable && !admin && status === 'TRAVELING' && <div className="site-work-progress__arrival">
@@ -303,7 +305,7 @@ export default function SiteVisitWorkProgressPanel({ consultationId, visit, edit
         onClick={() => setConfirm(returnAction)}>{journeyActions[returnAction]}</button>}
       {current.surveyDurationMinutes > 0 && ['TRAVELING', 'SURVEYING'].includes(status) &&
         <button type="button" className="app-ui-button" onClick={() => setConfirm('interrupt')}>{journeyActions.interrupt}</button>}
-      {current.affectedAt && !current.departedAt && current.reviewStatus === 'RESCHEDULE_REQUESTED' &&
+      {!visit.schedule?.canReschedule && current.affectedAt && !current.departedAt && current.reviewStatus === 'RESCHEDULE_REQUESTED' &&
         <button type="button" className="app-ui-button" onClick={() => setConfirm('declined')}>{journeyActions.declined}</button>}
     </div>}
     {error && !showConfirmation && <p role="alert">{error}</p>}

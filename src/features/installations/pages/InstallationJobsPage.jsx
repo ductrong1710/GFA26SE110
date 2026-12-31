@@ -1,3 +1,5 @@
+import Reschedule from '../../mf01/Reschedule'
+import { ScheduleBadge, ScheduleQueue, Reassign, SchedulePanel } from '../../mf01/Schedule'
 import { jobSearch } from '../utils/jobNavigation'
 import { useEffect, useState } from 'react'
 import JobChecklist from '../components/JobChecklist'
@@ -86,6 +88,7 @@ export default function InstallationJobsPage() {
   return <>
     <PageHeader title="Công việc lắp đặt" />
     {admin && <InstallationQueue />}
+    <ScheduleQueue kind="installation" rows={query.data?.items} reload={query.reload}>
     <FilterBar key={search} label="Tìm nhiệm vụ lắp đặt" onSubmit={event =>
       setParams({ ...filters, search: new FormData(event.currentTarget).get('search').trim() })}
       actions={<button type="submit" className="app-ui-button">Tìm kiếm</button>}>
@@ -102,10 +105,12 @@ export default function InstallationJobsPage() {
         { key: 'customerName', header: 'Khách hàng' }, { key: 'farmName', header: 'Trang trại', render: (value, row) => row.zoneExpansionId ? <>{value}<br /><small>Thuê cho khu vực mới</small></> : value },
         { key: 'scheduledAt', header: 'Lịch lắp đặt', render: displayVietnameseTime },
         { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={labels[value]} /> },
-        { key: 'action', header: 'Thao tác', render: (_, row) => <Link className="app-ui-button" style={{ whiteSpace: 'nowrap' }}
-          to={jobRoute + '/' + row.id + (params.size ? '?' + params : '')}>Chi tiết</Link> },
+        { key: 'schedule', header: 'Tình trạng lịch', render: s => <ScheduleBadge schedule={s} /> },
+        { key: 'action', header: 'Thao tác', render: (_, row) => <div className="mf-actions"><Link className="app-ui-button" style={{ whiteSpace: 'nowrap' }}
+          to={jobRoute + '/' + row.id + (params.size ? '?' + params : '')}>Chi tiết</Link><Reassign schedule={row.schedule} reload={query.reload} /></div> },
       ]} footer={pagination?.totalItems > 0 && <TablePagination page={page} totalPages={pagination.totalPages} pageSize={pagination.pageSize}
         totalItems={pagination.totalItems} onPageChange={next => setParams({ ...filters, page: next })} />} />
+    </ScheduleQueue>
   </>
 }
 
@@ -155,8 +160,8 @@ function InstallationJobDetail({ jobId }) {
   const [now, setNow] = useState(() => Date.now())
   const [viewedStep, setViewedStep] = useState(null)
   const validJobId = /^[1-9]\d*$/.test(jobId ?? '') && Number(jobId) <= 2147483647
-  const query = useApiQuery('installation-job:' + jobId, signal => api.request('/api/installation-jobs/' + jobId, { signal }), validJobId, 8000)
-  const selected = query.data?.id === Number(jobId) ? query.data : null
+  const query = useApiQuery('installation-job:' + jobId, signal => api.request('/api/installation-jobs/' + jobId, { signal }), validJobId, 8000, { keepDataOnReload: true })
+  const selected = ![403, 404].includes(query.error?.status) && query.data?.id === Number(jobId) ? query.data : null
   const setSelected = query.replaceData
   const paidJob = Boolean(selected?.acceptanceDeadlineAt)
   const technicianCanWork = can(P.INSTALLATIONS_WORK) && selected?.technicianId === user?.id
@@ -230,6 +235,9 @@ function InstallationJobDetail({ jobId }) {
       {query.loading ? <div role="status" aria-label="Đang tải nhiệm vụ"><Skeleton active /></div>
         : <ApiState vietnamese error={overviewError} reload={validJobId ? query.reload : undefined} />}
       {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
+      {selected?.schedule && !owner && <SchedulePanel schedule={selected.schedule} reload={query.reload} employee={selected.technicianName}>
+        {technicianCanWork && <Reschedule schedule={selected.schedule} reload={query.reload} />}
+      </SchedulePanel>}
       {paidJob && <InstallationProgress current={currentStep} viewing={viewingStep} onSelect={selectStep} />}
       {paidJob && viewingStep !== currentStep && <div className="installation-back-to-step">
         <button type="button" className="app-ui-button" onClick={() => selectStep(currentStep)}>Về bước hiện tại</button>

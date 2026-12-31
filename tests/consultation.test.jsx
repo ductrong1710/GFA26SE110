@@ -183,7 +183,9 @@ it('shows assigned consultation details to the engineer', async () => {
   expect(within(table).getAllByRole('row')).toHaveLength(2)
   expect(within(table).getByText('—', { exact: true })).toBeTruthy()
   expect(screen.getByText('Đang xử lý')).toBeTruthy()
-  expect(request).toHaveBeenCalledTimes(1)
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(request).toHaveBeenCalledWith('/api/mf01/schedules',
+    expect.objectContaining({ query: { kind: 'survey', condition: '', needsAction: undefined, page: 1, pageSize: 1 } }))
   expect(request).toHaveBeenCalledWith('/api/consultations', expect.objectContaining({ query: { inbox: false, page: 1 } }))
 })
 
@@ -551,7 +553,9 @@ it('keeps payment data out of the consultation list and preserves server paginat
     expect(screen.queryByText(/Phí tư vấn:|Đặt cọc:|Chưa phát sinh/)).toBeNull()
     expect(screen.queryByRole('combobox', { name: 'Thanh toán' })).toBeNull()
     expect(screen.queryByRole('columnheader', { name: 'Thanh toán' })).toBeNull()
-    expect(request.mock.calls.every(([url]) => url === '/api/consultations')).toBe(true)
+    expect(new Set(request.mock.calls.map(([url]) => url))).toEqual(new Set(['/api/consultations', '/api/mf01/schedules']))
+    expect(request).toHaveBeenCalledWith('/api/mf01/schedules',
+      expect.objectContaining({ query: expect.objectContaining({ kind: 'survey', pageSize: 1 }) }))
     expect(request.mock.calls.every(([, options]) => options.query?.payment === undefined)).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Trang tiếp theo' }))
     await waitFor(() => expect(request).toHaveBeenLastCalledWith('/api/consultations',

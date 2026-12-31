@@ -302,7 +302,10 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       <Icon name="route" size={17} />Tiến độ công tác lắp đặt
     </span>} actions={<>
       {mapsUrl && <OpenGoogleMaps href={mapsUrl} />}
-      {view.canWork && next && <button type="button" className={primary} onClick={() => open(next)}>{actions[next]}</button>}
+      {view.canWork && next && <button type="button" className={primary}
+        disabled={next === 'depart' && job.schedule != null && (!job.schedule.canDepart ||
+          !job.schedule.allowedActions.includes('DEPART') || job.schedule.scheduleRevision !== view.revision)}
+        onClick={() => open(next)}>{actions[next]}</button>}
     </>}>
       <TripProgress trip={trip} serverTime={view.serverTime} />
       {returnResult?.tripId === trip.id && <p role="status">Đã xác nhận về trụ sở.
