@@ -1,3 +1,4 @@
+import { requestHistoryLabel } from '../../../shared/hooks/useRequestBreadcrumbs'
 import Breadcrumb from '../../../shared/components/Breadcrumb'
 import RequestHistory from './RequestHistory'
 import { useState } from 'react'
@@ -26,7 +27,7 @@ export default function OwnerRequestsPage() {
   const zone = options.find(item => item.id === zoneId) ?? (options.length === 1 ? options[0] : null)
   const rental = type === 'equipment' || type === 'expansion'
   return <>
-    {history && <Breadcrumb parents={[{ to: '/app/requests', label: 'Gửi yêu cầu' }]} current="Lịch sử yêu cầu" />}
+    {history && <Breadcrumb parents={[{ to: '/app/requests', label: 'Gửi yêu cầu' }]} current={requestHistoryLabel(params.get('history'))} />}
     <SectionCard title={history ? 'Lịch sử yêu cầu' : 'Gửi yêu cầu'} actions={
     <button className="app-ui-button" type="button" onClick={() => setParams(history ? {} : { history: type || 'incident' })}>
       {history ? 'Tạo yêu cầu' : 'Lịch sử yêu cầu'}

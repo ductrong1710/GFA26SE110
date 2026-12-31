@@ -48,6 +48,7 @@ it('opens past request details for all four types', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Lịch sử yêu cầu' }))
   for (const [type, url] of [['incident', 'device-incidents/5'], ['equipment', 'rental-supplements/5'], ['expansion', 'zone-expansions/5'], ['crop', 'crop-support?reportId=5']]) {
     fireEvent.change(screen.getByLabelText('Loại yêu cầu'), { target: { value: type } })
+    expect(screen.getByRole('navigation').textContent).toContain('Lịch sử ' + screen.getByLabelText('Loại yêu cầu').selectedOptions[0].textContent.toLowerCase())
     expect((await screen.findByRole('link', { name: /Chi tiết/ })).getAttribute('href')).toBe('/app/' + url)
   }
 })
@@ -72,8 +73,13 @@ it('opens an individual submitted consultation and keeps the history page', asyn
     <Route path="/app/my-consultations/:id" element={<OwnerConsultationDetail />} />
   </Routes></MemoryRouter></AuthContext.Provider>)
   await screen.findByText(row.serviceNeed)
-  expect(screen.queryByText(/Tạo yêu cầu/)).toBeNull()
+  expect(screen.getByRole('link', { name: 'Gửi yêu cầu' }).getAttribute('href')).toBe('/app/requests')
+  expect(screen.getByRole('link', { name: 'Tạo yêu cầu' }).getAttribute('href')).toBe('/app/my-consultations/new')
+  expect(screen.queryByText('Lịch sử yêu cầu tư vấn')).toBeNull()
+  expect(screen.getByText('Đang tư vấn').closest('section')).toBe(screen.getByText('Tạo yêu cầu').closest('section'))
   fireEvent.click(screen.getByRole('link', { name: /Chi tiết/ }))
   await screen.findByText(row.content)
+  expect(screen.queryByText('Yêu cầu #3')).toBeNull()
+  expect(screen.getByText('Đang tư vấn').closest('section')).toBe(screen.getByText(row.content).closest('section'))
   expect(screen.getByRole('link', { name: 'Lịch sử tư vấn' }).getAttribute('href')).toBe('/app/my-consultations?page=2')
 })

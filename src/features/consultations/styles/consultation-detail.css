@@ -1780,8 +1780,47 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+.owner-consultation-detail .app-ui-card-header h2 {
+  font-size: 1.2rem;
+}
+.owner-consultation-detail .app-ui-actions {
+  margin-left: auto;
+}
+.owner-consultation-facts {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 1.25rem;
+  border-top: 1px solid #dce7e1;
+  padding-top: 1.25rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.owner-consultation-facts dt {
+  color: #52685f;
+  font-size: .9rem;
+}
+.owner-consultation-facts dd {
+  margin: .35rem 0 0;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.owner-consultation-service {
+  grid-column: span 2;
+}
 .owner-consultation-content {
   grid-column: 1 / -1;
+  padding: 1rem 1.25rem;
+  border-radius: .625rem;
+  background: #f2f8f5;
+}
+.owner-consultation-content dd {
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  font-weight: 400;
+}
+@media (max-width: 760px) {
+  .owner-consultation-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+  .owner-consultation-service { grid-column: auto; }
 }
