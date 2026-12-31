@@ -155,10 +155,15 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
             .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
             .Select(x => x.Phone).AsAsyncEnumerable();
 
-    private static IQueryable<OwnerConsultation> ToOwnerConsultations(IQueryable<Consultation> rows) =>
-        rows
+    private IQueryable<OwnerConsultation> ToOwnerConsultations(IQueryable<Consultation> rows)
+    {
+        var open = OpenConsultations();
+        return rows
             .Select(x => new OwnerConsultation(x.Id, x.FarmLocation, x.FarmArea, x.CropType,
-                x.ServiceNeed, x.Content, x.PreferredChannel, x.Status.ToString(), x.CreatedAt));
+                x.ServiceNeed, x.Content, x.PreferredChannel,
+                x.Status == ConsultationStatus.IN_PROGRESS && !open.Any(active => active.Id == x.Id)
+                    ? nameof(ConsultationStatus.COMPLETED) : x.Status.ToString(), x.CreatedAt));
+    }
 
     public async Task<PagedResult<OwnerConsultation>> OwnerConsultationsAsync(int ownerId, PageQuery query, CancellationToken ct)
     {

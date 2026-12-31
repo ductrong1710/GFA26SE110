@@ -88,6 +88,23 @@ public sealed class ConsultationTests : IAsyncLifetime
             .GetProperty("data").GetProperty("phone").GetString());
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        async Task CheckOwnerStatus(string expected)
+        {
+            var item = await owner.GetFromJsonAsync<JsonElement>($"/api/consultations/my/{id}");
+            Assert.Equal(expected, item.GetProperty("data").GetProperty("status").GetString());
+            var list = await owner.GetFromJsonAsync<JsonElement>("/api/consultations/my");
+            var match = list.GetProperty("data").EnumerateArray().Single(x => x.GetProperty("id").GetInt32() == id);
+            Assert.Equal(expected, match.GetProperty("status").GetString());
+        }
+        await CheckOwnerStatus("NEW");
+        var engineerId = await ConsultationTestAssignment.EngineerIdAsync(engineer);
+        await db.Consultations.Where(x => x.Id == id).ExecuteUpdateAsync(set => set
+            .SetProperty(x => x.Status, ConsultationStatus.IN_PROGRESS).SetProperty(x => x.EngineerId, engineerId));
+        await CheckOwnerStatus("IN_PROGRESS");
+        db.Add(new OnlineConsultationReport { ConsultationId = id, EngineerId = engineerId, Revision = 1,
+            Version = 1, Status = OnlineReportStatus.Approved, ContentJson = "{}", CreatedAt = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        await CheckOwnerStatus("COMPLETED");
         await db.Consultations.Where(x => x.Id == nextId)
             .ExecuteUpdateAsync(set => set.SetProperty(x => x.Phone, "legacy"));
         Assert.Equal(body.phone, (await Contact(owner)).GetProperty("phone").GetString());

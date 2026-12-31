@@ -191,7 +191,9 @@ Xem [MF01-UC-029](#uc-029) để kiểm quyền đọc, cursor và retry fronten
 
 ##### Luồng thay thế 01.1 · Khách đã có tài khoản FarmOwner
 
-Khách đăng nhập, mở **Yêu cầu tư vấn** và chọn tạo yêu cầu cho vườn mới. Backend lấy tên và email từ tài khoản, gợi ý số từ hồ sơ hợp lệ đã gắn đúng OwnerId. Khách nhập hoặc sửa số cho riêng yêu cầu mới. Khi gửi, Backend kiểm lại toàn bộ dữ liệu, lưu OwnerId và chuyển khách đến hồ sơ vừa tạo. Thông tin đăng nhập và hồ sơ cũ giữ nguyên.
+Khách đăng nhập, mở **Lịch sử tư vấn** và chọn **Tạo yêu cầu** cho vườn mới. Khách cũng có thể mở biểu mẫu từ **Gửi yêu cầu**. Backend lấy tên và email từ tài khoản, gợi ý số từ hồ sơ hợp lệ đã gắn đúng OwnerId. Khách nhập hoặc sửa số cho riêng yêu cầu mới. Khi gửi, Backend kiểm lại toàn bộ dữ liệu, lưu OwnerId và chuyển khách đến hồ sơ vừa tạo. Thông tin đăng nhập và hồ sơ cũ giữ nguyên.
+
+Danh sách và chi tiết chỉ hiển thị hồ sơ gắn với OwnerId của người xem. NEW, PENDING_ACCEPTANCE và NEEDS_REASSIGNMENT hiển thị **Đang chờ tiếp nhận**. IN_PROGRESS hiển thị **Đang tư vấn** khi công việc còn mở theo OpenConsultations, kể cả khi đang điều chỉnh. Khi công việc đã hoàn tất theo quy tắc của kỹ sư, API của chủ nông trại trả COMPLETED (**Hoàn thành**) mà vẫn giữ trạng thái nội bộ. COMPLETED và CANCELLED lần lượt hiển thị **Hoàn thành** và **Đã hủy**. Đã triển khai trong ConsultationRepository, kiểm thử danh sách và chi tiết trong ConsultationTests.New_garden_consultation_uses_the_authenticated_owner_without_creating_a_farm.
 
 ##### Luồng thay thế 01.2 · Mở biểu mẫu từ trang thiết bị
 
