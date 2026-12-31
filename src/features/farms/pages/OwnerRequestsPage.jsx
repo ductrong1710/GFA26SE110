@@ -1,5 +1,7 @@
+import Breadcrumb from '../../../shared/components/Breadcrumb'
+import RequestHistory from './RequestHistory'
 import { useState } from 'react'
-import { Link, useOutletContext } from 'react-router-dom'
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
 import { SectionCard } from '../../../shared/ui'
 import { RentalSupplementZoneAction } from '../../rentals/components/RentalSupplementZoneAction'
 import { ZoneExpansionFarmAction } from '../../rentals/components/ZoneExpansionFarmAction'
@@ -14,6 +16,8 @@ const types = [
 
 export default function OwnerRequestsPage() {
   const { currentFarm, farmWorkspace: { farms, zones } } = useOutletContext()
+  const [params, setParams] = useSearchParams()
+  const history = params.has('history')
   const [type, setType] = useState('')
   const [farmId, setFarmId] = useState(currentFarm?.id)
   const [zoneId, setZoneId] = useState('')
@@ -21,7 +25,13 @@ export default function OwnerRequestsPage() {
   const options = farm ? zones.filter(item => item.farmId === farm.id) : []
   const zone = options.find(item => item.id === zoneId) ?? (options.length === 1 ? options[0] : null)
   const rental = type === 'equipment' || type === 'expansion'
-  return <SectionCard title="Gửi yêu cầu" description="Chọn loại yêu cầu để mở biểu mẫu phù hợp.">
+  return <>
+    {history && <Breadcrumb parents={[{ to: '/app/requests', label: 'Gửi yêu cầu' }]} current="Lịch sử yêu cầu" />}
+    <SectionCard title={history ? 'Lịch sử yêu cầu' : 'Gửi yêu cầu'} actions={
+    <button className="app-ui-button" type="button" onClick={() => setParams(history ? {} : { history: type || 'incident' })}>
+      {history ? 'Tạo yêu cầu' : 'Lịch sử yêu cầu'}
+    </button>}>
+    {history ? <RequestHistory farms={farms} types={types} /> : (
     <div className="owner-requests">
       <div className="owner-requests__choices">
         {types.map(([key, title, description]) => <button key={key} type="button"
@@ -47,6 +57,6 @@ export default function OwnerRequestsPage() {
       {type === 'expansion' && farm && <ZoneExpansionFarmAction key={farm.id} farmId={farm.id} showEligibility />}
       {type === 'incident' && <Link className="app-ui-button app-ui-button--primary" to="/app/device-incidents/new">Tạo phiếu báo sự cố</Link>}
       {type === 'crop' && <Link className="app-ui-button app-ui-button--primary" to="/app/crop-support">Mở biểu mẫu hỗ trợ cây trồng</Link>}
-    </div>
-  </SectionCard>
+    </div>)}
+  </SectionCard></>
 }

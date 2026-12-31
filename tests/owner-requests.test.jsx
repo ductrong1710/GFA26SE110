@@ -38,3 +38,14 @@ it('explains unavailable expansion and opens the incident and crop forms', async
   fireEvent.click(screen.getByText('Hỗ trợ cây trồng'))
   expect(screen.getByRole('link').getAttribute('href')).toBe('/app/crop-support')
 })
+
+it('opens past request details for all four types', async () => {
+  vi.spyOn(api, 'request').mockResolvedValue({ items: [{ id: 5, farmId: 1, description: 'Mất tín hiệu', status: 'OPEN' }] })
+  vi.spyOn(api, 'get').mockResolvedValue([{ id: 5, farmId: 1, zoneName: 'Khu mới', status: 'Survey' }])
+  openRequests()
+  fireEvent.click(screen.getByRole('button', { name: 'Lịch sử yêu cầu' }))
+  for (const [type, url] of [['incident', 'device-incidents/5'], ['equipment', 'rental-supplements/5'], ['expansion', 'zone-expansions/5'], ['crop', 'crop-support?reportId=5']]) {
+    fireEvent.change(screen.getByLabelText('Loại yêu cầu'), { target: { value: type } })
+    expect((await screen.findByRole('link', { name: /Chi tiết/ })).getAttribute('href')).toBe('/app/' + url)
+  }
+})

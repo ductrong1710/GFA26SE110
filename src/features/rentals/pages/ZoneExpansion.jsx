@@ -1,3 +1,4 @@
+import { useRequestBreadcrumbs } from '../../../shared/hooks/useRequestBreadcrumbs'
 import PaymentStatus from '../../payments/components/PaymentStatus'
 import { useState } from 'react'
 import { farmCrumb, farmListCrumb } from '../../farms/utils/farmNavigation'
@@ -42,6 +43,7 @@ function expansionParents(row, state, can) {
 export default function ZoneExpansionPage() {
   const { id } = useParams()
   const { state } = useLocation()
+  const parents = useRequestBreadcrumbs()
   const { can } = useAuth()
   const admin = can(PERMISSIONS.INSTALLATIONS_REVIEW)
   const path = endpoint + '/' + id
@@ -74,7 +76,7 @@ export default function ZoneExpansionPage() {
     } catch (err) { setError(err.message) }
   }
   return <main className="app-ui">
-    <PageHeader title={'Thuê cho khu vực mới #' + id} breadcrumbs={expansionParents(row, state, can)} />
+    <PageHeader title={'Thuê cho khu vực mới #' + id} breadcrumbs={parents.length > 1 ? parents : expansionParents(row, state, can)} />
     <ApiState vietnamese {...result} />
     {error && <p role="alert">{error}</p>}
     {row && <>

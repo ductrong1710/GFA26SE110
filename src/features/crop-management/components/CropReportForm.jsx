@@ -24,6 +24,7 @@ export default function CropReportForm({ onSaved, busy = false, onBusyChange, in
   const [reading, setReading] = useState(false)
   const [error, setError] = useState('')
   const farms = useApiQuery('crop-farms', signal => listAll('/api/farms', {}, signal))
+  const farm = farms.data?.find(item => item.id === Number(farmId))
   const zones = useApiQuery(`crop-zones:${farmId}`, signal => listAll(`/api/farms/${farmId}/zones`, {}, signal), Boolean(farmId))
   const nodes = useApiQuery(`crop-nodes:${farmId}:${zoneId}`, signal => listAll('/api/sensor-nodes', { farmId: Number(farmId), ...(zoneId ? { zoneId: Number(zoneId) } : {}) }, signal), Boolean(farmId))
   const channels = useApiQuery(`crop-channels:${nodeId}`, signal => listAll(`/api/sensor-nodes/${nodeId}/channels`, {}, signal), Boolean(nodeId))
@@ -34,7 +35,7 @@ export default function CropReportForm({ onSaved, busy = false, onBusyChange, in
   async function submit(event) {
     event.preventDefault(); if (pending || reading || busy) return
     setError('')
-    if (!farms.data?.some(farm => farm.id === Number(farmId) && farm.isActive) || !crop.trim() || !description.trim()) { setError('Chọn nông trại đang hoạt động và mô tả triệu chứng cây trồng.'); return }
+    if (!farm?.isActive || farm.awaitingActivation || !crop.trim() || !description.trim()) { setError('Chọn nông trại đang hoạt động và mô tả triệu chứng cây trồng.'); return }
     if (zoneId && !zones.data?.some(zone => zone.id === Number(zoneId))) { setError('Chọn khu vực thuộc nông trại này.'); return }
     if (!observedAt || !Number.isFinite(new Date(observedAt).getTime())) { setError('Nhập thời điểm quan sát triệu chứng.'); return }
     setPending(true); onBusyChange?.(true)
@@ -49,7 +50,7 @@ export default function CropReportForm({ onSaved, busy = false, onBusyChange, in
     <fieldset disabled={pending || reading || busy} className="management-form"><legend>Triệu chứng cây trồng</legend>
       <ApiState loading={farms.loading} error={farms.error} reload={farms.reload} />
       <label>Nông trại<select required value={farmId} onChange={event => { setFarmId(event.target.value); setZoneId(''); setNodeId(''); setSelected([]); setSeason(null); setSeasonPage(1) }}>
-        <option value="">Chọn nông trại</option>{(farms.data ?? []).filter(farm => farm.isActive).map(farm => <option key={farm.id} value={farm.id}>{farm.name}</option>)}
+        <option value="">Chọn nông trại</option>{(farms.data ?? []).filter(item => item.isActive || item.awaitingActivation).map(farm => <option key={farm.id} value={farm.id}>{farm.name}</option>)}
       </select></label>
       <ApiState loading={zones.loading} error={zones.error} reload={zones.reload} />
       <label>Khu vực<select disabled={!farmId} value={zoneId} onChange={event => { setZoneId(event.target.value); setNodeId(''); setSelected([]); setSeason(null); setSeasonPage(1) }}>
@@ -63,12 +64,12 @@ export default function CropReportForm({ onSaved, busy = false, onBusyChange, in
         {season && !options.some(item => item.id === season.id) && <option value={season.id}>{season.name}</option>}
         {options.map(item => <option key={item.id} value={item.id}>{item.name} ({getStatusLabel(item.status)})</option>)}
       </select></label>
-      <div><button type="button" disabled={seasonPage === 1 || seasons.loading} onClick={() => setSeasonPage(seasonPage - 1)}>Danh sách mùa vụ trước</button>
-        <span> Trang {seasonPage} </span><button type="button" disabled={seasons.loading || seasonPage >= (seasons.data?.pagination?.totalPages ?? 0)} onClick={() => setSeasonPage(seasonPage + 1)}>Danh sách mùa vụ tiếp theo</button></div>
+      {seasons.data?.pagination?.totalPages > 1 && <div><button type="button" disabled={seasonPage === 1 || seasons.loading} onClick={() => setSeasonPage(seasonPage - 1)}>Danh sách mùa vụ trước</button>
+        <span> Trang {seasonPage} </span><button type="button" disabled={seasons.loading || seasonPage >= (seasons.data?.pagination?.totalPages ?? 0)} onClick={() => setSeasonPage(seasonPage + 1)}>Danh sách mùa vụ tiếp theo</button></div>}
       <label>Cây trồng<input required readOnly={Boolean(season)} maxLength={200} value={crop} onChange={event => setCrop(event.target.value)} /></label>
       <label>Thời điểm quan sát (giờ địa phương)<input required type="datetime-local" value={observedAt} onChange={event => setObservedAt(event.target.value)} /></label>
       <label>Triệu chứng<textarea required maxLength={4000} value={description} onChange={event => setDescription(event.target.value)} /></label>
-      <EvidenceImages images={images} onChange={setImages} onBusyChange={value => { setReading(value); onBusyChange?.(value) }} />
+      <EvidenceImages dropzone vietnamese uploadHint="Ảnh tình trạng cây trồng (không bắt buộc)" images={images} onChange={setImages} onBusyChange={value => { setReading(value); onBusyChange?.(value) }} />
       <ApiState loading={nodes.loading} error={nodes.error} reload={nodes.reload} />
       <label>Nút cảm biến liên quan (tùy chọn)<select disabled={!farmId} value={nodeId} onChange={event => setNodeId(event.target.value)}>
         <option value="">Chọn cảm biến</option>{(nodes.data ?? []).map(node => <option key={node.id} value={node.id}>{node.name} ({node.deviceCode})</option>)}
@@ -78,7 +79,8 @@ export default function CropReportForm({ onSaved, busy = false, onBusyChange, in
         disabled={selected.length >= 50 && !selected.some(item => item.id === channel.id)}
         onChange={event => setSelected(event.target.checked ? [...selected, channel] : selected.filter(item => item.id !== channel.id))} />{channel.name || channel.channelCode}</label>)}
       {selected.length > 0 && <p>Kênh đo đính kèm: {selected.map(channel => <button type="button" key={channel.id} onClick={() => setSelected(selected.filter(item => item.id !== channel.id))}>Xóa {channel.name || channel.channelCode}</button>)}</p>}
-      <button type="submit">Gửi báo cáo cây trồng</button>
+      {farm?.awaitingActivation && <p role="status">Hợp đồng chưa kích hoạt. Bạn có thể gửi báo cáo cây trồng sau khi kích hoạt.</p>}
+      <button type="submit" className="app-ui-button app-ui-button--primary" disabled={!farm?.isActive || farm.awaitingActivation}>Gửi báo cáo cây trồng</button>
     </fieldset>{pending && <p role="status">Đang gửi báo cáo…</p>}
   </form></SectionCard>
 }

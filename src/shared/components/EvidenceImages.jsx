@@ -1,3 +1,4 @@
+import '../styles/evidence-upload.css'
 import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon'
 import ManagementDialog from './ManagementDialog'
@@ -9,7 +10,7 @@ const imageTypes = ['image/png', 'image/jpeg']
 export const canPreview = image => imageTypes.includes(image.contentType) && typeof image.dataBase64 === 'string' &&
   image.dataBase64.length <= Math.ceil(maxBytes / 3) * 4 && /^[A-Za-z0-9+/]+={0,2}$/.test(image.dataBase64)
 
-export default function EvidenceImages({ images = [], maxImages = 5, onChange, onBusyChange, vietnamese = false, dropzone = false, uploadHint, allowDownload = false, uploadIcon, inventoryPhoto = false, surveyUpload = false, arrivalUpload = false, validateSelection }) {
+export default function EvidenceImages({ images = [], maxImages = 5, onChange, onBusyChange, vietnamese = false, dropzone = false, uploadHint, allowDownload = false, uploadIcon, inventoryPhoto = false, surveyUpload = false, arrivalUpload = false, validateSelection, allowVideo = false }) {
   const label = (vi, en) => vietnamese ? vi : en
   const [error, setError] = useState('')
   const [preview, setPreview] = useState(null)
@@ -27,8 +28,17 @@ export default function EvidenceImages({ images = [], maxImages = 5, onChange, o
     if (!files.length || reading) return
     setError('')
     if ((replaceIndex == null && images.length + files.length > maxImages) || (replaceIndex != null && files.length !== 1)) { setError(label(`Chọn tối đa ${maxImages} ảnh minh chứng.`, `Chọn tối đa ${maxImages} ảnh minh chứng.`)); return }
+    const video = allowVideo && files.some(file => file.type === 'video/mp4')
+    if (video && (images.length || files.length !== 1 || replaceIndex != null)) {
+      setError('Chọn ảnh hoặc một video MP4. Hãy xóa ảnh trước khi chọn video.')
+      return
+    }
+    if (video && (!files[0].size || files[0].size > 10 * 1024 * 1024)) {
+      setError('Chọn video MP4 có dung lượng tối đa 10 MiB.')
+      return
+    }
     const oversizedFile = files.find(file => file.size > maxBytes)
-    if (oversizedFile) {
+    if (!video && oversizedFile) {
       const message = label(
         `Không thể tải ảnh “${oversizedFile.name}” vì dung lượng vượt quá 2 MiB. Vui lòng chọn ảnh nhẹ hơn.`,
         `Không thể tải lên “${oversizedFile.name}” vì vượt quá 2 MiB. Hãy chọn ảnh nhỏ hơn.`,
@@ -37,7 +47,7 @@ export default function EvidenceImages({ images = [], maxImages = 5, onChange, o
       if (!arrivalUpload) showToast('error', message)
       return
     }
-    if (files.some(file => !imageTypes.includes(file.type) || file.size === 0)) {
+    if (!video && files.some(file => !imageTypes.includes(file.type) || file.size === 0)) {
       if (surveyUpload) {
         setError('Chỉ hỗ trợ ảnh PNG hoặc JPEG có dung lượng lớn hơn 0.')
         return
@@ -57,7 +67,7 @@ export default function EvidenceImages({ images = [], maxImages = 5, onChange, o
           current.readAsDataURL(file)
         })
         if (!active.current) return
-        added.push(dropzone || inventoryPhoto
+        added.push((dropzone && !allowVideo) || inventoryPhoto
           ? { contentType: file.type, dataBase64, fileName: file.name, sizeBytes: file.size }
           : { contentType: file.type, dataBase64 })
       }
@@ -163,11 +173,11 @@ export default function EvidenceImages({ images = [], maxImages = 5, onChange, o
     {onChange && <>
       {dropzone ? <>
         <label className={`evidence-upload${dragging ? ' is-dragging' : ''}${images.length >= maxImages ? ' is-full' : ''}`} onDragEnter={event => { event.preventDefault(); setDragging(true) }} onDragOver={event => event.preventDefault()} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false) }} onDrop={event => { event.preventDefault(); setDragging(false); void addFiles(event.dataTransfer.files) }}>
-          <input className="evidence-upload__input" type="file" accept="image/png,image/jpeg" multiple disabled={reading || images.length >= maxImages} onChange={add} aria-label={label('Chọn ảnh minh chứng', 'Chọn ảnh minh chứng')} />
+          <input className="evidence-upload__input" type="file" accept={allowVideo ? "image/png,image/jpeg,video/mp4" : "image/png,image/jpeg"} multiple disabled={reading || images.length >= maxImages} onChange={add} aria-label={allowVideo ? 'Chọn ảnh hoặc video' : 'Chọn ảnh minh chứng'} />
           {uploadIcon ?? (<span className="evidence-upload__icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></svg></span>)}
-          <strong>{reading ? label('Đang xử lý ảnh…', 'Đang xử lý ảnh…') : images.length >= maxImages ? label('Đã đủ số lượng ảnh tối đa', 'Đã chọn đủ số ảnh tối đa') : label('Thả ảnh vào đây hoặc chọn ảnh', 'Kéo thả hoặc chọn ảnh')}</strong>
+          <strong>{allowVideo ? (reading ? 'Đang xử lý tệp…' : 'Kéo thả hoặc chọn ảnh, video') : reading ? label('Đang xử lý ảnh…', 'Đang xử lý ảnh…') : images.length >= maxImages ? label('Đã đủ số lượng ảnh tối đa', 'Đã chọn đủ số ảnh tối đa') : label('Thả ảnh vào đây hoặc chọn ảnh', 'Kéo thả hoặc chọn ảnh')}</strong>
           <span>{uploadHint ?? label('Cần ít nhất 1 ảnh để bật nút xác nhận đến nơi.', 'Cần ít nhất một ảnh để xác nhận đã đến nơi.')}</span>
-          <small>{label(`PNG hoặc JPEG · tối đa ${maxImages} ảnh · 2 MiB mỗi ảnh`, `PNG hoặc JPEG · Tối đa ${maxImages} ảnh · 2 MiB mỗi ảnh`)}</small>
+          <small>{allowVideo ? "Tối đa 5 ảnh PNG/JPEG, 2 MiB mỗi ảnh hoặc 1 video MP4 tối đa 10 MiB" : label(`PNG hoặc JPEG · tối đa ${maxImages} ảnh · 2 MiB mỗi ảnh`, `PNG hoặc JPEG · Tối đa ${maxImages} ảnh · 2 MiB mỗi ảnh`)}</small>
         </label>
         <div className="evidence-upload__count" aria-live="polite">{label('Đã chọn', 'Đã chọn')} <strong>{images.length}</strong> / {maxImages} {label('ảnh', 'images')}</div>
       </> : <><label>{label('Thêm ảnh minh chứng', 'Thêm ảnh minh chứng')}<input type="file" accept="image/png,image/jpeg" multiple disabled={reading || images.length >= maxImages} onChange={add} /></label>
@@ -187,7 +197,7 @@ export default function EvidenceImages({ images = [], maxImages = 5, onChange, o
             <img src={`data:${image.contentType};base64,${image.dataBase64}`} alt={label(`Ảnh minh chứng ${index + 1}`, `Ảnh minh chứng ${index + 1}`)} style={{ maxWidth: '100%', width: 240, height: 180, objectFit: 'contain' }} /></a>
         : <p>{label('Không có ảnh', 'Không có ảnh')}</p>}
       {onChange && <div className="evidence-upload__actions">
-        {dropzone && <label className="evidence-upload__replace">{label('Thay ảnh', 'Thay thế')}<input type="file" accept="image/png,image/jpeg" disabled={reading} onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void addFiles([file], index) }} /></label>}
+        {dropzone && !allowVideo && <label className="evidence-upload__replace">{label('Thay ảnh', 'Thay thế')}<input type="file" accept="image/png,image/jpeg" disabled={reading} onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void addFiles([file], index) }} /></label>}
         <button type="button" disabled={reading} onClick={() => onChange(images.filter((_, i) => i !== index))}>{dropzone ? label('Xóa', 'Xóa') : label(`Xóa ảnh ${index + 1}`, `Xóa ảnh ${index + 1}`)}</button>
       </div>}
     </figure>)}</div>

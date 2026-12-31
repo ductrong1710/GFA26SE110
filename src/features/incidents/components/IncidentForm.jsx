@@ -53,9 +53,12 @@ export function IncidentForm({ onSaved, draftKey }) {
   const contractId = linkedContract ? String(pinnedContract?.id ?? '') : draft.contractId
   const contract = useApiQuery(`incident-rental:${contractId}`, signal => api.request(`${reportableContractsPath}/${contractId}/devices`, { signal }), !byFarm && Boolean(contractId))
   const farms = useApiQuery('incident-farms', signal => listAll('/api/farms', {}, signal), byFarm)
-  const availableFarms = (farms.data ?? []).filter(farm => farm.isActive && (!linkedMission || farm.id === mission.data?.farm?.id))
+  const availableFarms = (farms.data ?? []).filter(farm => (farm.isActive || farm.awaitingActivation) && (!linkedMission || farm.id === mission.data?.farm?.id))
   const selectedFarm = availableFarms.find(farm => farm.id === (linkedMission ? mission.data?.farm?.id : Number(farmId)))
-  const catalog = useApiQuery('incident-equipment:' + selectedFarm?.id, async signal => {
+  const catalog = useApiQuery('incident-equipment:' + selectedFarm?.id + ':' + selectedFarm?.awaitingActivation, async signal => {
+    if (selectedFarm.awaitingActivation) return (selectedFarm.supportDevices ?? []).map(item => ({
+      ...item, key: 'preview:' + item.setupId, farmName: selectedFarm.name,
+    }))
     const rows = await listAll(reportableContractsPath, {}, signal)
     const results = await Promise.all(rows.filter(row => row.farmId === selectedFarm.id).map(async row => {
       const detail = await api.request(reportableContractsPath + '/' + row.id + '/devices', { signal })
@@ -77,7 +80,7 @@ export function IncidentForm({ onSaved, draftKey }) {
   const sourceReady = simple ? selectedFarm && !farms.error && !zones.loading && !zones.error &&
     (deviceId === 'unknown' || selectedDevice && !catalog.error) : byFarm ? selectedFarm && !farms.error : selectedDevice && !contract.error &&
     !contracts.error && contracts.data?.items.some(row => row.id === Number(contractId))
-  const canSubmit = sourceReady && zoneReady && !missingImages && (!linkedMission || (validMissionId && mission.data && !mission.error))
+  const canSubmit = !selectedFarm?.awaitingActivation && sourceReady && zoneReady && !missingImages && (!linkedMission || (validMissionId && mission.data && !mission.error))
   function changeSource(value) {
     update({ byFarm: value === 'farm', farmId: '', contractId: '', deviceId: '', reportedZoneId: '' })
     if (value === 'farm') farms.reload()
@@ -188,10 +191,11 @@ export function IncidentForm({ onSaved, draftKey }) {
             <label>Thiết bị gặp sự cố<select required value={deviceId} disabled={!selectedFarm || catalog.loading || !zoneReady}
               onChange={event => update({ deviceId: event.target.value })}>
               <option value="">Chọn thiết bị</option>
-              {devices.map(item => <option value={item.key} key={item.key}>{deviceLabel(item)}</option>)}
+              {devices.map(item => <option value={item.key} key={item.key}>{deviceLabel({ ...item, zoneName: item.zoneName ?? availableZones.find(z => z.id === item.zoneId)?.name })}</option>)}
               <option value="unknown">{unidentifiedDevice}</option>
             </select></label>
-            {selectedFarm && catalog.data && !devices.length && <p>Chưa có thiết bị đủ điều kiện trong phạm vi này. Bạn có thể chọn “Chưa xác định thiết bị” để gửi sự cố cho nông trại.</p>}
+            {selectedFarm?.awaitingActivation && <p role="status">Hợp đồng chưa kích hoạt. Bạn có thể xem thiết bị và gửi báo cáo sau khi kích hoạt.</p>}
+            {selectedFarm && !selectedFarm.awaitingActivation && catalog.data && !devices.length && <p>Chưa có thiết bị đủ điều kiện trong phạm vi này. Bạn có thể chọn “Chưa xác định thiết bị” để gửi sự cố cho nông trại.</p>}
           </>}
         </> : <>
           <ApiState vietnamese loading={contracts.loading} error={detailError(contracts.error, 'Không tải được danh sách hợp đồng.')} reload={contracts.reload} />

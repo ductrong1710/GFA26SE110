@@ -220,3 +220,17 @@ test('owner follows up with an optional existing activity and engineer records p
   await vi.waitFor(() => expect(request).toHaveBeenCalledWith('/api/crop-condition-reports/9/referrals', { method: 'POST', body: { expectedRevision: 4, type: 'UAV_VIDEO', content: 'Need field footage', deviceIncidentId: null, images: [] } }))
   expect(request.mock.calls.some(([path]) => path.includes('/missions'))).toBe(false)
 })
+
+test('previews a pending farm and zones without submitting a crop report', async () => {
+  vi.spyOn(api, 'get').mockImplementation(async path => ({ items: path === '/api/farms'
+    ? [{ id: 2, name: 'An Hoa', isActive: false, awaitingActivation: true }]
+    : path.endsWith('/zones') ? [{ id: 21, name: 'Zone A' }] : [], pagination: { totalPages: 1 } }))
+  const request = vi.spyOn(api, 'request').mockResolvedValue({ items: [] })
+  render(<CropReportForm />)
+  await screen.findByText('An Hoa')
+  fireEvent.change(screen.getByLabelText('Nông trại'), { target: { value: '2' } })
+  await screen.findByText('Zone A')
+  expect(screen.getByRole('button', { name: 'Gửi báo cáo cây trồng' }).disabled).toBe(true)
+  fireEvent.submit(screen.getByRole('form'))
+  expect(request.mock.calls.some(([, options]) => options.method === 'POST')).toBe(false)
+})

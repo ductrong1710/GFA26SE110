@@ -1,0 +1,49 @@
+.management-form label.evidence-upload:not(.management-check),
+.evidence-upload {
+  position: relative;
+  box-sizing: border-box;
+  min-height: 168px;
+  padding: 22px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1.5px dashed var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-subtle);
+  color: var(--ui-text);
+  text-align: center;
+  width: 100%;
+  cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease;
+}
+
+.evidence-upload:hover,
+.evidence-upload.is-dragging,
+.evidence-upload:focus-within {
+  border-color: var(--ui-primary);
+  background: color-mix(in srgb, var(--ui-primary), var(--ui-card) 96%);
+}
+
+.evidence-upload.is-full { cursor: default; }
+.evidence-upload__input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
+.evidence-upload__icon { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; background: var(--ui-card); color: var(--ui-primary); }
+.evidence-upload__icon svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.evidence-upload > strong { font-size: 14px; font-weight: 650; }
+.evidence-upload > span:not(.evidence-upload__icon) { color: var(--ui-muted); font-size: 13px; }
+.evidence-upload > small { color: var(--ui-muted); font-size: 12px; }
+.evidence-upload__count { margin-top: 9px; color: var(--ui-muted); font-size: 12px; text-align: right; }
+.evidence-upload__count strong { color: var(--ui-text); font-variant-numeric: tabular-nums; }
+.evidence-upload__previews { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 10px; margin-top: 12px; }
+.evidence-upload__previews figure { min-width: 0; margin: 0; overflow: hidden; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); background: var(--ui-card); }
+.evidence-upload__previews figure > img { display: block; width: 100%; height: 120px; object-fit: cover; background: var(--ui-subtle); }
+.evidence-upload__previews figure > figcaption { display: grid; gap: 2px; padding: 8px 9px 3px; }
+.evidence-upload__previews figure > figcaption strong { overflow: hidden; color: var(--ui-text); font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.evidence-upload__previews figure > figcaption span { color: var(--ui-muted); font-size: 11px; }
+.evidence-upload__actions { display: flex; gap: 12px; padding: 6px 9px 9px; }
+.evidence-upload__actions button,
+.evidence-upload__replace { min-height: 32px; padding: 4px 0; display: inline-flex; align-items: center; border: 0; background: transparent; color: var(--ui-primary); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.evidence-upload__actions button:disabled { opacity: .55; cursor: not-allowed; }
+.evidence-upload__replace { position: relative; overflow: hidden; }
+.evidence-upload__replace input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
