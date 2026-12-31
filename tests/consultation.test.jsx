@@ -626,3 +626,16 @@ it('applies and clears Admin search through the server list query without changi
     expect(screen.getByRole('tab', { name: /^Chờ tiếp nhận/, selected: true })).toBeTruthy()
   })
 })
+
+it.each([true, false])('shows survey contact and respects the reassignment guard (%s)', async canReassign => {
+  const schedule = { kind: 'survey', canReassign, scheduleWarnings: [], scheduleCondition: 'AFFECTED',
+    allowedActions: canReassign ? ['REQUEST_RESCHEDULE', 'REASSIGN'] : ['REQUEST_RESCHEDULE'],
+    blockedReasons: canReassign ? [] : ['NEW_TIME_REQUIRED_FOR_REASSIGNMENT'] }
+  vi.spyOn(api, 'request').mockResolvedValue({ id: 42, status: 'IN_PROGRESS', engineerId: 4, history: [], canAssignNormally: true, schedule })
+  await useAuth.withImplementation(() => ({ user: { id: 1 }, can: () => true }), async () => {
+    renderComponent(<MemoryRouter initialEntries={['/app/consultations/42']}><Routes><Route path="/app/consultations/:id" element={<ConsultationDetailPage />} /></Routes></MemoryRouter>)
+    const panel = within(await screen.findByRole('region', { name: 'Điều phối lịch hẹn' }))
+    expect(panel.getByRole('button', { name: 'Yêu cầu liên hệ khách' })).toBeTruthy()
+    expect(panel.getByRole('button', { name: 'Phân công lại' }).disabled).toBe(!canReassign)
+  })
+})

@@ -31,7 +31,19 @@
   font-size: 14px; font-weight: 600; text-decoration: none;
 }
 .mf-actions button.app-ui-button, .mf-filters button[aria-pressed=true] { background: #146449; color: white; border-color: #146449; }
-.mf-actions .app-ui-button:hover { box-shadow: 0 0 0 2px #d5eade; }
+.mf-actions button.app-ui-button:enabled:is(:hover, :focus-visible),
+.mf-filters button[aria-pressed=true]:hover {
+  background: #10523c;
+  border-color: #10523c;
+  color: #fff;
+}
+.mf-actions button.app-ui-button:disabled {
+  background: #eef2ef;
+  border-color: #d5e0d9;
+  color: #53665c;
+  opacity: 1;
+  cursor: not-allowed;
+}
 .mf-queue .mf-actions { justify-content: flex-end; }
 .mf-queue-heading { font-weight: 600; color: #536b60; }
 .mf-queue-heading span:last-child { text-align: right; }

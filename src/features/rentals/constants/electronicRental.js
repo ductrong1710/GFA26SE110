@@ -16,3 +16,17 @@ export const labels = {
   ACTIVATION_REQUIRED: 'Cần xử lý kích hoạt', ACTIVE: 'Đang hiệu lực', EXPIRED: 'Hết hạn',
   CANCELLED_AWAITING_RETRIEVAL: 'Đã hủy',
 }
+
+export const contractTones = {
+  WAITING_TENANT: 'warning', WAITING_TENANT_REVIEW: 'warning', TENANT_RETURNED: 'danger',
+  WAITING_DOCUMENT: 'warning', WAITING_SIGNATURE: 'warning', WAITING_INSTALLATION: 'warning',
+  INSTALLING: 'info', WAITING_ACCEPTANCE: 'warning', ACCEPTANCE_DISPUTED: 'danger',
+  WAITING_BALANCE: 'warning', ACTIVATION_REQUIRED: 'warning', ACTIVE: 'success',
+  EXPIRED: 'danger', CANCELLED_AWAITING_RETRIEVAL: 'neutral',
+}
+
+export function contractTerm(zones) {
+  const months = zones.map(zone => zone.rentalMonths)
+  return months.length && months.every(value => Number.isInteger(value) && value > 0)
+    ? Math.max(...months) + ' tháng' : '—'
+}

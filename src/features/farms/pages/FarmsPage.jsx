@@ -125,7 +125,7 @@ export default function FarmsPage() {
         </div>
         {farm.boundaryReference && <p className="farm-boundary-note">Ranh giới khảo sát chỉ mang tính tham khảo, chưa được kích hoạt.</p>}
         {can(PERMISSIONS.INCIDENTS_CREATE) && farm.isActive && <Link to={'/app/device-incidents/new?farmId=' + farm.id}>Báo sự cố tại nông trại</Link>}
-        {administrator && farmNodes.length > 0 ? <FarmLiveOverview key={farm.id}
+        {administrator ? <FarmLiveOverview key={farm.id}
           view={operationalView(farm, farmZones, { ...analyticsQuery.data, sensorNodes: farmNodes }, sensors, latestByChannel)}
           query={analyticsQuery} selectedZone={searchParams.has('zoneId') ? String(zone?.id ?? '') : ''}
           onSelect={handleZoneSelect} /> : <div className="farm-monitoring-layout">

@@ -31,8 +31,8 @@ export function installedSensors(nodes, channels = []) {
 }
 
 export function operationalView(farm, zones, catalog, sensors, latest) {
-  const types = new Map(catalog.sensorTypes.map(type => [type.id, type]))
-  const channels = new Map(catalog.sensorChannels.map(channel => [channel.id, channel]))
+  const types = new Map((catalog.sensorTypes ?? []).map(type => [type.id, type]))
+  const channels = new Map((catalog.sensorChannels ?? []).map(channel => [channel.id, channel]))
   const devices = []
   const wiring = []
   const addSensor = (sensor, ids) => {
