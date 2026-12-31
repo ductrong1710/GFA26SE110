@@ -1853,6 +1853,11 @@ public sealed class SiteVisitTests : IAsyncLifetime
             visit.AffectedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync();
         }
+        // Compare the persisted appointment on both sides of reassignment (PostgreSQL stores microseconds).
+        var fixtureAppointment = visit.ProposedAt;
+        await db.Entry(visit).ReloadAsync();
+        Assert.Equal(fixtureAppointment!.Value.UtcTicks / 10, visit.ProposedAt!.Value.UtcTicks / 10);
+        var originalAppointment = visit.ProposedAt;
         var input = new { engineerId = await ConsultationTestAssignment.EngineerIdAsync(next),
             expectedEngineerId = await ConsultationTestAssignment.EngineerIdAsync(engineer),
             expectedScheduleRevision = 1, expectedEventId = 0, replacementReason = "Điều phối trước khi liên hệ",
@@ -1884,7 +1889,7 @@ public sealed class SiteVisitTests : IAsyncLifetime
         }
         await Expect(HttpStatusCode.Forbidden, engineer.PostAsJsonAsync($"/api/mf01/schedules/survey/{id}/confirm",
             new { expectedRevision = 1, expectedEventId = 0, outcome = "DECLINED", note = "Phiên cũ" }));
-        Assert.Equal(visit.ProposedAt, (await db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>().AsNoTracking()
+        Assert.Equal(originalAppointment, (await db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>().AsNoTracking()
             .SingleAsync(p => p.ConsultationId == id)).ProposedAt);
     }
 

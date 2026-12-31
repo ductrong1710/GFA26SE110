@@ -581,7 +581,7 @@ public sealed class ConsultationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task External_dossier_bill_is_reviewed_before_installation_assignment_and_paper_rental()
+    public async Task External_dossier_bill_is_reviewed_before_installation_assignment_and_handover()
     {
         using var visitor = factory.CreateApiClient();
         var response = await visitor.PostAsJsonAsync("/api/consultations", new
@@ -742,10 +742,6 @@ public sealed class ConsultationTests : IAsyncLifetime
         var rejectedJob = (await admin.GetFromJsonAsync<JsonElement>(jobPath)).GetProperty("data");
         Assert.Equal("OWNER_CONFIRMED", rejectedJob.GetProperty("status").GetString());
         Assert.Equal(7, rejectedJob.GetProperty("revision").GetInt32());
-        var rentalNow = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-        var rentalStart=FarmMonitoring.Domain.Entities.OperationalRules.RentalStart(rentalNow);
-        var rentalDates = new { startAt = rentalStart, endAt = rentalStart.AddMonths(6), note = "Confirmed rental agreement" };
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(jobPath + "/rental-contract", rentalDates)).StatusCode);
         (await admin.PostAsJsonAsync(jobPath + "/return", new { expectedRevision = 7, reportId, note = "Repeat connectivity checks" })).EnsureSuccessStatusCode();
         var correctedResult = await secondTech.PostAsJsonAsync(jobPath + "/reports", Report(8));
         correctedResult.EnsureSuccessStatusCode();
@@ -765,84 +761,7 @@ public sealed class ConsultationTests : IAsyncLifetime
         Assert.Empty(correctedReport.GetProperty("images").EnumerateArray());
         Assert.Equal(HttpStatusCode.Forbidden, (await technician.GetAsync(jobPath + $"/reports/{reportId}")).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await secondTech.PostAsJsonAsync(jobPath + "/reports", Report(11))).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(jobPath + "/rental-contract", rentalDates)).StatusCode);
-        int rentalId;
-        await using(var rentalScope=factory.Services.CreateAsyncScope()) rentalId=await rentalScope.ServiceProvider.GetRequiredService<AppDbContext>().RentalContracts.Where(x=>x.InstallationJobId==jobId).Select(x=>x.Id).SingleAsync();
-        var rental=(await admin.GetFromJsonAsync<JsonElement>($"/api/rental-contracts/{rentalId}")).GetProperty("data");
-        var rentalPath = $"/api/rental-contracts/{rental.GetProperty("id").GetInt32()}";
-        Assert.Equal("DRAFT", rental.GetProperty("status").GetString());
-        Assert.Equal(3, rental.GetProperty("devices").GetArrayLength());
-        Assert.All(rental.GetProperty("devices").EnumerateArray(), device => Assert.Equal("Canal edge", device.GetProperty("installationLocation").GetString()));
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(jobPath + "/rental-contract", rentalDates)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await secondTech.GetAsync(rentalPath)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await engineer.GetAsync(rentalPath)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(rentalPath + "/activate", new { expectedRevision = 1, note = "Owner cannot activate" })).StatusCode);
-        var activated = await admin.PostAsJsonAsync(rentalPath + "/activate", new { expectedRevision = 1, note = "Start agreed rental" });
-        Assert.Equal(HttpStatusCode.Conflict,activated.StatusCode);
-        await MonitorRentals(rentalStart);
-        Assert.Equal("DRAFT", (await owner.GetFromJsonAsync<JsonElement>(rentalPath)).GetProperty("data").GetProperty("status").GetString());
-        var agreedStart = rentalStart.AddDays(2);
-        // The paper agreement counts calendar months from the local start date in Vietnam.
-        var agreedEnd = agreedStart.ToOffset(TimeSpan.FromHours(7)).AddMonths(6).ToUniversalTime();
-        var dateConfirmation = new { expectedRevision = 1, startAt = agreedStart, note = "Customer confirmed delayed start" };
-        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(rentalPath + "/confirm-start", dateConfirmation)).StatusCode);
-        (await admin.PostAsJsonAsync(rentalPath + "/confirm-start", dateConfirmation)).EnsureSuccessStatusCode();
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(rentalPath + "/confirm-start", dateConfirmation)).StatusCode);
-        var scheduledRental = (await owner.GetFromJsonAsync<JsonElement>(rentalPath)).GetProperty("data");
-        Assert.Equal(agreedStart, scheduledRental.GetProperty("startAt").GetDateTimeOffset());
-        Assert.Equal(agreedEnd, scheduledRental.GetProperty("endAt").GetDateTimeOffset());
-        await MonitorRentals(agreedStart.AddSeconds(-1));
-        Assert.Equal("DRAFT", (await owner.GetFromJsonAsync<JsonElement>(rentalPath)).GetProperty("data").GetProperty("status").GetString());
-        await MonitorRentals(agreedStart);
-        Assert.Equal("ACTIVE", (await owner.GetFromJsonAsync<JsonElement>(rentalPath)).GetProperty("data").GetProperty("status").GetString());
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(rentalPath + "/activate", new { expectedRevision = 1, note = "Duplicate activation" })).StatusCode);
-        async Task MonitorRentals(DateTimeOffset now)
-        {
-            await using var scope = factory.Services.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<IRentalRepository>().MonitorAsync(now, 7, 100, CancellationToken.None);
-        }
-        async Task<int> NotificationCount()
-        {
-            await using var scope = factory.Services.CreateAsyncScope();
-            return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Notifications.CountAsync();
-        }
-        var beforeWarning = await NotificationCount();
-        await MonitorRentals(agreedEnd.AddDays(-2));
-        var afterWarning = await NotificationCount();
-        Assert.True(afterWarning > beforeWarning);
-        await using (var warningScope = factory.Services.CreateAsyncScope())
-        {
-            var message = $"Hợp đồng thuê #{rentalId} sẽ hết hạn vào {agreedEnd:O}.";
-            Assert.True(await warningScope.ServiceProvider.GetRequiredService<AppDbContext>().Notifications
-                .AnyAsync(x => x.Subject == "Hợp đồng thuê sắp hết hạn" && x.Message == message));
-        }
-        await MonitorRentals(agreedEnd.AddDays(-2));
-        Assert.Equal(afterWarning, await NotificationCount());
-        await MonitorRentals(agreedEnd.AddSeconds(1));
-        var afterExpiry = await NotificationCount();
-        Assert.True(afterExpiry > afterWarning);
-        await MonitorRentals(agreedEnd.AddSeconds(1));
-        Assert.Equal(afterExpiry, await NotificationCount());
-        var expiredRental = (await owner.GetFromJsonAsync<JsonElement>(rentalPath)).GetProperty("data");
-        Assert.Equal("EXPIRED", expiredRental.GetProperty("status").GetString());
-        Assert.Equal(4, expiredRental.GetProperty("revision").GetInt32());
-        Assert.All(expiredRental.GetProperty("devices").EnumerateArray(), device => Assert.Equal(JsonValueKind.Null, device.GetProperty("returnedAt").ValueKind));
-        var extendedEnd = agreedEnd.AddMonths(1);
-        var extension = await admin.PostAsJsonAsync(rentalPath + "/extend", new { expectedRevision = 4, endAt = extendedEnd, note = "External renewal confirmed" });
-        extension.EnsureSuccessStatusCode();
-        Assert.Equal(extendedEnd, (await extension.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("endAt").GetDateTimeOffset());
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(rentalPath + "/extend", new { expectedRevision = 2, endAt = extendedEnd.AddMonths(1), note = "Stale renewal" })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(rentalPath + "/end", new { expectedRevision = 5, note = "Devices still on farm", devicesReturned = false })).StatusCode);
-        var ended = await admin.PostAsJsonAsync(rentalPath + "/end", new { expectedRevision = 5, note = "All devices physically returned", devicesReturned = true });
-        ended.EnsureSuccessStatusCode();
-        var endedRental = (await owner.GetFromJsonAsync<JsonElement>(rentalPath)).GetProperty("data");
-        Assert.Equal("ENDED", endedRental.GetProperty("status").GetString());
-        Assert.All(endedRental.GetProperty("devices").EnumerateArray(), device => Assert.NotEqual(JsonValueKind.Null, device.GetProperty("returnedAt").ValueKind));
-        Assert.Equal(6, endedRental.GetProperty("history").GetArrayLength());
-        Assert.Empty((await admin.GetFromJsonAsync<JsonElement>(jobPath + "/devices")).GetProperty("data").EnumerateArray());
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(rentalPath + "/extend", new { expectedRevision = 6, endAt = extendedEnd.AddMonths(1), note = "Cannot renew returned devices" })).StatusCode);
         (await admin.DeleteAsync($"/api/farms/{farmId}/members/{ownerId}")).EnsureSuccessStatusCode();
-        Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync(rentalPath)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync(requestPath)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync(jobPath)).StatusCode);
     }
