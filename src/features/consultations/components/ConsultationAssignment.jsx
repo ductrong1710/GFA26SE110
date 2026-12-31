@@ -135,15 +135,20 @@ export function AssignmentRequestDialog({ id, end, requestId, onSaved, onClose, 
   }
 
   const description = review ? 'Xác nhận kết thúc hồ sơ tư vấn vì khách hàng không còn nhu cầu thuê thiết bị.'
-    : end ? 'Khách hàng không còn nhu cầu thuê thiết bị. Vui lòng cung cấp lý do để quản trị viên xem xét kết thúc hồ sơ.' : undefined
-  return <ManagementDialog title={title} description={description} closeLabel="Đóng hộp thoại" closeDisabled={pending}
+    : end ? 'Gửi quản trị viên xem xét kết thúc tư vấn khi khách hàng không còn nhu cầu.'
+      : 'Khi quản trị viên duyệt, hồ sơ sẽ chuyển về danh sách chờ phân công cho kỹ sư khác.'
+  return <ManagementDialog title={title} className="consultation-request-dialog"
+    description={'Hồ sơ tư vấn #' + id} closeLabel="Đóng hộp thoại" closeDisabled={pending}
     onClose={() => { if (!busy.current) onClose() }} initialFocusRef={reasonField} fallbackFocusRef={fallbackFocusRef}>
     <form className="management-form" onSubmit={save}>
-      {!review && <label>{end ? 'Lý do kết thúc tư vấn' : 'Lý do xin trả hồ sơ'}
-        <textarea required maxLength={1000} value={reason} ref={reasonField} disabled={pending}
-          placeholder={end ? 'Nhập lý do khách hàng không tiếp tục thuê thiết bị...' : undefined}
+      <p className="consultation-request-note">{description}</p>
+      {!review && <div className="consultation-request-reason">
+        <label htmlFor="consultation-request-reason">{end ? 'Lý do kết thúc tư vấn' : 'Lý do xin trả hồ sơ'} <span aria-hidden="true">*</span></label>
+        <textarea id="consultation-request-reason" rows={5} required maxLength={1000} value={reason} ref={reasonField} disabled={pending}
+          placeholder={end ? 'Nhập lý do khách hàng không tiếp tục tư vấn…' : 'Nhập lý do bạn không thể tiếp tục phụ trách hồ sơ…'}
           onChange={event => setReason(event.target.value)} />
-      </label>}
+        <small>{reason.length}/1000 ký tự</small>
+      </div>}
       {error && <p role="alert">{error}</p>}
       <footer className="management-row-actions">
         <button type="button" className="app-ui-button" disabled={pending} onClick={onClose}>Hủy</button>

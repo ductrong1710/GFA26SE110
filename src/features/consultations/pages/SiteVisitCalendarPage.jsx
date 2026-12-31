@@ -1,7 +1,7 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import PaymentStatus from '../../payments/components/PaymentStatus'
 import { useState } from 'react'
 import { Calendar, ConfigProvider } from 'antd'
-import { Link } from 'react-router-dom'
 import Breadcrumb from '../../../shared/components/Breadcrumb'
 import ApiState from '../../../shared/components/ApiState'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
@@ -49,10 +49,12 @@ export default function SiteVisitCalendarPage() {
   const query = useApiQuery('site-visit-calendar:' + month, signal =>
     api.request(`/api/consultations/site-visit-calendar?year=${year}&month=${monthNumber}`, { signal }), true, 15000)
 
-  const visits = (query.data ?? []).map(visit => ({
-    ...visit, firstDay: dateKey.format(new Date(visit.start)), lastDay: dateKey.format(new Date(visit.end)),
-  }))
-  const forDay = day => visits.filter(visit => visit.firstDay <= day && visit.lastDay >= day)
+  const byDay = new Map()
+  for (const visit of query.data ?? []) {
+    const key = dateKey.format(new Date(visit.appointment ?? visit.start))
+    if (!byDay.has(key)) byDay.set(key, [])
+    byDay.get(key).push(visit)
+  }
   const select = day => {
     setSelectedDay(day.format('YYYY-MM-DD'))
     setMonth(day.format('YYYY-MM'))
@@ -67,8 +69,8 @@ export default function SiteVisitCalendarPage() {
         select(day)
         if (source === 'date') {
           const key = day.format('YYYY-MM-DD')
-          const visitsOnDay = forDay(key)
-          if (visitsOnDay.length) setOpenedDay({ key, visits: visitsOnDay })
+          const visitsOnDay = byDay.get(key)
+          if (visitsOnDay?.length) setOpenedDay({ key, visits: visitsOnDay })
         }
       }} onPanelChange={select}
         headerRender={({ value, onChange }) => <header className="site-visit-calendar__header">
@@ -81,15 +83,24 @@ export default function SiteVisitCalendarPage() {
           <button type="button" aria-label="Tháng sau" title="Tháng sau" onClick={() => onChange(value.add(1, 'month'))}>›</button>
           </div>
         </header>}
-        fullCellRender={(value, info) => info.type === 'date'
-          ? <button type="button" className="site-visit-calendar__day" data-outside={value.format('YYYY-MM') !== month}
-              data-selected={value.format('YYYY-MM-DD') === selectedDay}>
-              <span>{value.date()}</span>
-              {forDay(value.format('YYYY-MM-DD')).length > 0 && <span className="site-visit-calendar__visit">Khảo sát</span>}
-            </button>
-          : info.originNode}
+        fullCellRender={(value, info) => {
+          if (info.type !== 'date') return info.originNode
+          const key = value.format('YYYY-MM-DD')
+          const visits = byDay.get(key)
+          const affected = visits?.some(visit => visit.status === 'AFFECTED')
+          const label = affected ? 'Bị ảnh hưởng' : 'Khảo sát'
+          return <button type="button" className="site-visit-calendar__day" data-outside={value.format('YYYY-MM') !== month}
+            aria-label={visits ? value.date() + ' ' + label : undefined}
+            data-selected={key === selectedDay} data-affected={affected}>
+            <span>{value.date()}</span>
+            {visits && <span className="site-visit-calendar__visit"><span>{label}</span></span>}
+          </button>
+        }}
       />
     </ConfigProvider>
+    <div className="site-visit-calendar__legend" aria-hidden="true">
+      <span>● Khảo sát</span><span>! Bị ảnh hưởng</span>
+    </div>
     </section>
     {openedDay && <ManagementDialog className="site-visit-dialog" title="Chi tiết lịch công tác"
       description={`Ngày ${displayDay(openedDay.key)}`} onClose={() => setOpenedDay(null)}>
@@ -110,8 +121,7 @@ export default function SiteVisitCalendarPage() {
             <div><dt>Địa chỉ nông trại</dt><dd>{visit.address || '—'}</dd></div>
           </dl>
           <footer>
-            <button type="button" className="app-ui-button" onClick={() => setOpenedDay(null)}>Đóng</button>
-            <Link className="app-ui-button app-ui-button--primary" to={`/app/consultations/${visit.consultationId}`}>Xem chi tiết hồ sơ tư vấn →</Link>
+            <DetailAction aria-label="Chi tiết hồ sơ tư vấn" to={`/app/consultations/${visit.consultationId}`} />
           </footer>
         </article>)}
       </div>

@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import { AllocationTable } from '../components/AllocationPanel'
 import { useState } from 'react'
 import { Collapse, Table, Tabs, Tag } from 'antd'
@@ -55,8 +56,8 @@ export default function StockRequestsPage() {
         { key: 'mainCount', header: 'Thiết bị chính', align: 'end' }, { key: 'spareCount', header: 'Dự phòng', align: 'end' },
         { key: 'submittedAt', header: 'Thời điểm gửi', render: time },
         { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={stockReportLabels[value]} /> },
-        { key: 'action', header: 'Thao tác', render: (_, row) => <Link className="app-ui-button"
-          to={location(route + '/' + row.id, params)}>Xem chi tiết</Link> },
+        { key: 'action', header: 'Thao tác', render: (_, row) => <DetailAction
+          to={location(route + '/' + row.id, params)} /> },
       ]} footer={pagination?.totalItems > 0 && <TablePagination page={page} totalPages={pagination.totalPages}
         totalItems={pagination.totalItems} pageSize={pagination.pageSize} onPageChange={next => setParams({ page: next })} />} />
     </>}

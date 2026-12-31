@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import { useState } from 'react'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
@@ -73,7 +74,7 @@ export default function SettingsPage() {
     { key: 'published', header: 'Trạng thái', render: (_, entry) => <span className={`content-table-status ${entry.published ? 'is-published' : 'is-draft'}`}>
       {entry.published ? 'Đang hiển thị' : 'Đã ẩn'}</span> },
     { key: 'actions', header: 'Thao tác', render: (_, entry) => <div className="content-table-actions">
-      <button className="app-ui-button" type="button" onClick={() => openDetails(entry)}>Xem chi tiết</button>
+      <DetailAction onClick={() => openDetails(entry)} />
     </div> },
   ]
   async function publish(entry) {

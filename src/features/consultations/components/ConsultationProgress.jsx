@@ -1,29 +1,21 @@
-import { useRef } from 'react'
+import { Dropdown } from 'antd'
 import Icon from '../../../shared/components/Icon'
 
+const toolIcons = { return: 'swap', end: 'close', farm: 'mapPin' }
+
 export function ConsultationTools({ tools, activeTool, onSelect }) {
-  const details = useRef(null)
-  const trigger = useRef(null)
-  function select(value) {
-    details.current.open = false
-    trigger.current.focus()
-    onSelect(value)
-  }
-  return <details className="consultation-more" ref={details} onBlur={event => {
-    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
-  }} onKeyDown={event => {
-    if (event.key === 'Escape' && details.current.open) {
-      event.preventDefault()
-      details.current.open = false
-      trigger.current.focus()
-    }
-  }}>
-    <summary className="app-ui-button" ref={trigger}><Icon name="more" size={16} /> Thao tác khác</summary>
-    <ul>{tools.map(option => <li key={option.value}>
-      <button type="button" onClick={() => select(activeTool === option.value ? '' : option.value)}
-        aria-pressed={activeTool === option.value}>{option.label}</button>
-    </li>)}</ul>
-  </details>
+  const items = tools.map(({ value, label }) => ({
+    key: value,
+    label,
+    icon: <Icon name={toolIcons[value]} size={17} />,
+    danger: value === 'end',
+  }))
+  return <Dropdown trigger={['click']} placement="bottomRight" classNames={{ root: 'consultation-tool-menu' }}
+    menu={{ items, onClick: ({ key }) => onSelect(activeTool === key ? '' : key) }}>
+    <button type="button" className="app-ui-button consultation-more" aria-haspopup="menu">
+      <Icon name="more" size={16} /> Thao tác khác <Icon name="down" size={14} />
+    </button>
+  </Dropdown>
 }
 
 const consultationPhases = ['Phân công', 'Tư vấn', 'Khảo sát', 'Phương án', 'Hồ sơ lắp đặt']

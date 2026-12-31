@@ -1,3 +1,5 @@
+import { useAuth } from '../../../app/providers/AuthContext'
+import { ROLES } from '../../../app/config/roles'
 import { Button, ConfigProvider, Drawer, Flex, Layout, Menu } from 'antd'
 import { Link, useHref, useLinkClickHandler, useLocation, useNavigate } from 'react-router-dom'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -48,8 +50,10 @@ export default function SiteHeader({ homepage = false }) {
     ?? (homepage ? links[0].href : /^\/thiet-bi(?:\/|$)/.test(pathname) ? '#rental' : undefined)
   const linkHref = href => !homepage && href.startsWith('#') ? '/' + href : href
   const currentItem = href => href === selectedHref ? (href === pathname ? 'page' : 'location') : undefined
-  const loginHref = useHref('/dang-nhap')
-  const openLogin = useLinkClickHandler('/dang-nhap')
+  const owner = useAuth().activeRole === ROLES.FARM_OWNER
+  const accountPath = owner ? '/app/my-consultations' : '/dang-nhap'
+  const accountHref = useHref(accountPath)
+  const openAccount = useLinkClickHandler(accountPath)
   const navigate = useNavigate()
   const closeMenu = () => setOpen(false)
 
@@ -137,7 +141,7 @@ export default function SiteHeader({ homepage = false }) {
             {links.map(({ href, label }) => <Link key={href} to={linkHref(href)} aria-current={currentItem(href)}>{label}</Link>)}
           </Flex>
           <Flex align="center" gap={8}>
-            <Button className="public-header-login" shape="round" href={loginHref} onClick={openLogin}>Đăng nhập</Button>
+            <Button className="public-header-login" shape="round" href={accountHref} onClick={openAccount}>{owner ? 'Lịch sử tư vấn' : 'Đăng nhập'}</Button>
             <Button className="public-header-toggle" shape="circle" icon={<Icon name="menu" />} aria-label="Mở menu" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} />
           </Flex>
         </Flex>

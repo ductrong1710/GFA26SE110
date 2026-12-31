@@ -156,7 +156,7 @@ for (const width of [1440, 768, 390]) {
     await expect(edit.getByText('Phiên bản thiết bị đã thay đổi.', { exact: true })).toBeVisible()
     await edit.screenshot({ path: info.outputPath('edit-incompatible-' + width + '.png') })
     await edit.getByRole('button', { name: 'Hủy', exact: true }).click()
-    await page.getByRole('link', { name: 'Xem chi tiết', exact: true }).click()
+    await page.getByRole('link', { name: 'Chi tiết', exact: true }).click()
     await page.getByRole('button', { name: 'Nhập thêm thiết bị', exact: true }).click()
     const serial = page.getByRole('dialog', { name: 'Nhập thêm thiết bị' })
     await expect(serial.getByLabel('Trình điều khiển IoT tương thích')).toHaveCount(0)

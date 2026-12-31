@@ -1,3 +1,4 @@
+import SurveyVerificationsPage from '../src/features/installations/pages/SurveyVerificationsPage'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -366,4 +367,38 @@ it('keeps the return trip actionable while the customer is reviewing, without su
   fireEvent.click(summary.getByRole('button', { name: 'Bắt đầu quay về' }))
   expect(await screen.findByRole('dialog')).toBeTruthy()
   expect(request.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true)
+})
+
+it('shows the submitted survey comparison without editing or loading the field workspace', async () => {
+  const job = { id: 2, technicianId: 12, status: 'APPROVED', lines: [], history: [],
+    acceptanceDeadlineAt: '2026-12-01T02:00Z', surveyVerification: { reportId: 5,
+      checks: [{ id: 'a', scope: 'Zone A', title: 'Địa hình', surveyValue: 'Đất dốc' }],
+      results: [{ id: 'a', actual: 'Bằng phẳng', outcome: 'DIFFERENT', impact: 'NONE' }] } }
+  const request = vi.spyOn(api, 'request').mockResolvedValue(job)
+  render(<MemoryRouter initialEntries={['/app/survey-verifications/2']}><Routes>
+    <Route path="/app/survey-verifications/:jobId" element={<SurveyVerificationsPage />} />
+  </Routes></MemoryRouter>)
+  const table = within(await screen.findByRole('table', { name: 'Thông tin cần xác minh' }))
+  expect(table.getByText('Đất dốc')).toBeTruthy()
+  expect(table.getByText('Bằng phẳng')).toBeTruthy()
+  expect(table.queryByRole('button')).toBeNull()
+  expect(request.mock.calls[0][0]).toBe('/api/installation-jobs/survey-verifications/2')
+  expect(request.mock.calls.some(([path]) => path.includes('/field'))).toBe(false)
+})
+
+it('opens a pending verification without inventing a submission date and retains the list filters', async () => {
+  const row = { id: 1, consultationId: 2, customerName: 'Ngọc', farmName: 'Vườn điều', submittedAt: null }
+  const path = '/app/survey-verifications'
+  const request = vi.spyOn(api, 'request').mockResolvedValueOnce({ items: [row] })
+    .mockResolvedValueOnce({ farmName: row.farmName, surveyVerification: null })
+  render(<MemoryRouter initialEntries={[path + '?page=2&search=abc']}><Routes>
+    <Route path={path} element={<SurveyVerificationsPage />} />
+    <Route path={path + '/:jobId'} element={<SurveyVerificationsPage />} />
+  </Routes></MemoryRouter>)
+  await screen.findByText('Chưa gửi')
+  fireEvent.click(screen.getByRole('link', { name: 'Chi tiết' }))
+  await screen.findByText(/Kỹ thuật viên chưa gửi báo cáo/)
+  expect(screen.getByText('Chi tiết xác minh hồ sơ #2')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Kết quả xác minh' }).getAttribute('href')).toBe(path + '?page=2&search=abc')
+  expect(request.mock.calls[1][0]).toBe('/api/installation-jobs/survey-verifications/1')
 })

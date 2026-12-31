@@ -47,7 +47,6 @@
 .farms-page .app-ui-data-table tr[data-clickable] { cursor: pointer; }
 .farms-page .farm-table-name { color: var(--ui-primary); font-weight: 650; }
 .farms-page .app-ui-data-table td { vertical-align: middle; }
-.farms-page .farm-table-view-button { min-height: 34px; padding: 6px 11px; white-space: nowrap; }
 .farm-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: var(--farm-detail-gap); }
 .farm-summary-grid > div { min-width: 0; display: grid; gap: 4px; padding: 11px 13px; border: 1px solid var(--ui-border); border-radius: 9px; background: var(--ui-surface-muted, #f7faf8); }
 .farm-summary-grid span { color: var(--ui-muted); font-size: 12px; }

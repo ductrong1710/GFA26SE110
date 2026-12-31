@@ -209,7 +209,7 @@ it('offers approval evidence in the report dialog and keeps the return reason vi
   const report = { ...visit.current, reviewStatus: 'PENDING', gardenAddress: 'Vườn thử nghiệm', changeReason: 'Cần khảo sát trực tiếp' }
   const { rerender } = render(<SiteVisitPanel consultationId={8} visit={{ ...visit, current: report }} admin />)
   expect(screen.queryByText(report.gardenAddress)).toBeNull()
-  expect(screen.getByRole('button', { name: 'Xem chi tiết báo cáo' }).getAttribute('aria-haspopup')).toBe('dialog')
+  expect(screen.getByRole('button', { name: 'Chi tiết báo cáo' }).getAttribute('aria-haspopup')).toBe('dialog')
   expect(screen.getByText(report.changeReason)).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Duyệt báo giá' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Từ chối' }).getAttribute('aria-haspopup')).toBe('dialog')

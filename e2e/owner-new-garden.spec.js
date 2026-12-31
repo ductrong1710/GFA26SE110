@@ -36,7 +36,7 @@ test('FarmOwner submits and revisits a new garden while Admin and AE keep their 
   const formPath = '/app/my-consultations/new'
   const view = await openAs(owner.session, '/app/my-consultations', { width: 390, height: 844 })
   await expect(view.getByText('Bạn chưa gửi yêu cầu tư vấn nào')).toBeVisible()
-  await view.getByRole('link', { name: 'Tạo yêu cầu tư vấn cho vườn mới' }).click()
+  await view.getByRole('link', { name: 'Tạo yêu cầu', exact: true }).click()
   await expect(view).toHaveURL(new RegExp(formPath + '$'))
   await expect(view.getByLabel('Họ tên')).toHaveValue('Chủ vườn kiểm thử')
   await expect(view.getByLabel('Email')).toHaveValue('garden-owner@example.test')
@@ -53,7 +53,7 @@ test('FarmOwner submits and revisits a new garden while Admin and AE keep their 
     const response = await submission
     expect(response.status()).toBe(201)
     const id = (await response.json()).data.id
-    await expect(view.getByRole('heading', { name: 'Yêu cầu #' + id })).toBeVisible()
+    await expect(view.getByText('Chi tiết tư vấn #' + id, { exact: true })).toBeVisible()
     await expect(view.getByText(farm, { exact: true })).toBeVisible()
     return id
   }
@@ -88,7 +88,7 @@ test('FarmOwner submits and revisits a new garden while Admin and AE keep their 
   const results = adminView.getByRole('table', { name: 'Yêu cầu tư vấn', exact: true })
   await expect(results.locator('tbody tr')).toHaveCount(1)
   const requestedGarden = results.getByRole('row').filter({ has: adminView.getByRole('cell', { name: '#' + second, exact: true }) })
-  await expect(requestedGarden.getByText('Khách hàng hiện hữu', { exact: true })).toBeVisible()
+  await expect(requestedGarden.getByText('Chủ vườn kiểm thử', { exact: true })).toBeVisible()
   await requestedGarden.getByRole('link', { name: 'Chi tiết', exact: true }).click()
   await expect(adminView.getByRole('button', { name: 'Phân công AE', exact: true })).toBeVisible()
   await adminView.getByRole('button', { name: 'Tổng quan hồ sơ', exact: true }).click()

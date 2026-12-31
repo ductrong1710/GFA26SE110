@@ -4,16 +4,17 @@ import { ROLES } from './roles.js'
 export const navigation = [
   { path: '/app/dashboard', label: 'Tổng quan', icon: 'grid', group: 'Workspace', permissions: [P.DASHBOARD_VIEW] },
   { path: '/app/payments', label: 'Quản lý thanh toán', icon: 'report', group: 'Workspace', permissions: [P.USERS_MANAGE] },
+  { path: '/app/requests', label: 'Gửi yêu cầu', icon: 'clipboardList', group: 'Workspace', permissions: [P.OWNER_REQUESTS] },
   { path: '/app/uav-services', label: 'Dịch vụ UAV', icon: 'drone', group: 'Operations', permissions: [P.UAV_SERVICES_VIEW] },
   { path: '/app/consultations', label: 'Tư vấn', icon: 'users', group: 'Workspace', permissions: [P.CONSULTATIONS_VIEW] },
-  { path: '/app/my-consultations', label: 'Yêu cầu tư vấn', icon: 'users', group: 'Workspace', permissions: [P.CONSULTATIONS_OWN] },
+  { path: '/app/my-consultations', label: 'Lịch sử tư vấn', icon: 'users', group: 'Workspace', permissions: [P.CONSULTATIONS_OWN] },
   { path: '/app/site-visit-calendar', label: 'Lịch công tác', icon: 'route', group: 'Workspace', permissions: [P.SITE_VISIT_CALENDAR] },
+  { path: '/app/survey-verifications', label: 'Kết quả xác minh', icon: 'report', group: 'Workspace', permissions: [P.SURVEY_VERIFICATIONS] },
   { path: '/app/installation-requests', label: 'Yêu cầu lắp đặt', icon: 'mission', group: 'Operations', permissions: [P.INSTALLATIONS_VIEW] },
   { path: '/app/installation-jobs', label: 'Công việc lắp đặt', icon: 'mission', group: 'Operations', permissions: [P.INSTALLATION_JOBS_VIEW] },
   { path: '/app/rental-retrievals', label: 'Thu hồi thiết bị', icon: 'route', group: 'Operations', permissions: [P.RENTAL_RETRIEVALS] },
   { path: '/app/rental-contracts', label: 'Hợp đồng thuê', icon: 'report', group: 'Operations', permissions: [P.RENTALS_VIEW] },
   { path: '/app/rental-supplements', label: 'Thuê bổ sung thiết bị', icon: 'report', group: 'Operations', permissions: [P.RENTAL_SUPPLEMENTS] },
-  { path: '/app/crop-conversions', label: 'Chuyển đổi cây trồng', icon: 'report', group: 'Operations', permissions: [P.RENTAL_SUPPLEMENTS] },
   { path: '/app/service-jobs', label: 'Công việc dịch vụ', icon: 'devices', group: 'Operations', permissions: [P.SERVICE_JOBS_VIEW] },
   { path: '/app/maintenance-schedules', label: 'Lịch bảo trì', icon: 'devices', group: 'Operations', permissions: [P.MAINTENANCE_MANAGE] },
   { path: '/app/device-incidents', label: 'Sự cố thiết bị', icon: 'alert', group: 'Operations', permissions: [P.INCIDENTS_VIEW] },
@@ -47,7 +48,8 @@ export function getNavigationForRole(role, canAny = permissions => hasAnyPermiss
     if (item.path === '/app/installation-jobs') return [{ ...item, section: installationSection }, ...adminInstallationPages]
     return [item]
   }) : navigation.filter(item => item.group !== 'SystemConfiguration')
-  return items.filter(({ permissions }) => canAny(permissions))
+  return items.filter(({ permissions }) => canAny(permissions)).map(item =>
+    role === ROLES.FARM_OWNER && item.path === '/app/reports' ? { ...item, label: 'Thống kê nông trại' } : item)
 }
 
 export function getCurrentNavigationItem(items, pathname) {

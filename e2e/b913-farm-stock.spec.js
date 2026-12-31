@@ -170,7 +170,7 @@ for (const width of [390, 768, 1440]) {
     await expect(page.getByRole('table')).toContainText('Vườn A · Zone B')
     await sources.getByText('Thu hồi và hoàn trả').click()
     await expect(page.getByRole('table')).toContainText('Còn số sê-ri cần xử lý')
-    await expect(page.getByRole('link', { name: 'Xem chi tiết', exact: true })).toHaveAttribute('href', '/app/rental-retrievals/24')
+    await expect(page.getByRole('link', { name: 'Chi tiết', exact: true })).toHaveAttribute('href', '/app/rental-retrievals/24')
     await page.screenshot({ path: info.outputPath('sources-' + width + '.png'), fullPage: true })
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   })

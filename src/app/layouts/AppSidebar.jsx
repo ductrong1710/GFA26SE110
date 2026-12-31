@@ -11,14 +11,14 @@ const sections = [
   ['Quản lý lắp đặt', 'mission', ['installation-requests', 'installation-jobs', 'installation-reports', 'installation-acceptances']],
   ['Hợp đồng và thuê', 'report', ['rental-contracts', 'rental-supplements', 'rental-retrievals']],
   ['Dịch vụ và sự cố', 'clipboardList', ['service-jobs', 'maintenance-schedules', 'device-incidents']],
-  ['Cây trồng', 'layers', ['crop-seasons', 'crop-support', 'crop-conversions']],
+  ['Cây trồng', 'layers', ['crop-seasons', 'crop-support']],
   ['Quản trị', 'userCog', ['users', 'inventory', 'site-visit-offices', 'service-pricing', 'settings']],
   ['Cấu hình hệ thống', 'settings', ['system/contract-terms']],
 ]
 
 const ownerSections = [
   ['Lắp đặt và hợp đồng', 'report', ['installation-requests', 'installation-jobs', 'rental-contracts', 'rental-supplements']],
-  ['Mùa vụ và cây trồng', 'layers', ['crop-seasons', 'crop-support', 'crop-conversions']],
+  ['Mùa vụ và cây trồng', 'layers', ['crop-seasons', 'crop-support']],
   ['Dịch vụ và hỗ trợ', 'clipboardList', ['my-consultations', 'uav-services', 'service-jobs', 'device-incidents']],
 ]
 
@@ -30,7 +30,7 @@ const ownerLabels = {
 
 function ownerMenu(items) {
   const available = new Map(items.map(item => [item.path, item]))
-  const paths = ['dashboard', 'farms', 'sensor-data', 'alerts', 'reports', ...ownerSections.flatMap(([, , children]) => children)]
+  const paths = ['dashboard', 'farms', 'requests', 'sensor-data', 'alerts', 'reports', ...ownerSections.flatMap(([, , children]) => children)]
   return paths.flatMap(path => {
     const item = available.get('/app/' + path)
     return item ? [{ ...item, label: ownerLabels[path] ?? item.label }] : []

@@ -144,7 +144,7 @@ test('Admin rental deposit detail fits desktop and small screens', async ({ page
   await expect(archive.locator('.consultation-history__timeline > li')).toHaveCount(1)
   await page.getByRole('button', { name: 'Phương án tư vấn', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Tóm tắt đặt cọc thuê thiết bị' })).toBeVisible()
-  const paymentLink = page.getByRole('link', { name: 'Xem chi tiết thanh toán' })
+  const paymentLink = page.getByRole('link', { name: 'Chi tiết thanh toán' })
   await expect(paymentLink).toHaveAttribute('href', '/app/payments/rental-deposits/42/7')
   await page.getByRole('button', { name: 'Tổng quan hồ sơ', exact: true }).click()
   for (const width of [1440, 390, 320]) {

@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import ApiState from '../../../shared/components/ApiState'
 import { useState } from 'react'
 import { Link, useNavigate, useOutletContext } from 'react-router-dom'
@@ -46,7 +47,7 @@ export default function MissionsPage() {
       { key: 'progress', header: 'Tiến độ', render: (_, row) => row.progress ? <ProgressBar value={missionPlanProgress(row, operations).percent} label="Thu thập dữ liệu" /> : 'Chưa có trong bản tóm tắt' },
       { key: 'status', header: 'Trạng thái', render: (status) => <StatusBadge status={status} /> },
       { key: 'scheduledStartAt', header: 'Giờ theo lịch', render: displayTime },
-      { key: 'actions', header: 'Thao tác', render: (_, row) => create && row.status === 'PENDING' ? <button className="app-ui-button" onClick={() => edit(row)}>Tiếp tục bản nháp</button> : <Link to={`/app/missions/${row.id}`}>Xem chi tiết</Link> },
+      { key: 'actions', header: 'Thao tác', render: (_, row) => create && row.status === 'PENDING' ? <button className="app-ui-button" onClick={() => edit(row)}>Tiếp tục bản nháp</button> : <DetailAction to={`/app/missions/${row.id}`} /> },
     ]} clientPageSize={10} footer={`${rows.length} nhiệm vụ thu thập trong phạm vi truy cập · Giờ Việt Nam (UTC+7)`} />
   </div>
 }

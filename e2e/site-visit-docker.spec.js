@@ -84,7 +84,7 @@ test('Engineer submits route preparation time and Admin reads the report', async
   const cutoff = Date.parse(date + 'T09:30+07:00') - (quote.route.systemRoute.durationSeconds + 9000) * 1000
   expect(previews).toBe(2)
   await page.getByRole('button', { name: 'Gửi báo cáo' }).click()
-  await expect(page.getByRole('button', { name: 'Xem chi tiết báo cáo' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Chi tiết báo cáo' })).toBeVisible()
   const submitted = await call(lead + '/site-visit', undefined, admin, 'GET')
   expect(submitted.current.preparationDurationSeconds).toBe(9000)
   expect(Date.parse(submitted.current.paymentDeadlineAt)).toBeCloseTo(cutoff, -1)
@@ -92,7 +92,7 @@ test('Engineer submits route preparation time and Admin reads the report', async
   const adminPage = await browser.newPage({ baseURL: new URL(page.url()).origin })
   await adminPage.addInitScript(account => localStorage.setItem('smartfarm.api.session', JSON.stringify(account)), admin)
   await adminPage.goto(url + '?section=visit')
-  await adminPage.getByRole('button', { name: 'Xem chi tiết báo cáo' }).click()
+  await adminPage.getByRole('button', { name: 'Chi tiết báo cáo' }).click()
   const dialog = adminPage.getByRole('dialog')
   await expect(dialog.getByRole('region', { name: 'Bản đồ tuyến đường khảo sát' })).toBeVisible()
   await expect(dialog.getByRole('searchbox')).toHaveCount(0)

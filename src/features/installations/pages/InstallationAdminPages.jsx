@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import { useState } from 'react'
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../../shared/api'
@@ -13,7 +14,6 @@ const acceptanceList = '/app/installation-acceptances'
 const reportApi = '/api/admin/installation-reports'
 const reports = { PENDING: 'Chờ duyệt', APPROVED: 'Đã duyệt', RETURNED: 'Đã trả lại' }
 const outcomes = { Open: 'Chờ khách hàng', Disputed: 'Có phản ánh', Accepted: 'Đã nghiệm thu' }
-const modes = { Remote: 'Xử lý từ xa', OnSite: 'Xử lý tại trang trại' }
 const button = 'app-ui-button'
 const reportPath = (jobId, reportId) => reportList + '/' + jobId + '/' + reportId
 const approval = value => value == null ? 'PENDING' : value ? 'APPROVED' : 'RETURNED'
@@ -74,7 +74,7 @@ export function InstallationReportsAdminPage() {
       { key: 'approved', header: 'Trạng thái', render: (value, row) => <><StatusBadge status={approval(value)} label={reports[approval(value)]} />
         {row.tripId == null && row.confirmedAt && <p>Đã xác nhận bàn giao</p>}</> },
       { key: 'action', header: 'Thao tác', render: (_, row) =>
-        <Link className={button} to={withQuery(reportPath(row.jobId, row.id), params)}>Xem chi tiết</Link> },
+        <DetailAction to={withQuery(reportPath(row.jobId, row.id), params)} /> },
     ]} />
 }
 
@@ -94,11 +94,10 @@ export function InstallationAcceptanceAdminListPage() {
       { key: 'id', header: 'Lượt nghiệm thu', render: (id, row) => '#' + id + ' · Báo cáo phiên bản ' + row.reportRevision },
       { key: 'openedAt', header: 'Gửi nghiệm thu', render: time },
       { key: 'outcome', header: 'Trạng thái', render: value => <StatusBadge status={value} label={outcomes[value]} /> },
-      { key: 'resolution', header: 'Xử lý phản ánh', render: (value, row) => row.outcome === 'Disputed' ? modes[value] ?? 'Chưa xử lý' : '—' },
       { key: 'action', header: 'Thao tác', render: (_, row) => {
         const detail = new URLSearchParams(params)
         detail.set('round', row.id)
-        return <Link className={button} to={withQuery(acceptanceList + '/' + row.jobId, detail)}>Xem chi tiết</Link>
+        return <DetailAction to={withQuery(acceptanceList + '/' + row.jobId, detail)} />
       } },
     ]} />
 }

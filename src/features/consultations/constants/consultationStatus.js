@@ -23,3 +23,14 @@ export const adjustmentLabels = {
 }
 
 export const unknownName = 'Không xác định'
+
+export const siteVisitWorkLabels = {
+  WAITING_DEPARTURE: 'Chờ xuất phát',
+  ARRIVED: 'Đã đến, chờ khảo sát',
+  UNINITIALIZED: 'Chưa sẵn sàng',
+  TRAVELING: 'Đang di chuyển',
+  SURVEYING: 'Đang khảo sát',
+  WAITING_RETURN: 'Chờ quay về công ty',
+  RETURNING: 'Đang quay về công ty',
+  COMPLETED: 'Đã hoàn thành công tác',
+}

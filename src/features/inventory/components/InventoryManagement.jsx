@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import { useState } from 'react'
 import { Switch } from 'antd'
 import { useInventoryCategories } from '../useInventoryCategories'
@@ -110,8 +111,8 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
     { key: 'quantity', header: 'Số lượng' },
     { key: 'purchaseTotal', header: 'Giá trị nhập', render: (value, row) => money(value, row.purchaseTotalVnd) },
     { key: 'actions', header: 'Thao tác', render: (_, row) =>
-      <button type="button" className="app-ui-button app-ui-row-icon" title="Xem chi tiết" aria-label="Xem chi tiết"
-        onClick={() => setReceiptId(row.id)}><Icon name="eye" size={17} /></button> },
+      <DetailAction
+        onClick={() => setReceiptId(row.id)} /> },
   ] : selected ? [
     { key: 'order', header: 'STT', render: (_, row) => (page - 1) * pageSize + (list.data?.items ?? []).indexOf(row) + 1 },
     { key: 'deviceCode', header: 'Mã số sê-ri' }, { key: 'purchasePrice', header: 'Giá nhập', render: (value, row) => money(value, row.purchasePriceVnd) },
@@ -138,8 +139,8 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
       <Switch checked={Boolean(value)} aria-label={'Công khai ' + row.sku}
         onChange={checked => setPublication({ product: row, mode: checked ? 'publish' : 'hide' })} /> },
     { key: 'actions', header: 'Thao tác', align: 'center', render: (_, row) => <div className="inventory-stock-actions">
-      <Link className="app-ui-button" aria-label="Xem chi tiết" title="Xem chi tiết"
-        to={'/app/inventory/' + row.id + (params.size ? '?' + params.toString() : '')}><Icon name="eye" size={16} /></Link>
+      <DetailAction
+        to={'/app/inventory/' + row.id + (params.size ? '?' + params.toString() : '')} />
       <button type="button" className="app-ui-button" aria-label="Chỉnh sửa" title="Chỉnh sửa"
         onClick={() => setEditingType(row)}><Icon name="pencil" size={16} /></button>
     </div> },

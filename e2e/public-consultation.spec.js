@@ -261,7 +261,10 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
     const office = await write(adminAccount, '/site-visit-offices', {
       name: 'Trụ sở kiểm thử lắp đặt', mapsUrl: 'https://www.google.com/maps?q=10,105',
     })
-    const appointmentAt = new Date(Date.now() + 4 * 3600000).toISOString()
+    // Keep both the outbound plan and the next day's return visit away from VN midnight.
+    const tomorrowVN = new Date(Date.now() + (24 + 7) * 3600000)
+    tomorrowVN.setUTCHours(5, 0, 0, 0)
+    const appointmentAt = tomorrowVN.toISOString()
     const job = await write(adminAccount, `/installation-requests/${installation.id}/jobs`, {
       technicianId: technicianUser.id, scheduledAt: appointmentAt, note: 'Lắp thiết bị theo hợp đồng đã ký',
       trip: { officeCode: office.code, appointmentAt, preparationMinutes: 20, installationMinutes: 30 },
@@ -276,11 +279,15 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
       spares: [{ typeId: rental.type.id, quantity: 1, reason: 'Thiết bị dự phòng cho chuyến đầu' }] })
     const allocated = await approveAllocation({ read, write, technician, adminAccount, stockPath, quantities })
     const firstSpare = allocated.report.entries.find(row => row.proposalLineId == null && row.typeId === rental.type.id).serials[0]
-    await writeFile(process.env.E2E_PAID_CLOCK_FILE, String(Date.parse(appointmentAt)))
+    const departure = Date.parse((await read(technician, installationJob)).trip.latestDepartureAt)
+    expect(departure).toBeLessThan(Date.parse(appointmentAt))
+    await writeFile(process.env.E2E_PAID_CLOCK_FILE, String(departure))
     await confirmPickup(write, technician, stockPath, allocated)
     const field = installationJob + '/field-work'
     const start = await read(technician, field)
+    expect((await read(technician, installationJob)).schedule.canDepart).toBe(true)
     await write(technician, field + '/trip/depart', { expectedRevision: start.revision })
+    await writeFile(process.env.E2E_PAID_CLOCK_FILE, String(Date.parse(appointmentAt)))
     const image = { contentType: 'image/png', dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=' }
     await write(technician, field + '/trip/arrive', { expectedRevision: (await read(technician, field)).revision, images: [image] })
     await write(technician, field + '/trip/start-installation', { expectedRevision: (await read(technician, field)).revision })

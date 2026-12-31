@@ -1,3 +1,4 @@
+import { useRequestBreadcrumbs } from '../../../shared/hooks/useRequestBreadcrumbs'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
@@ -34,7 +35,10 @@ export default function DeviceIncidentsPage({ create = false }) {
   const navigate = useNavigate()
   const page = positiveId(params.get('page')) ? Number(params.get('page')) : 1
   const listUrl = listPath + (page > 1 ? '?page=' + page : '')
-  const parents = incidentParents(params, listUrl)
+  const requests = useRequestBreadcrumbs()
+  const parents = requests.length > 1 ? requests : [
+    ...(can(P.INCIDENTS_CREATE) ? requests : []), ...incidentParents(params, listUrl),
+  ]
   const identity = JSON.stringify([user?.id, activeRole])
   if (id) return <IncidentDetail key={identity + id} id={id} parents={parents} />
   const search = params.size ? '?' + params : ''

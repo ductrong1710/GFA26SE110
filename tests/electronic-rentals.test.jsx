@@ -112,3 +112,12 @@ it('requires a meaningful cancellation reason and posts the selected contact out
     body: { contactOutcome: 'UNREACHABLE', reason: 'No response after repeated contact' },
   })))
 })
+
+it.each([['INSTALLING', 'Đang triển khai', 'info'], ['ACTIVATION_REQUIRED', 'Cần xử lý kích hoạt', 'warning']])(
+  'uses the longest zone term and a distinct tone for %s', async (status, label, tone) => {
+    const zones = [1, 2].map(n => ({ surveyZoneId: n, name: 'Zone ' + n, rentalMonths: n, devices: [], rentalTotalVnd: 0 }))
+    renderAgreement({ ...agreement, status, snapshot: { ...agreement.snapshot, zones: zones.reverse() } })
+    expect((await screen.findByText('Thời hạn hợp đồng chính')).nextElementSibling.textContent).toBe('2 tháng')
+    expect(screen.getAllByText(label).some(el => el.dataset.tone === tone)).toBe(true)
+    expect(screen.getByRole('list', { name: 'Thời hạn thuê theo khu vực' }).children).toHaveLength(2)
+  })

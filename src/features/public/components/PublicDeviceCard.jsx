@@ -1,6 +1,5 @@
-import { Link } from 'react-router-dom'
+import DetailAction from '../../../shared/ui/DetailAction'
 import { API_BASE_URL } from '../../../app/config/api'
-import Icon from '../../../shared/components/Icon'
 import '../styles/homepage-equipment.css'
 
 const rentCurrency = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' })
@@ -36,9 +35,7 @@ export default function PublicDeviceCard({ device }) {
       <p className="homepage-equipment-measurements">{measurements.map(measurementLabel).join(' · ')}</p>
       <p className="homepage-equipment-description">{device.body}</p>
       <DeviceRent value={device.allowRental ? device.estimatedMonthlyRentVnd : null} />
-      <Link className="homepage-equipment-consult" to={`/thiet-bi/${device.id}`}>
-        Xem chi tiết <Icon name="arrowRight" size={16} />
-      </Link>
+      <DetailAction to={`/thiet-bi/${device.id}`} />
     </div>
   </article>
 }

@@ -1,3 +1,6 @@
+import Reschedule from '../../mf01/Reschedule'
+import { SchedulePanel } from '../../mf01/Schedule'
+import { allowed } from '../../mf01/scheduleApi'
 import { useCallback, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../../../shared/api'
@@ -49,7 +52,7 @@ function ConsultationDetail({ id }) {
   const admin = can(P.USERS_MANAGE)
   const manages = can(P.CONSULTATIONS_MANAGE)
   const query = useApiQuery(`consultation:${id}`, signal =>
-    api.request(`/api/consultations/${id}`, { signal }), true, assignmentRefreshInterval)
+    api.request(`/api/consultations/${id}`, { signal }), true, assignmentRefreshInterval, { keepDataOnReload: true })
   const { replaceData, reload: reloadDetail } = query
   const refreshDetail = useCallback(async () => {
     replaceData(await api.request('/api/consultations/' + id))
@@ -139,15 +142,17 @@ function ConsultationDetail({ id }) {
     : reportAction === 'SURVEY_REPORT_RETURNED' ? 'Cần chỉnh sửa báo cáo khảo sát'
     : returning && reportAction === 'SURVEY_REPORT_APPROVED' ? 'Báo cáo đã duyệt · Chưa hoàn thành chuyến về'
     : reportAction === 'SURVEY_REPORT_SUBMITTED' ? 'Đang chờ duyệt báo cáo khảo sát' : null
-  const canAssign = admin && (adjustment
+  const canAssign = admin && (!row?.schedule || (row.schedule.canReassign && allowed(row.schedule, 'REASSIGN'))) && (adjustment
     ? adjustment.status === 'WAITING_ASSIGNMENT'
     : !pendingRequest && !query.loading && !query.error && row?.canAssignNormally === true && !taskCompleted &&
       (row.status !== 'PENDING_ACCEPTANCE' || row.canReplacePendingAssignment === true))
   const pendingAssignmentId = row?.status === 'PENDING_ACCEPTANCE' ? row.assignment?.id : null
+  const openAssignment = () => setAssigningEngineer({ engineerId: row.engineerId, pendingAssignmentId, schedule: row.schedule })
+  const needsNewTime = row?.schedule?.blockedReasons?.includes('NEW_TIME_REQUIRED_FOR_REASSIGNMENT')
   const showCompletedBadge = !admin && taskCompleted && !adjustment && row?.status !== 'CANCELLED'
   const tools = [
-    ...(canRequestCancellation ? [{ value: 'end', label: 'Yêu cầu kết thúc tư vấn' }] : []),
     ...(canRequestReturn ? [{ value: 'return', label: 'Yêu cầu trả hồ sơ' }] : []),
+    ...(canRequestCancellation ? [{ value: 'end', label: 'Yêu cầu kết thúc tư vấn' }] : []),
     ...(canBindFarm ? [{ value: 'farm', label: 'Liên kết nông trại' }] : []),
   ]
   const activeTool = tools.some(option => option.value === tool) ? tool : ''
@@ -184,7 +189,7 @@ function ConsultationDetail({ id }) {
     setReviewingEnd(null)
   }
   const assignmentContent = <>
-    {admin && <AssignmentSummary row={row} canAssign={canAssign} onOpen={() => setAssigningEngineer({ engineerId: row.engineerId, pendingAssignmentId })} />}
+    {admin && <AssignmentSummary row={row} canAssign={canAssign} onOpen={openAssignment} />}
     {inProgress && pendingRequest && (admin || editable) && <PendingAssignmentRequest key={pendingRequest.id} id={id}
       request={pendingRequest} admin={admin} canApprove={row.canApproveAssignmentRequest === true}
       onConfirmEnd={() => setReviewingEnd(pendingRequest.id)} onSaved={assignmentRequestSaved} />}
@@ -230,8 +235,8 @@ function ConsultationDetail({ id }) {
           <span>{admin ? 'MÃ TƯ VẤN' : 'Mã hồ sơ'} #{id}</span>
           <PageTitle ref={headingRef} tabIndex={-1}>{admin ? 'Hồ sơ tư vấn' : 'Công việc tư vấn'}</PageTitle>
         </div>
-        {canAssign && <button type="button" className="app-ui-button app-ui-button--primary consultation-record-header__action"
-          onClick={() => setAssigningEngineer({ engineerId: row.engineerId, pendingAssignmentId })}>
+        {canAssign && !row.schedule && <button type="button" className="app-ui-button app-ui-button--primary consultation-record-header__action"
+          onClick={openAssignment}>
           <Icon name="userCog" size={16} /> {row.engineerId || row.status === 'NEEDS_REASSIGNMENT' ? 'Phân công lại AE' : 'Phân công AE'}
         </button>}
         {!admin && tools.length > 0 && <div className="consultation-record-header__tools" inert={activeSection !== 'overview'}>
@@ -244,6 +249,12 @@ function ConsultationDetail({ id }) {
             label={endedByCustomer ? endedByCustomerLabel : showCompletedBadge ? 'Đã hoàn thành' : statusLabels[row.status] ?? unknownName} /></div>
         </div>
       </header>
+      {row.schedule && <SchedulePanel schedule={row.schedule} reload={reload} employee={row.engineerName}>
+        {admin && (canAssign || needsNewTime) && <button type="button" className="app-ui-button"
+          disabled={!canAssign} title={needsNewTime ? 'Cần thống nhất giờ mới trước khi đổi người.' : undefined}
+          onClick={openAssignment}>Phân công lại</button>}
+        {!admin && <Reschedule schedule={row.schedule} reload={reload} />}
+      </SchedulePanel>}
       <div className="consultation-filters consultation-sections" role="group" aria-label="Nội dung hồ sơ">
         {sections.map(([key, label]) => <button key={key} type="button" aria-pressed={activeSection === key}
           onClick={() => selectSection(key)}>{label}</button>)}
@@ -344,9 +355,10 @@ function ConsultationDetail({ id }) {
       </section>}
       </div>
     </>}
-    {admin && assigningEngineer && <ConsultationAssignmentDialog id={id} engineerId={assigningEngineer.engineerId} pendingAssignmentId={assigningEngineer.pendingAssignmentId}
+    {admin && assigningEngineer && <ConsultationAssignmentDialog id={id} schedule={assigningEngineer.schedule} engineerId={assigningEngineer.engineerId} pendingAssignmentId={assigningEngineer.pendingAssignmentId}
       preferredEngineerLabel={row?.cropConversionId ? 'AE đã phụ trách hồ sơ chuyển đổi' : undefined}
-      canAssign={canAssign && row?.engineerId === assigningEngineer.engineerId &&
+      canAssign={canAssign && row?.schedule?.eventId === assigningEngineer.schedule?.eventId &&
+          row?.schedule?.scheduleRevision === assigningEngineer.schedule?.scheduleRevision && row?.engineerId === assigningEngineer.engineerId &&
         pendingAssignmentId === assigningEngineer.pendingAssignmentId}
       onClose={() => setAssigningEngineer(null)} onSaved={() => { setAssigningEngineer(null); reload() }}
       refreshDetail={refreshDetail} fallbackFocusRef={headingRef} />}

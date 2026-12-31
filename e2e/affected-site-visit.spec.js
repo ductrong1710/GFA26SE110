@@ -4,17 +4,18 @@ import { expect, test as base } from '@playwright/test'
 
 const test = base.extend({
   openAs: async ({ browser, baseURL }, provideFixture) => {
-    const pages = []
+    const contexts = []
     try {
       await provideFixture(async (account, path) => {
-        const page = await browser.newPage({ baseURL })
-        pages.push(page)
+        const context = await browser.newContext({ baseURL })
+        contexts.push(context)
+        const page = await context.newPage()
         await page.addInitScript(session => localStorage.setItem('smartfarm.api.session', JSON.stringify(session)), account)
         await page.goto(path)
         return page
       })
     } finally {
-      await Promise.all(pages.map(page => page.close()))
+      await Promise.all(contexts.map(context => context.close()))
     }
   },
 })
@@ -51,11 +52,16 @@ async function setup(request, code, finishReturn = false, pending = false) {
   const login = (email, password) => call('/auth/login', null, { email, password })
   // The disposable cluster applies the sample administrator migration.
   const admin = await login(process.env.SEED_ADMIN_EMAIL, process.env.SEED_ADMIN_PASSWORD)
-  async function engineer(label) {
+  async function engineer(label, administrator = false) {
     const email = `${code}-${label}-${Date.now()}@example.test`
     const password = 'Affected-visit-fixture-321!'
     await call('/users', admin, { email, fullName: `${code} ${label}`, roles: ['FarmEngineer'] })
     await completeFixtureAccount(email, password)
+    if (administrator) {
+      // Seed the second administrator in this disposable cluster only, before login.
+      sql(`UPDATE user_roles SET role_id=(SELECT role_id FROM user_roles WHERE user_id=${admin.user.id} LIMIT 1)
+        WHERE user_id=(SELECT id FROM users WHERE email='${email}');`)
+    }
     return login(email, password)
   }
   async function lead(owner) {
@@ -108,7 +114,8 @@ async function setup(request, code, finishReturn = false, pending = false) {
   const current = async () => (await call(target.visit, admin)).current
   const notified = async (account, subject) => {
     await expect.poll(async () => (await call('/notifications?pageSize=50', account))
-      .some(note => note.subject === subject && note.message.includes(`#${target.id}:`))).toBe(true)
+      .some(note => note.subject === subject && (note.message.includes(`#${target.id}:`) ||
+        note.message.startsWith(`survey #${target.id} · `)))).toBe(true)
   }
   expect((await call(target.visit, admin)).payOsEnabled).toBe(false)
   await expect.poll(async () => Boolean((await current()).affectedAt), { timeout: 75000 }).toBe(true)
@@ -127,7 +134,7 @@ async function setup(request, code, finishReturn = false, pending = false) {
 async function expectReassignmentUnavailable(page) {
   await page.bringToFront()
   await page.getByRole('button', { name: 'Tổng quan hồ sơ', exact: true }).click({ timeout: 45000 })
-  await expect(page.getByRole('button', { name: /^Phân công(?: lại)?(?: AE)?$/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Phân công(?: lại)?(?: AE)?$/, disabled: false })).toHaveCount(0)
 }
 
 async function requestReschedule(openAs, fixture) {
@@ -151,7 +158,7 @@ async function requestReschedule(openAs, fixture) {
   return { adminPage, engineerPage, changeEngineer }
 }
 
-test('BE03 · engineer proposes a new appointment after customer agreement', async ({ openAs, request }) => {
+test('BE03 · legacy unverified receipt engineer proposes a new appointment after customer agreement', async ({ openAs, request }) => {
   const f = await setup(request, 'BE03')
   const { adminPage, engineerPage } = await requestReschedule(openAs, f)
   const proposal = engineerPage.getByRole('button', { name: 'Gửi giờ hẹn mới để duyệt' })
@@ -194,20 +201,87 @@ test('BE03 · engineer proposes a new appointment after customer agreement', asy
   expect(f.paymentRows()).toBe('1|0')
 })
 
-test('BE13 · customer refusal permits reassignment while preserving the appointment and payment', async ({ openAs, request }) => {
-  const f = await setup(request, 'BE13', true)
-  const { adminPage, engineerPage, changeEngineer } = await requestReschedule(openAs, f)
-  const reason = 'Khách chỉ có mặt ở vườn vào giờ đã chốt'
-  await engineerPage.getByRole('button', { name: 'Báo khách không đồng ý hẹn lại' }).click()
-  const dialog = engineerPage.getByRole('dialog')
-  await expect(dialog.getByRole('button', { name: 'Xác nhận', exact: true })).toBeDisabled()
-  await dialog.getByLabel('Kết quả liên hệ').fill(reason)
-  await dialog.getByRole('button', { name: 'Xác nhận', exact: true }).click()
-  await f.notified(f.admin, 'Khách hàng không đồng ý hẹn lại')
-  expect((await f.call(f.target.path, f.admin)).history).toEqual(expect.arrayContaining([
-    expect.objectContaining({ action: 'FOLLOW_UP', contactResult: 'AFFECTED_RESCHEDULE_DECLINED',
-      notes: reason, userId: f.original.user.id }),
-  ]))
+async function verifiedVisit(request, code) {
+  const f = await setup(request, code, true)
+  sql(`BEGIN;
+    UPDATE site_visit_proposals SET "ReviewedAt"=now()-interval '2 days',"ReviewedBy"=${f.admin.user.id},
+      "PreparationDurationSeconds"=12600 WHERE "ConsultationId"=${f.target.id};
+    UPDATE site_visit_payments SET "Source"='MANUAL',"VerifiedBy"=${f.admin.user.id}
+      WHERE "ProposalId" IN (SELECT "Id" FROM site_visit_proposals WHERE "ConsultationId"=${f.target.id});
+    COMMIT;`)
+  f.receipt = (await f.current()).payment
+  f.schedule = '/mf01/schedules/survey/' + f.target.id
+  f.change = { expectedRevision: 1, expectedEventId: 0, outcome: 'AGREED', appointmentAt: f.date(72) }
+  f.assign = { engineerId: f.replacement.user.id, expectedEngineerId: f.original.user.id,
+    expectedScheduleRevision: 1, expectedEventId: 0, replacementPreparationMinutes: 30, replacementReason: 'Đã kiểm tra thời gian' }
+  expect(await f.call(f.schedule, f.admin)).toMatchObject({ scheduleCondition: 'AFFECTED', canReassign: true })
+  expect(await f.call(f.schedule, f.original)).toMatchObject({ canDepart: false, canReschedule: true })
+  return f
+}
+
+test('Admin can reassign before contact and revoke old access', async ({ request }) => {
+  const f = await verifiedVisit(request, 'early')
+  await f.call(f.target.path + '/assign', f.admin, f.assign)
+  await f.call(f.schedule + '/confirm', f.original, f.change, 403)
+  expect((await f.current()).payment).toEqual(f.receipt)
+  expect(f.paymentRows()).toBe('1|0')
+})
+
+test('Confirmed replacement requires a verified payment', async ({ request }) => {
+  const f = await verifiedVisit(request, 'invalid')
+  sql(`UPDATE site_visit_payments SET "Source"='PAYOS',"VerifiedBy"=NULL
+    WHERE "ProposalId" IN (SELECT "Id" FROM site_visit_proposals WHERE "ConsultationId"=${f.target.id});`)
+  await f.call(f.target.path + '/assign', f.admin, f.assign, 409)
+  await f.call(f.schedule + '/confirm', f.original, f.change, 409)
+  expect(f.paymentRows()).toBe('1|0')
+})
+
+test('Engineer confirms without approval and reuses the original payment', async ({ request }) => {
+  const f = await verifiedVisit(request, 'agree')
+  await f.call(f.schedule + '/preview', f.original, f.change)
+  await f.call(f.schedule + '/confirm', f.original, f.change)
+  await f.call(f.target.path + '/assign', f.admin, f.assign, 409)
+  expect(await f.current()).toMatchObject({ revision: 2, reviewStatus: 'APPROVED', paymentStatus: 'CONFIRMED' })
+  expect((await f.current()).payment.reference).toBe(f.receipt.reference)
+  expect(f.paymentRows()).toBe('1|0')
+})
+
+for (const competingAdmin of [true, false]) {
+  test(competingAdmin ? 'Two admins cannot reassign twice' : 'Assignment races employee confirmation', async ({ request }) => {
+    const f = await verifiedVisit(request, competingAdmin ? 'admins' : 'race')
+    const second = competingAdmin ? await f.engineer('alternate') : null
+    const other = competingAdmin ? await f.engineer('reviewer', true) : null
+    if (other) {
+      expect(other.user.id).not.toBe(f.admin.user.id)
+      expect(other.user.roles).toContain('FarmAdministrator')
+    }
+    const submit = (path, actor, data) => request.post(api + '/api' + path, {
+      headers: { Authorization: 'Bearer ' + actor.accessToken }, data,
+    })
+    const replies = await Promise.all([submit(f.target.path + '/assign', f.admin, f.assign),
+      competingAdmin ? submit(f.target.path + '/assign', other, { ...f.assign, engineerId: second.user.id })
+        : submit(f.schedule + '/confirm', f.original, f.change)])
+    expect(replies.filter(r => r.ok())).toHaveLength(1)
+    expect(replies.filter(r => [403, 409].includes(r.status()))).toHaveLength(1)
+    expect(f.paymentRows()).toBe('1|0')
+  })
+}
+
+test('Employee refusal preserves the booking and alerts the administrator', async ({ request }) => {
+  const f = await verifiedVisit(request, 'decline')
+  const note = 'Khách chỉ có mặt ở vườn vào giờ đã chốt'
+  await f.call(f.schedule + '/confirm', f.original, { expectedRevision: 1, expectedEventId: 0, outcome: 'DECLINED', note })
+  expect(await f.call(f.schedule, f.admin)).toMatchObject({ requiresScheduleAction: true, nextActor: 'ADMIN' })
+  expect(await f.call(f.schedule + '/history', f.admin)).toContainEqual(expect.objectContaining({
+    action: 'DECLINED', note, actorId: f.original.user.id }))
+  expect(new Date((await f.current()).proposedAt).toISOString()).toBe(f.appointment)
+  expect(f.paymentRows()).toBe('1|0')
+})
+
+test('BE13 · replacement checks time, workload, expiry and custody of the receipt', async ({ openAs, request }) => {
+  const f = await verifiedVisit(request, 'BE13')
+  const changeEngineer = f.assign
+  await f.call(f.target.path + '/assign', f.admin, { ...changeEngineer, replacementPreparationMinutes: 210 }, 409)
 
   const busy = await f.engineer('busy')
   const conflict = await f.lead(busy)
@@ -228,11 +302,9 @@ test('BE13 · customer refusal permits reassignment while preserving the appoint
   await f.call(f.target.path + '/assignment-response', late, { assignmentId: lateAssignment.id, accept: true }, 409)
   expect(await readLead()).toMatchObject({ status: 'NEEDS_REASSIGNMENT', engineerId: null })
 
-  await adminPage.reload()
-  await adminPage.getByRole('button', { name: 'Phân công lại AE', exact: true }).click()
-  const assignmentDialog = adminPage.getByRole('dialog')
-  await assignmentDialog.getByRole('radio', { name: /BE13 replacement/ }).check()
-  await assignmentDialog.getByRole('button', { name: 'Phân công', exact: true }).click()
+  const latest = await f.call(f.schedule, f.admin)
+  await f.call(f.target.path + '/assign', f.admin, { ...changeEngineer, expectedEngineerId: null,
+    expectedEventId: latest.eventId })
   await expect.poll(async () => (await readLead()).status).toBe('PENDING_ACCEPTANCE')
   const { assignment, engineerId } = await readLead()
   expect(engineerId).toBe(f.replacement.user.id)
@@ -247,9 +319,19 @@ test('BE13 · customer refusal permits reassignment while preserving the appoint
   expect(f.paymentRows()).toBe('1|0')
 })
 
-test('FIX01–03, FIX09 · blocks reassignment and preserves data without a current refusal', async ({ openAs, request }) => {
+test('FIX01–03, FIX09 · blocks unverified receipt and preserves data', async ({ openAs, request }) => {
   const f = await setup(request, 'BE13-pending', true)
-  const { adminPage, changeEngineer } = await requestReschedule(openAs, f)
+  const { adminPage, engineerPage, changeEngineer } = await requestReschedule(openAs, f)
+  const reason = 'Khách chỉ có mặt ở vườn vào giờ đã chốt'
+  await engineerPage.getByRole('button', { name: 'Báo khách không đồng ý hẹn lại' }).click()
+  const dialog = engineerPage.getByRole('dialog')
+  await expect(dialog.getByRole('button', { name: 'Xác nhận', exact: true })).toBeDisabled()
+  await dialog.getByLabel('Kết quả liên hệ').fill(reason)
+  await dialog.getByRole('button', { name: 'Xác nhận', exact: true }).click()
+  await f.notified(f.admin, 'Khách hàng không đồng ý hẹn lại')
+  expect((await f.call(f.target.path, f.admin)).history).toContainEqual(expect.objectContaining({
+    action: 'FOLLOW_UP', contactResult: 'AFFECTED_RESCHEDULE_DECLINED', notes: reason, userId: f.original.user.id }))
+
   const snapshot = () => sql(`
     WITH proposals AS (SELECT * FROM site_visit_proposals WHERE "ConsultationId" = ${f.target.id})
     SELECT json_build_array(
@@ -305,4 +387,108 @@ test('FIX05, FIX07, FIX08 · reschedules affected pending visits and retains ord
   await f.call(ordinary.path + '/assign', f.admin, {
     engineerId: f.replacement.user.id, expectedEngineerId: f.original.user.id,
   })
+})
+
+async function capture(page, role, anchor) {
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 940 })
+    await anchor.scrollIntoViewIfNeeded()
+    await expect(anchor).toBeInViewport()
+    await page.screenshot({ path: '.local/rs23-' + role + '-' + width + '.png', animations: 'disabled' })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
+  }
+}
+
+test('Admin opens the action queue and reassigns an affected paid survey through its detail page', async ({ openAs, request }) => {
+  const f = await verifiedVisit(request, 'dispatch')
+  const page = await openAs(f.admin, '/app/consultations')
+  await page.getByRole('tab', { name: /Cần xử lý lịch/ }).click()
+  await expect(page.getByLabel('Tình trạng lịch', { exact: true })).toHaveCount(0)
+  const row = page.locator('.mf-queue article').filter({ hasText: 'Khảo sát #' + f.target.id })
+  await expect(row.getByText('Chi tiết')).toBeVisible()
+  await expect(row.getByText('Phân công lại')).toHaveCount(0)
+  await capture(page, 'admin', page.locator('.mf-queue article').first())
+  await row.getByText('Chi tiết').click()
+  await expect(page).toHaveURL(new RegExp('/consultations/' + f.target.id + '$'))
+  await page.getByRole('button', { name: 'Phân công lại', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('radio', { name: /dispatch replacement/ }).check()
+  await dialog.getByLabel('Chuẩn bị của người mới (phút)').fill('30')
+  await dialog.getByLabel('Lý do phân công lại').fill('Đã kiểm tra thời gian')
+  await capture(page, 'admin-assign', dialog)
+  await dialog.getByRole('button', { name: 'Phân công', exact: true }).click()
+  await expect.poll(async () => (await f.call(f.target.path, f.admin)).engineerId).toBe(f.replacement.user.id)
+  expect(f.paymentRows()).toBe('1|0')
+})
+
+test('Engineer previews, confirms and declines a second change without losing the receipt', async ({ openAs, request }) => {
+  const f = await verifiedVisit(request, 'survey-ui')
+  const page = await openAs(f.original, f.target.url + '?section=survey')
+  const panel = page.getByRole('region', { name: 'Điều phối lịch hẹn' })
+  await expect(panel.getByText('Lịch bị ảnh hưởng', { exact: false })).toBeVisible()
+  await capture(page, 'ae', panel)
+  const dialog = page.getByRole('dialog')
+  await panel.getByText('Hẹn lại lịch', { exact: true }).click()
+  await expect(dialog.getByText('Xem trước lịch')).toBeDisabled()
+  await dialog.getByLabel('Ngày giờ hẹn mới').fill(new Date(Date.parse(f.date(72)) + 7 * hour).toISOString().slice(0,16))
+  await dialog.getByText('Xem trước lịch').click()
+  await expect(dialog.getByText('Xác nhận lịch mới')).toBeVisible()
+  await capture(page, 'ae-preview', dialog)
+  expect((await f.current()).revision).toBe(1)
+  await dialog.getByText('Xác nhận lịch mới').click()
+  await expect(panel.getByText(/Đã chốt lịch mới/)).toBeVisible()
+  await capture(page, 'confirmed', panel)
+  await panel.getByText('Hẹn lại lịch', { exact: true }).click()
+  await dialog.getByLabel('Kết quả liên hệ').selectOption('DECLINED')
+  await expect(dialog.getByText('Ghi nhận từ chối')).toBeDisabled()
+  await dialog.getByLabel('Lý do khách từ chối').fill('Khách muốn giữ nguyên lịch mới')
+  await capture(page, 'declined', dialog)
+  await dialog.getByText('Ghi nhận từ chối').click()
+  await panel.getByText('Lịch sử hẹn và phân công').click()
+  await expect(panel.getByText('Khách muốn giữ nguyên lịch mới')).toBeVisible()
+  await capture(page, 'history', panel)
+  expect((await f.current()).payment.reference).toBe(f.receipt.reference)
+  expect(f.paymentRows()).toBe('1|0')
+})
+
+test('Two engineer tabs confirm the same preview only once and reload after conflict', async ({ openAs, request }) => {
+  const f = await verifiedVisit(request, 'two-tabs')
+  const first = await openAs(f.original, f.target.url)
+  const second = await first.context().newPage()
+  await second.goto(f.target.url)
+  const endpoint = '/api' + f.schedule + '/confirm'
+  const writes = []
+  for (const page of [first, second]) {
+    page.on('request', req => { if (req.url().endsWith(endpoint)) writes.push(req.postDataJSON()) })
+    await page.getByRole('button', { name: 'Hẹn lại lịch', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Ngày giờ hẹn mới').fill(new Date(Date.parse(f.date(72)) + 7 * hour).toISOString().slice(0, 16))
+    await dialog.getByText('Xem trước lịch').click()
+    await expect(dialog.getByText('Xác nhận lịch mới')).toBeEnabled()
+  }
+  // Hold one real request until the other tab commits the same revision.
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  await second.route('**' + endpoint, async route => { await gate; await route.continue() }, { times: 1 })
+  const pending = second.waitForRequest(req => req.url().endsWith(endpoint))
+  const conflict = second.waitForResponse(res => res.url().endsWith(endpoint))
+  await second.getByText('Xác nhận lịch mới', { exact: true }).click()
+  try {
+    await pending
+    const saved = first.waitForResponse(res => res.url().endsWith(endpoint))
+    await first.getByText('Xác nhận lịch mới', { exact: true }).click()
+    expect((await saved).ok()).toBe(true)
+  } finally { release() }
+  expect((await conflict).status()).toBe(409)
+  await expect(second.getByText(/Lịch hoặc phân công đã thay đổi/).first()).toBeVisible()
+  for (const width of [1440, 390]) {
+    await second.setViewportSize({ width, height: 940 })
+    await second.screenshot({ path: '.local/rs23-conflict-' + width + '.png' })
+  }
+  await expect(second.getByText(/Đã chốt lịch mới/).first()).toBeVisible()
+  expect(writes).toHaveLength(2)
+  expect(writes[0]).toEqual(writes[1])
+  expect((await f.current()).revision).toBe(2)
+  expect(f.paymentRows()).toBe('1|0')
+  await second.close()
 })

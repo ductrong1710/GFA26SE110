@@ -261,7 +261,7 @@ test('collects, edits and reviews confirmed boundaries on the survey route', asy
   await expect(farmPreview.locator('.boundary-point-list tbody tr')).toHaveCount(5)
   await farmPreview.getByRole('button', { name: 'Đóng hộp thoại', exact: true }).click()
   for (const name of ['Zone A', 'Zone B']) {
-    await button('Xem chi tiết · ' + name).click()
+    await button('Chi tiết · ' + name).click()
     const preview = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: new RegExp('^' + name + ' ') }) })
     await preview.getByText('Tọa độ ranh giới (3 điểm)', { exact: true }).click()
     await expect(preview.locator('.boundary-point-list tbody tr')).toHaveCount(3)

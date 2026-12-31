@@ -40,7 +40,6 @@
 .owner-mission-summary { margin: 8px 0 20px; color: var(--ui-muted); font-size: 12px; line-height: 1.7; }
 .owner-mission-progress { display: grid; gap: 18px; }
 .owner-mission-battery { display: flex; justify-content: space-between; align-items: center; margin: 18px 0; font-size: 12px; color: var(--ui-muted); }
-.owner-dashboard .owner-detail-link { width: 100%; background: #f7faf8; }
 .owner-environment { grid-column: 1 / -1; min-width: 0; }
 .owner-section-heading { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
 .owner-section-heading h2 { margin: 0; font-size: 17px; font-weight: 600; }

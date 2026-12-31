@@ -68,7 +68,7 @@ it('opens the real proposal ID, confirms with B07 and keeps the list position', 
   const list = '/app/installation-requests?search=Vườn&group=PENDING&page=2'
   show(list)
   expect(within(screen.getByLabelText('Trạng thái')).getAllByRole('option')).toHaveLength(4)
-  fireEvent.click(await screen.findByRole('link', { name: 'Xem chi tiết phương án #7' }))
+  fireEvent.click(await screen.findByRole('link', { name: 'Chi tiết phương án #7' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận hồ sơ lắp đặt' }))
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Xác nhận hồ sơ', exact: true }))
   await screen.findByRole('heading', { name: 'Chi tiết yêu cầu #12' })
@@ -104,7 +104,7 @@ it('loads the selected field snapshot and retains the report list filters', asyn
   })
   show('/app/installation-reports?search=V&status=PENDING&page=2')
   expect(within(screen.getByLabelText('Trạng thái')).getAllByRole('option')).toHaveLength(4)
-  fireEvent.click(await screen.findByRole('link', { name: 'Xem chi tiết' }))
+  fireEvent.click(await screen.findByRole('link', { name: 'Chi tiết' }))
   expect(await screen.findByText('Snapshot đã gửi')).toBeTruthy()
   expect(request.mock.calls.some(([path]) => path === '/api/installation-jobs/3/reports/9')).toBe(false)
   expect(screen.getByRole('link', { name: 'Báo cáo lắp đặt' }).getAttribute('href')).toBe('/app/installation-reports?search=V&status=PENDING&page=2')
@@ -139,8 +139,9 @@ it('opens exactly the acceptance round from the Admin list without offering conf
     round: { id: 8, outcome: 'Disputed', reportRevision: 7, serialIds: [] }, history: [{ id: 8, outcome: 'Disputed' }],
     installationImages: [], complaintImages: [] })
   show('/app/installation-acceptances?status=Disputed&page=2')
+  expect(screen.queryByRole('columnheader', { name: 'Xử lý phản ánh' })).toBeNull()
   expect(within(screen.getByLabelText('Trạng thái')).getAllByRole('option')).toHaveLength(4)
-  fireEvent.click(await screen.findByRole('link', { name: 'Xem chi tiết' }))
+  fireEvent.click(await screen.findByRole('link', { name: 'Chi tiết' }))
   expect(await screen.findByRole('button', { name: 'Xử lý phản ánh' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Xác nhận nghiệm thu' })).toBeNull()
   expect(get).toHaveBeenCalledWith('/api/installation-acceptances/3', { roundId: '8' }, expect.anything())

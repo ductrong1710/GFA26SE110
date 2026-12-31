@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import '../styles/electronic-rental.css'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -6,7 +7,7 @@ import { useApiQuery } from '../../../shared/hooks/useApiQuery'
 import { DataTable, SectionCard, StatusBadge, TablePagination } from '../../../shared/ui'
 import { formatVnd } from '../../../shared/utils/display'
 import { zoneRenewalStatus } from '../utils/zoneRenewalStatus.js'
-import { root, path, labels } from '../constants/electronicRental.js'
+import { root, path, labels, contractTones, contractTerm } from '../constants/electronicRental.js'
 
 export function ElectronicRentalList() {
   const [page, setPage] = useState(1)
@@ -19,16 +20,16 @@ export function ElectronicRentalList() {
         { key: 'id', header: 'Mã hợp đồng', render: id => 'HĐ-' + id },
         { key: 'snapshot', header: 'Trang trại', render: x => x.farmName },
         { key: 'zones', header: 'Số khu vực', render: (_, row) => row.snapshot.zones.length },
-        { key: 'months', header: 'Thời hạn', render: (_, row) => Math.max(...row.snapshot.zones.map(x => x.rentalMonths)) + ' tháng' },
+        { key: 'months', header: 'Thời hạn', render: (_, row) => contractTerm(row.snapshot.zones) },
         { key: 'total', header: 'Tổng giá trị', render: (_, row) => formatVnd(row.rentalVnd + row.cropFlexVnd) },
         { key: 'paid', header: 'Đã thanh toán', render: (_, row) => formatVnd(row.depositVnd + row.cropFlexVnd + (row.balanceVerifiedAt ? row.balanceVnd : 0)) },
         { key: 'balanceVnd', header: 'Còn phải thanh toán', render: (value, row) => formatVnd(row.balanceVerifiedAt ? 0 : value) },
-        { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={labels[value]} /> },
+        { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={labels[value]} tone={contractTones[value]} /> },
         { key: 'action', header: 'Thao tác', render: (_, row) => {
           const due = row.admin && row.zonePeriods?.filter(term => zoneRenewalStatus(term.endsAt) !== 'Còn hạn')
           const detail = path + '/' + row.id
           return <div className="rental-document-actions">
-            <Link className="app-ui-button" style={{ whiteSpace: 'nowrap' }} to={detail}>Chi tiết</Link>
+            <DetailAction to={detail} />
             {due?.length > 0 && <Link to={detail + '?renewZone=' + due[0].zoneId}>{due.length} Khu vực cần theo dõi</Link>}
           </div>
         } },

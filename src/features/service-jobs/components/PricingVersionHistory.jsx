@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import { DataTable } from '../../../shared/ui'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 
@@ -5,8 +6,8 @@ const number = value => value.toLocaleString('vi-VN', { maximumFractionDigits: 3
 
 export function pricingDetailColumn(open) {
   return { key: 'actions', header: 'Thao tác', render: (_, row) =>
-    <button type="button" className="app-ui-button" style={{ whiteSpace: 'nowrap' }}
-      aria-haspopup="dialog" onClick={() => open(row)}>Chi tiết</button> }
+    <DetailAction
+      aria-haspopup="dialog" onClick={() => open(row)} /> }
 }
 
 export function pricingVersionChanges(versions, version, fields) {

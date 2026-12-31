@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import PaymentStatus from '../../payments/components/PaymentStatus'
 import { StatusBadge } from '../../../shared/ui'
 import Icon from '../../../shared/components/Icon'
@@ -24,7 +25,7 @@ export function VisitReport({ current }) {
     {current.changeReason && showDecisionDetails && <dl className="consultation-visit__feedback"><VisitFact label="Lý do thay đổi hình thức tư vấn">{current.changeReason}</VisitFact></dl>}
     {current.reviewStatus === 'RETURNED' && reviewReason && <dl className="consultation-visit__feedback">{reviewReason}</dl>}
     {current.channel !== 'ON_SITE' && <details className="consultation-visit__details" key={current.reviewStatus} open={showDecisionDetails || undefined}>
-      <summary>Xem chi tiết báo cáo</summary>
+      <DetailAction as="summary" aria-label="Chi tiết báo cáo" />
       <VisitReportDetails current={current} hideChangeReason={showDecisionDetails} hideReviewReason={current.reviewStatus === 'RETURNED'} />
     </details>}
   </>

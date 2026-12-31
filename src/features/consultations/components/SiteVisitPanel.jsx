@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import PaymentStatus from '../../payments/components/PaymentStatus'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ConfigProvider, QRCode } from 'antd'
@@ -264,7 +265,7 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
   const canCreateLink = admin && awaitingPayment && !appointmentPassed && !deadlinePassed
   const paidTooLate = current?.payment?.paidAt && Date.parse(current.payment.paidAt) >= cutoff
   const affectedBeforeDeparture = current?.affectedAt && !current.departedAt
-  const canRequestReschedule = admin && !payOsUnresolved && current?.channel === 'ON_SITE' && current.proposedAt &&
+  const canRequestReschedule = admin && !visit.schedule?.scheduleWarnings?.includes('WAITING_RESCHEDULE') && !visit.schedule?.allowedActions?.includes('REQUEST_RESCHEDULE') && !visit.schedule?.scheduleWarnings?.includes('CUSTOMER_DECLINED') && !payOsUnresolved && current?.channel === 'ON_SITE' && current.proposedAt &&
     (visit.processingChannel ?? visit.channel) === 'ON_SITE' && (
       affectedBeforeDeparture && ['PENDING', 'APPROVED'].includes(current.reviewStatus) ||
       current.reviewStatus === 'APPROVED' && (
@@ -320,7 +321,7 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
       {siteForm && form.destination && <button type="button" disabled={busy || preview.loading || adjusted.loading}
         onClick={() => { setError(''); preview.reload() }}>Lấy báo giá mới</button>}</p>}
     {!readOnly && <fieldset disabled={busy || awaitingRefresh} className="management-form consultation-visit__controls">
-      {editable && rescheduleRequested && !payOsUnresolved && <form className="management-form" onSubmit={event => {
+      {editable && !visit.schedule?.canReschedule && rescheduleRequested && !payOsUnresolved && <form className="management-form" onSubmit={event => {
         event.preventDefault()
         if (reschedule.error || current.returnDurationSeconds && !hasSurveyDuration) return
         save('/site-visit/proposals', { proposedAt: new Date(form.proposedAt + '+07:00').toISOString(),
@@ -430,8 +431,8 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
           <label>Lý do trả sửa<input required {...field('reason')} /></label><button className="app-ui-button">Trả sửa</button></form></div>}
     </fieldset>}
     {hasOnSiteReport && <div className={canReviewReport ? 'consultation-visit__report-action app-ui-actions' : 'consultation-visit__report-action'}>
-      <button type="button" className={canReviewReport ? 'app-ui-button' : 'consultation-visit__report-trigger'} aria-haspopup="dialog"
-        onClick={() => setReportOpen(true)}>{!canReviewReport && <Icon name="report" size={16} />}Xem chi tiết báo cáo</button>
+      <DetailAction aria-label="Chi tiết báo cáo" aria-haspopup="dialog"
+        onClick={() => setReportOpen(true)} />
       {canReviewReport && <div className="consultation-visit__paired-actions">
         <button type="button" className="app-ui-button" aria-haspopup="dialog" disabled={busy || awaitingRefresh}
           onClick={() => { setError(''); setRejectionReason('') }}>Từ chối</button>
@@ -476,15 +477,15 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
         <Icon name="refresh" className={checkingPayment ? 'consultation-payment__checking' : undefined} size={16} />
         {checkingPayment ? 'Đang kiểm tra...' : 'Kiểm tra thanh toán với PayOS'}
       </button>}
-      {hasPayOsOrder && <button type="button" className="app-ui-button" aria-haspopup="dialog"
-        onClick={() => setDetailsOrder(payOs.orderCode)}>Chi tiết giao dịch</button>}
+      {hasPayOsOrder && <DetailAction aria-label="Chi tiết giao dịch" aria-haspopup="dialog"
+        onClick={() => setDetailsOrder(payOs.orderCode)} />}
     </div>}
     {paymentNotice && <p role={paymentNotice.error ? 'alert' : 'status'}>{paymentNotice.message}</p>}
     {appointmentPassed && <p role="status">Giờ hẹn dự kiến đã qua. Không thể tạo liên kết thanh toán PayOS.
       {admin && payOsBlocked && ' Hãy đối soát đơn hiện tại trước khi yêu cầu hẹn lại.'}
     </p>}
     {current.payment && !current.scheduledAt && workStarted && <p role="status">Đã ghi nhận thanh toán. Thời điểm bắt đầu công tác đã qua.</p>}
-    {rescheduleRequested && <p role="status">Chờ kỹ sư đề xuất lịch mới.</p>}
+    {rescheduleRequested && !visit.schedule?.canReschedule && <p role="status">Chờ kỹ sư đề xuất lịch mới.</p>}
     {current.amountVnd > 0 && !current.paymentDeadlineAt && current.paymentDeadlineDate && <p>Hạn thanh toán đến hết ngày {calendarDate(current.paymentDeadlineDate)} (giờ Việt Nam).</p>}
     {deadlinePassed && <p role="status"><PaymentStatus status="EXPIRED" label="Đã hết hạn thanh toán." /> Cần yêu cầu kỹ sư hẹn lại với khách hàng.</p>}
     {awaitingPayment && linkExpired && !deadlinePassed && <p role="status"><PaymentStatus status="EXPIRED" label="Link PayOS đã hết hạn." /> Hạn thanh toán vẫn còn. Quản trị viên có thể đối soát trước khi tạo link mới.</p>}

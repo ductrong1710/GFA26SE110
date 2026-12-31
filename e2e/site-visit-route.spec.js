@@ -285,7 +285,7 @@ test('Administrator reads applied route results and historical fees', async ({ p
   await expect(countdown).toHaveText('01:59:59')
   await page.clock.runFor(1000)
   await expect(countdown).toHaveText('01:59:58')
-  await page.getByRole('button', { name: 'Xem chi tiết báo cáo' }).click()
+  await page.getByRole('button', { name: 'Chi tiết báo cáo' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('region', { name: 'Bản đồ tuyến đường khảo sát' })).toBeVisible()
   await expect(dialog.getByRole('searchbox')).toHaveCount(0)

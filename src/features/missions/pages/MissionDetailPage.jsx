@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import { useState } from 'react'
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import Breadcrumb from '../../../shared/components/Breadcrumb'
@@ -89,7 +90,7 @@ function MissionMonitor({ data }) {
       <DataTable caption="Tiến độ thu thập" rows={rows} columns={[
         { key: 'node', header: 'Cảm biến', render: (node) => <div><strong>{node?.deviceCode ?? 'Cảm biến không xác định'}</strong><small className="monitor-cell-subtitle">{node?.name}</small></div> },
         ...(ground ? [{ key: 'sensorNodeId', header: 'Số liệu cảm biến', render: id => <Link to={`/app/sensors/${id}`}>Xem cảm biến #{id}</Link> }] : [{ key: 'point', header: 'Điểm thu thập', render: (point) => point?.name ?? 'Chưa cấu hình' }]),
-        { key: 'attempts', header: 'Lượt thu thập', render: (attempts, row) => attempts.length ? <button className="monitor-link" aria-label={`Xem các lượt thu thập của ${row.node?.deviceCode}`} onClick={() => setDetailId(row.id)}>{attempts.length} · Xem chi tiết</button> : '0' },
+        { key: 'attempts', header: 'Lượt thu thập', render: (attempts, row) => attempts.length ? <>{attempts.length} <DetailAction aria-label={`Chi tiết các lượt thu thập của ${row.node?.deviceCode}`} onClick={() => setDetailId(row.id)} /></> : '0' },
         { key: 'records', header: 'Bản ghi' }, { key: 'status', header: 'Trạng thái', render: (value) => <StatusBadge status={value} /> },
         { key: 'lastError', header: 'Lỗi gần nhất', render: (error, row) => error ? <div><span>{error.errorCode}</span>{row.errorRecovered && <small className="monitor-cell-subtitle">Đã thành công khi thử lại</small>}<button className="monitor-link monitor-cell-subtitle" onClick={() => setDetailId(row.id)}>Xem nguyên nhân lỗi</button></div> : row.status === 'FAILED' ? <button className="monitor-link" onClick={() => setDetailId(row.id)}>Xem nguyên nhân lỗi</button> : 'Chưa ghi nhận' },
       ]} emptyState={<EmptyState title="Chưa chọn cảm biến cần thu thập" description="Mở lại bản nháp để chọn cảm biến cho nhiệm vụ này." />} />

@@ -18,6 +18,7 @@ const InstallationRequestDetailPage = lazy(() => import('../../features/installa
 const LegacyInstallationDossiersPage = lazy(() => import('../../features/installations/pages/InstallationRequestsPage').then(module => ({ default: module.LegacyInstallationDossiersPage })))
 const PaidInstallationRequestPage = lazy(() => import('../../features/installations/pages/InstallationRequestsPage').then(module => ({ default: module.PaidInstallationRequestPage })))
 const StockDiscrepancyPage = lazy(() => import('../../features/inventory/pages/StockDiscrepancyPage'))
+const SurveyVerificationsPage = lazy(() => import('../../features/installations/pages/SurveyVerificationsPage'))
 const InstallationJobsPage = lazy(() => import('../../features/installations/pages/InstallationJobsPage'))
 const InstallationJobDetailPage = lazy(() => import('../../features/installations/pages/InstallationJobsPage').then(module => ({ default: module.InstallationJobDetailPage })))
 const InstallationWorkspacePage = lazy(() => import('../../features/installations/pages/InstallationJobsPage').then(module => ({ default: module.InstallationWorkspacePage })))
@@ -42,6 +43,7 @@ const UavServicesPage = lazy(() => import('../../features/missions/pages/UavServ
 const MissionDetailPage = lazy(() => import('../../features/missions/pages/MissionDetailPage'))
 const SerialTimeReviews = lazy(() => import('../../features/monitoring/pages/SerialTimeReviews'))
 const SensorDataPage = lazy(() => import('../../features/monitoring/pages/SensorDataPage'))
+const OwnerRequestsPage = lazy(() => import('../../features/farms/pages/OwnerRequestsPage'))
 const ReportsPage = lazy(() => import('../../features/reports/pages/ReportsPage'))
 const SyncPage = lazy(() => import('../../features/monitoring/pages/SyncPage'))
 const SettingsPage = lazy(() => import('../../features/settings/pages/SettingsPage'))
@@ -88,6 +90,8 @@ const applicationPages = {
   'service-jobs': <ServiceJobsPage />,
   'device-incidents': <DeviceIncidentsPage />,
   'rental-contracts': <RentalContractsPage />,
+  'survey-verifications': <SurveyVerificationsPage />,
+  'survey-verifications/:jobId': <SurveyVerificationsPage />,
   'installation-jobs': <InstallationJobsPage />,
   'installation-jobs/:jobId/stock-requests/:reportId/discrepancy': <StockDiscrepancyPage />,
   'installation-jobs/:jobId': <InstallationJobDetailPage />,
@@ -122,6 +126,8 @@ const applicationPages = {
   sync: <SyncPage />,
   'sensor-data': <SensorDataPage />,
   'sensor-data/compare-zones': <SensorDataPage compareOnly />,
+  requests: <OwnerRequestsPage />,
+  'requests/history/:historyType': <OwnerRequestsPage key='history' />,
   reports: <ReportsPage />,
 }
 

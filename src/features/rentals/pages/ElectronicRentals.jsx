@@ -20,7 +20,7 @@ import { RentalCropConversionLinks } from '../../crop-management/components/Rent
 import RentalRenewals from '../components/RentalRenewals'
 import '../styles/electronic-rental.css'
 import { loadPdf } from '../api/rentalDocuments.js'
-import { root, path, actionButton, primaryButton, consent, labels } from '../constants/electronicRental.js'
+import { root, path, actionButton, primaryButton, consent, labels, contractTones, contractTerm } from '../constants/electronicRental.js'
 import { EquipmentGroup } from '../components/ContractEquipmentGroup.jsx'
 import { ContractProgress } from '../components/ContractProgress.jsx'
 import { RentalRetrieval } from '../components/ContractRetrieval.jsx'
@@ -139,7 +139,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
     {error && <p role="alert">{error}</p>}
     {row && <>
       <SectionCard id="tong-quan-hop-dong" tabIndex={-1} title={row.snapshot.farmName}
-        actions={<><StatusBadge status={row.status} label={labels[row.status]} />
+        actions={<><StatusBadge status={row.status} label={labels[row.status]} tone={contractTones[row.status]} />
         {!orderCode && row.requestId && can(P.INSTALLATIONS_VIEW) && <Link className={actionButton}
           to={'/app/installation-requests/' + row.requestId}>
           Chuyển đến yêu cầu lắp đặt <Icon name="arrowRight" size={16} />
@@ -157,20 +157,24 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
         {!orderCode && row.status === 'ACTIVE' && can(P.INCIDENTS_CREATE) &&
           <Link to={'/app/device-incidents/new?electronicRentalId=' + row.id}>Báo sự cố thiết bị thuê</Link>}
       </SectionCard>
-      <SectionCard title="Thời hạn thuê theo khu vực"
+      <SectionCard title="Thời hạn thuê"
         actions={!row.sampleBasis && row.status === 'ACTIVATION_REQUIRED' &&
           <button className={primaryButton} type="button" disabled={busy} onClick={() => run('/activate')}>Thử kích hoạt lại</button>}>
-        {row.activatedAt ? <dl className="contract-facts">
-          <div><dt>Ngày kích hoạt hợp đồng</dt><dd>{displayVietnameseTime(row.activatedAt)}</dd></div>
-          <div><dt>Hết hạn toàn nông trại</dt><dd>{row.farmEndsAt ? displayVietnameseTime(row.farmEndsAt) : '—'}</dd></div>
-          <div><dt>Bảo hành đến</dt><dd>{row.warrantyEndsAt ? displayVietnameseTime(row.warrantyEndsAt) : '—'}</dd></div>
-        </dl> : cancelled ? <p>Hợp đồng đã hủy trước khi kích hoạt.</p> : <>
+        <dl className="contract-facts contract-main-term">
+          <div><dt>Thời hạn hợp đồng chính</dt><dd>{contractTerm(row.snapshot.zones)}</dd></div>
+          {row.activatedAt && <>
+            <div><dt>Ngày kích hoạt hợp đồng</dt><dd>{displayVietnameseTime(row.activatedAt)}</dd></div>
+            <div><dt>Hết hạn toàn nông trại</dt><dd>{row.farmEndsAt ? displayVietnameseTime(row.farmEndsAt) : '—'}</dd></div>
+            <div><dt>Bảo hành đến</dt><dd>{row.warrantyEndsAt ? displayVietnameseTime(row.warrantyEndsAt) : '—'}</dd></div>
+          </>}
+        </dl>
+        {!row.activatedAt && (cancelled ? <p>Hợp đồng đã hủy trước khi kích hoạt.</p> : <>
           <p>Kỳ thuê bắt đầu khi hợp đồng được kích hoạt và kết thúc khi khu vực cuối cùng hết hạn.</p>
           {row.sampleBasis && row.status === 'ACTIVATION_REQUIRED' && <p className="contract-notice" role="status">
             <strong>Chưa thể kích hoạt.</strong> Biên bản nghiệm thu sử dụng dữ liệu mẫu. Cần kết quả kiểm thử thực tế trong báo cáo được nghiệm thu.
           </p>}
-        </>}
-        <ul className="contract-rows contract-terms">{row.snapshot.zones.map(zone => {
+        </>)}
+        <ul className="contract-rows contract-terms" aria-label="Thời hạn thuê theo khu vực">{row.snapshot.zones.map(zone => {
           const period = row.activatedAt && row.zonePeriods?.find(item => item.surveyZoneId === zone.surveyZoneId)
           const pending = cancelled || row.activatedAt ? '—' : 'Chờ kích hoạt'
           return <li key={zone.surveyZoneId}>
@@ -181,6 +185,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
           </li>
         })}</ul>
       </SectionCard>
+      {row.activatedAt && <RentalRenewals endpoint={endpoint} file={file} reloadContract={query.reload} />}
       {(row.acceptanceId || current || row.canCancel) && <SectionCard className="contract-payment" title="Thanh toán đợt 2 · Tiền thuê còn lại"
         actions={stage && !cancelled && <PaymentStatus status={stage} label={rentalPaymentLabels[stage] ?? stage} />}>
         <ApiState vietnamese {...pay} />
@@ -269,7 +274,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
       {row.admin && (row.activatedAt || row.cancellation) && <div className="rental-document-actions">
         <Link className={actionButton} to={'/app/rental-retrievals?rental=' + contractId}>Xem phạm vi thu hồi</Link>
       </div>}
-      {row.activatedAt && <><RentalRenewals endpoint={endpoint} file={file} reloadContract={query.reload} />
+      {row.activatedAt && <>
         <RentalCropConversionLinks contractId={row.id} /><RentalSupplementLinks contractId={row.id} /><ZoneExpansionLinks contractId={row.id} /></>}
       <SectionCard title="Tài liệu hợp đồng">
         {pdfPath ? <>

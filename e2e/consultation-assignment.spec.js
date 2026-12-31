@@ -53,7 +53,7 @@ test('consultation payment layout and archive at supported widths', async ({ pag
       expect(reportBounds.y + reportBounds.height).toBeLessThan(paymentBounds.y)
     }
     if (width === 1920) await expect(payment.getByText('Mã QR thanh toán PayOS')).toBeVisible()
-    const reportDetails = report.getByRole('button', { name: 'Xem chi tiết báo cáo' })
+    const reportDetails = report.getByRole('button', { name: 'Chi tiết báo cáo' })
     await reportDetails.click()
     const modal = page.getByRole('dialog', { name: 'Hồ sơ tư vấn #1 · Phiên bản 1 Báo cáo chi phí và lịch khảo sát', exact: true })
     await expect(modal.getByText('Trụ sở Đồng Tháp')).toBeVisible()

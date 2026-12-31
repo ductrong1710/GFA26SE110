@@ -1,3 +1,5 @@
+import { useRequestBreadcrumbs } from '../../../shared/hooks/useRequestBreadcrumbs'
+import DetailAction from '../../../shared/ui/DetailAction'
 import PaymentStatus from '../../payments/components/PaymentStatus'
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
@@ -49,13 +51,14 @@ function List() {
         { key: 'id', header: 'Mã', render: id => '#' + id }, { key: 'customer', header: 'Khách hàng' },
         { key: 'zone', header: 'Trang trại và khu vực', render: zone => zone.farm + ' · ' + zone.zone },
         { key: 'status', header: 'Trạng thái', render: (_, row) => badge(row) },
-        { key: 'action', header: 'Thao tác', render: (_, row) => <Link to={pagePath + '/' + row.id + (params.size ? '?' + params : '')}>Xem chi tiết</Link> },
+        { key: 'action', header: 'Thao tác', render: (_, row) => <DetailAction to={pagePath + '/' + row.id + (params.size ? '?' + params : '')} /> },
       ]} footer={pagination && <TablePagination {...pagination} page={page} onPageChange={value => update('page', value)} itemLabel="yêu cầu" />} />
   </div>
 }
 
 function Detail({ id }) {
   const path = endpoint + '/' + id
+  const parents = useRequestBreadcrumbs()
   const [params] = useSearchParams()
   const result = useApiQuery(path, signal => api.request(path, { signal }), true, 5000)
   const payments = useApiQuery(path + '/payments', signal => api.request(path + '/payments', { signal }), Boolean(result.data), 5000)
@@ -88,7 +91,7 @@ function Detail({ id }) {
   const canDecline = row && !row.admin && ['Quoted', 'WaitingServicePayment'].includes(row.status)
     && quote && !quote.declinedAt && Date.parse(quote.expiresAt) > Date.now()
   return <div className="app-ui">
-    <PageHeader title={'Yêu cầu thuê bổ sung #' + id} breadcrumbs={[{ to: pagePath + (params.size ? '?' + params : ''), label: 'Thuê bổ sung thiết bị' }]} />
+    <PageHeader title={'Yêu cầu thuê bổ sung #' + id} breadcrumbs={parents.length > 1 ? parents : [{ to: pagePath + (params.size ? '?' + params : ''), label: 'Thuê bổ sung thiết bị' }]} />
     <ApiState vietnamese {...result} />
     {error && <p role="alert">{error}</p>}
     {row && <>

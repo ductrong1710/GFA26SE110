@@ -1,3 +1,4 @@
+import DetailAction from '../../../shared/ui/DetailAction'
 import { useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import Breadcrumb from '../../../shared/components/Breadcrumb'
@@ -12,14 +13,18 @@ import '../styles/consultation-detail.css'
 
 const path = '/app/my-consultations'
 const endpoint = '/api/consultations/my'
+const requestRoot = { to: '/app/requests', label: 'Gửi yêu cầu' }
 function ownerParents(state) {
   const search = state?.ownerListSearch
-  return [{ to: path + (search?.startsWith('?') ? search : ''), label: 'Yêu cầu tư vấn' }]
+  return [requestRoot, { to: path + (search?.startsWith('?') ? search : ''), label: 'Lịch sử tư vấn' }]
 }
-const labels = { NEW: 'Đã gửi', PENDING_ACCEPTANCE: 'Chờ tiếp nhận', NEEDS_REASSIGNMENT: 'Đang phân công',
-  IN_PROGRESS: 'Đang tư vấn', COMPLETED: 'Hoàn thành', CANCELLED: 'Đã kết thúc' }
+const waiting = 'Đang chờ tiếp nhận'
+const labels = { NEW: waiting, PENDING_ACCEPTANCE: waiting, NEEDS_REASSIGNMENT: waiting,
+  IN_PROGRESS: 'Đang tư vấn', COMPLETED: 'Hoàn thành', CANCELLED: 'Đã hủy' }
 const channel = { ONLINE: 'Trực tuyến', ON_SITE: 'Tại vườn' }
-const badge = value => <StatusBadge status={value} label={labels[value] ?? value} />
+const badge = value => <StatusBadge status={value} tone={labels[value] === waiting ? 'warning' : undefined} label={labels[value] ?? value} />
+
+const preview = value => <span className="owner-consultation-preview" title={value}>{value || '—'}</span>
 
 export function OwnerConsultationsPage() {
   const [params, setParams] = useSearchParams()
@@ -28,21 +33,27 @@ export function OwnerConsultationsPage() {
   const setPage = page => setParams(page > 1 ? { page } : {}, { replace: true })
   const query = useApiQuery('owner-consultations:' + page, signal => api.request(endpoint, { query: { page, pageSize: 20 }, signal }))
   const pagination = query.data?.pagination
-  return <div className="app-ui-stack">
-    <PageHeader title="Yêu cầu tư vấn" actions={<Link className="app-ui-button app-ui-button--primary" to={path + '/new'} state={{ ownerListSearch: search }}>Tạo yêu cầu tư vấn cho vườn mới</Link>} />
-    <DataTable vietnamese caption="Yêu cầu đã gửi" rows={query.data?.items ?? []} loading={query.loading}
-      error={query.error?.message} errorAction={<button className="app-ui-button" onClick={query.reload}>Thử lại</button>}
-      emptyState={<EmptyState title="Bạn chưa gửi yêu cầu tư vấn nào" />}
-      footer={pagination?.totalItems > 0 && <TablePagination {...pagination} onPageChange={setPage}
-        disabled={query.loading} label="Phân trang yêu cầu tư vấn" />}
-      columns={[
-        { key: 'id', header: 'Mã yêu cầu', render: id => <Link to={path + '/' + id} state={{ ownerListSearch: search }}>#{id}</Link> },
-        { key: 'farmLocation', header: 'Vị trí vườn' },
-        { key: 'preferredChannel', header: 'Hình thức', render: value => channel[value] ?? '—' },
-        { key: 'createdAt', header: 'Ngày gửi', render: displayVietnameseTime },
-        { key: 'status', header: 'Trạng thái', render: badge },
-      ]} />
-  </div>
+  return <>
+    <Breadcrumb parents={[requestRoot]} current="Lịch sử tư vấn" />
+    <SectionCard aria-label="Lịch sử tư vấn" actions={
+      <Link className="app-ui-button app-ui-button--primary" to={path + '/new'} state={{ ownerListSearch: search }}>Tạo yêu cầu</Link>
+    }>
+      <DataTable vietnamese caption="Yêu cầu đã gửi" rows={query.data?.items ?? []} loading={query.loading}
+        error={query.error?.message} errorAction={<button className="app-ui-button" onClick={query.reload}>Thử lại</button>}
+        emptyState={<EmptyState title="Bạn chưa gửi yêu cầu tư vấn nào" />}
+        footer={pagination?.totalItems > 0 && <TablePagination {...pagination} onPageChange={setPage}
+          disabled={query.loading} label="Phân trang yêu cầu tư vấn" />}
+        columns={[
+          { key: 'id', header: 'Mã yêu cầu', render: id => <Link to={path + '/' + id} state={{ ownerListSearch: search }}>#{id}</Link> },
+          { key: 'farmLocation', header: 'Vị trí vườn', render: preview },
+          { key: 'serviceNeed', header: 'Nhu cầu tư vấn', render: (value, row) => preview(value || row.content) },
+          { key: 'preferredChannel', header: 'Hình thức', render: value => channel[value] ?? '—' },
+          { key: 'createdAt', header: 'Ngày gửi', render: displayVietnameseTime },
+          { key: 'status', header: 'Trạng thái', render: badge },
+          { key: 'action', header: 'Thao tác', render: (_, row) => <DetailAction to={path + '/' + row.id} state={{ ownerListSearch: search }} /> },
+        ]} />
+    </SectionCard>
+  </>
 }
 
 export function OwnerConsultationDetail() {
@@ -50,28 +61,27 @@ export function OwnerConsultationDetail() {
   const { state } = useLocation()
   const query = useApiQuery('owner-consultation:' + id, signal => api.request(endpoint + '/' + encodeURIComponent(id), { signal }))
   const row = query.data
-  return <div className="app-ui-stack consultation-dashboard">
-    <Breadcrumb parents={ownerParents(state)} current={`Yêu cầu #${id}`} />
-    <PageHeader title={`Yêu cầu #${id}`} actions={row && badge(row.status)} />
-    <ApiState vietnamese {...query} />
-    {row && <SectionCard title="Thông tin vườn và nhu cầu">
-      <dl className="consultation-dashboard__facts">
-        {[
-          ['Vị trí vườn', row.farmLocation], ['Diện tích', row.farmArea == null ? '—' : row.farmArea + ' ha'],
-          ['Cây trồng', row.cropType], ['Hình thức mong muốn', channel[row.preferredChannel]],
-          ['Ngày gửi', displayVietnameseTime(row.createdAt)], ['Dịch vụ cần tư vấn', row.serviceNeed],
-          ['Mô tả nhu cầu', row.content],
-        ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}
-      </dl>
-    </SectionCard>}
-  </div>
+  return <>
+    <Breadcrumb parents={ownerParents(state)} current={`Chi tiết tư vấn #${id}`} />
+    <SectionCard className="owner-consultation-detail" title="Nội dung đã gửi"
+      description={row && 'Gửi lúc ' + displayVietnameseTime(row.createdAt)} actions={row && badge(row.status)}>
+      <ApiState vietnamese {...query} />
+      {row && <dl className="owner-consultation-facts">
+        <div><dt>Vị trí vườn</dt><dd>{row.farmLocation || '—'}</dd></div>
+        <div><dt>Cây trồng</dt><dd>{row.cropType || '—'}</dd></div>
+        <div><dt>Diện tích</dt><dd>{row.farmArea == null ? '—' : row.farmArea.toLocaleString('vi-VN') + ' ha'}</dd></div>
+        <div className="owner-consultation-service"><dt>Dịch vụ cần tư vấn</dt><dd>{row.serviceNeed || '—'}</dd></div>
+        <div><dt>Hình thức mong muốn</dt><dd>{channel[row.preferredChannel] ?? '—'}</dd></div>
+        <div className="owner-consultation-content"><dt>Mô tả nhu cầu</dt><dd>{row.content || '—'}</dd></div>
+      </dl>}
+    </SectionCard>
+  </>
 }
 
 export function NewGardenConsultation() {
-  const { state } = useLocation()
   const contact = useApiQuery('new-garden-contact', signal => api.request(endpoint + '/new-garden/contact', { signal }))
   return <div className="app-ui-stack">
-    <Breadcrumb parents={ownerParents(state)} current="Vườn mới" />
+    <Breadcrumb parents={[{ to: "/app/requests", label: "Gửi yêu cầu" }]} current="Tư vấn vườn mới" />
     <PageHeader title="Tạo yêu cầu tư vấn cho vườn mới" description="Dùng cho vườn mới. Hồ sơ tư vấn chưa tạo nông trại hoặc khu vực." />
     <ApiState vietnamese {...contact} />
     {contact.data && <GardenForm contact={contact.data} />}

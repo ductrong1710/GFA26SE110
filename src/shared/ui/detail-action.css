@@ -1,0 +1,35 @@
+:is(#root, body) .detail-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: fit-content;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid #b8cdc0;
+  border-radius: 999px;
+  background: var(--ui-card, #fff);
+  color: var(--ui-primary, #146449);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+:is(#root, body) .detail-action:hover {
+  border-color: var(--ui-primary, #146449);
+  background: #e8f5ee;
+}
+
+.detail-action:focus-visible {
+  outline: 2px solid var(--ui-primary, #146449);
+  outline-offset: 2px;
+}
+
+.detail-action > svg { flex: none; }
+summary.detail-action::-webkit-details-marker { display: none; }
+details[open] > summary.detail-action > svg,
+details[open] > summary > .detail-action > svg { transform: rotate(90deg); }

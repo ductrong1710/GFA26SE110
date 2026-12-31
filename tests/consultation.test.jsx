@@ -116,8 +116,11 @@ it('shows totals for every admin queue and uses the same filters on later pages'
     const row = (await screen.findByText('#18', { exact: true })).closest('tr')
     const table = screen.getByRole('table', { name: 'Yêu cầu tư vấn' })
     expect(within(table).getAllByRole('columnheader').map(cell => cell.textContent)).toEqual([
-      'Mã yêu cầu', 'Khách hàng', 'Địa chỉ', 'Kỹ sư phụ trách', 'Trạng thái', 'Thao tác',
+      'Mã yêu cầu', 'Khách hàng', 'Kỹ sư phụ trách', 'Lịch khảo sát', 'Trạng thái', 'Thao tác',
     ])
+    expect(within(row).getByText('Báo cáo chờ duyệt')).toBeTruthy()
+    expect(screen.queryByRole('combobox', { name: 'Tình trạng lịch' })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Lọc trạng thái' })).toBeNull()
     expect(within(row).getByText('Hà Nội')).toBeTruthy()
     expect(within(row).getByText('Kỹ sư phụ trách')).toBeTruthy()
     expect(within(row).queryByText('Kỹ sư gửi báo cáo')).toBeNull()
@@ -131,6 +134,46 @@ it('shows totals for every admin queue and uses the same filters on later pages'
     fireEvent.click(tab(acceptance))
     expect(tab(review).getAttribute('aria-selected')).toBe('false')
     expect(badge(review)).toBe('21')
+  })
+})
+
+it('shows the survey condition instead of the request status and keeps the details link', async () => {
+  vi.spyOn(api, 'request').mockResolvedValue({
+    items: [{ id: 42, status: 'IN_PROGRESS', schedule: { kind: 'survey', canReassign: true, allowedActions: ['REASSIGN'], scheduledAt: '2026-12-08T02:00:00Z', scheduleCondition: 'AFFECTED' } }],
+    pagination: { totalItems: 1, totalPages: 1, pageSize: 20 },
+  })
+  await useAuth.withImplementation(() => ({ can: () => true }), async () => {
+    renderComponent(<MemoryRouter initialEntries={['/app/consultations?condition=OVERDUE']}>
+      <ConsultationsPage />
+    </MemoryRouter>)
+    const row = (await screen.findByText('#42')).closest('tr')
+    const cells = within(row).getAllByRole('cell')
+    expect(cells).toHaveLength(6)
+    expect(cells[4].textContent).toContain('Lịch bị ảnh hưởng')
+    expect(row.textContent).not.toContain('Đang xử lý')
+    expect(within(row).queryByRole('button', { name: 'Phân công lại' })).toBeNull()
+    expect(within(row).getByRole('link', { name: 'Chi tiết' }).getAttribute('href')).toBe('/app/consultations/42')
+  })
+})
+
+it('distinguishes finished visits, online reports and missing appointments', async () => {
+  const items = [
+    { id: 2, status: 'IN_PROGRESS', channel: 'ON_SITE', siteVisitAppointmentAt: '2026-12-07T14:00:00Z', siteVisitWorkStatus: 'COMPLETED', onlineReportStatus: 'Approved' },
+    { id: 3, status: 'IN_PROGRESS', channel: 'ONLINE', onlineReportStatus: 'Approved' },
+    { id: 4, status: 'COMPLETED' }, { id: 5, status: 'CANCELLED' }, { id: 6, status: 'IN_PROGRESS', channel: 'ON_SITE' },
+  ]
+  vi.spyOn(api, 'request').mockResolvedValue({ items, pagination: { totalItems: 5, totalPages: 1, pageSize: 20 } })
+  await useAuth.withImplementation(() => ({ can: () => true }), async () => {
+    render(<ConsultationsPage />)
+    await screen.findByText('#2')
+    const row = id => within(screen.getByText('#' + id).closest('tr'))
+    expect(row(2).getByText('21:00 07/12/2026')).toBeTruthy()
+    expect(row(2).getByText('Báo cáo đã duyệt')).toBeTruthy()
+    expect(row(3).getByText('Trực tuyến')).toBeTruthy()
+    expect(row(3).getByText('Báo cáo đã duyệt')).toBeTruthy()
+    expect(row(4).getByText('Hoàn thành')).toBeTruthy()
+    expect(row(5).getByText('Đã hủy')).toBeTruthy()
+    expect(row(6).getByText('Chưa có lịch')).toBeTruthy()
   })
 })
 
@@ -181,9 +224,12 @@ it('shows assigned consultation details to the engineer', async () => {
     'Mã hồ sơ', 'Khách hàng', 'Dịch vụ quan tâm', 'Ngày yêu cầu', 'Trạng thái', 'Thao tác',
   ])
   expect(within(table).getAllByRole('row')).toHaveLength(2)
+  expect(within(table).getByTitle('Sensors').textContent).toBe('Sensors')
   expect(within(table).getByText('—', { exact: true })).toBeTruthy()
   expect(screen.getByText('Đang xử lý')).toBeTruthy()
-  expect(request).toHaveBeenCalledTimes(1)
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(request).toHaveBeenCalledWith('/api/mf01/schedules',
+    expect.objectContaining({ query: { kind: 'survey', condition: '', needsAction: undefined, page: 1, pageSize: 1 } }))
   expect(request).toHaveBeenCalledWith('/api/consultations', expect.objectContaining({ query: { inbox: false, page: 1 } }))
 })
 
@@ -525,7 +571,7 @@ it.each([
     for (const value of ['165.000', '16.500', '49.500', '66.000', '115.500'])
       expect(within(summary).getByText(text => text.replace(/\s/g, '') === `${value}VNĐ`)).toBeTruthy()
     expect(within(summary).getByText('30%')).toBeTruthy()
-    expect(within(summary).getByRole('link', { name: 'Xem chi tiết thanh toán' }).getAttribute('href')).toBe('/app/payments/rental-deposits/42/7')
+    expect(within(summary).getByRole('link', { name: 'Chi tiết thanh toán' }).getAttribute('href')).toBe('/app/payments/rental-deposits/42/7')
     fireEvent.click(screen.getByRole('button', { name: 'Tổng quan hồ sơ', exact: true }))
     const progress = screen.getByRole('list', { name: 'Tiến độ tư vấn' })
     expect(progress.children).toHaveLength(6)
@@ -551,7 +597,9 @@ it('keeps payment data out of the consultation list and preserves server paginat
     expect(screen.queryByText(/Phí tư vấn:|Đặt cọc:|Chưa phát sinh/)).toBeNull()
     expect(screen.queryByRole('combobox', { name: 'Thanh toán' })).toBeNull()
     expect(screen.queryByRole('columnheader', { name: 'Thanh toán' })).toBeNull()
-    expect(request.mock.calls.every(([url]) => url === '/api/consultations')).toBe(true)
+    expect(new Set(request.mock.calls.map(([url]) => url))).toEqual(new Set(['/api/consultations', '/api/mf01/schedules']))
+    expect(request).toHaveBeenCalledWith('/api/mf01/schedules',
+      expect.objectContaining({ query: expect.objectContaining({ kind: 'survey', pageSize: 1 }) }))
     expect(request.mock.calls.every(([, options]) => options.query?.payment === undefined)).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Trang tiếp theo' }))
     await waitFor(() => expect(request).toHaveBeenLastCalledWith('/api/consultations',
@@ -579,4 +627,61 @@ it('applies and clears Admin search through the server list query without changi
     })))
     expect(screen.getByRole('tab', { name: /^Chờ tiếp nhận/, selected: true })).toBeTruthy()
   })
+})
+
+it.each([true, false])('shows survey contact and respects the reassignment guard (%s)', async canReassign => {
+  const schedule = { kind: 'survey', canReassign, scheduleWarnings: canReassign ? ['REASSIGN_TO_RESCHEDULE'] : [], scheduleCondition: 'AFFECTED',
+    allowedActions: canReassign ? ['REQUEST_RESCHEDULE', 'REASSIGN'] : ['REQUEST_RESCHEDULE'],
+    blockedReasons: canReassign ? [] : ['NEW_TIME_REQUIRED_FOR_REASSIGNMENT'] }
+  vi.spyOn(api, 'request').mockResolvedValue({ id: 42, status: 'IN_PROGRESS', engineerId: 4, history: [], canAssignNormally: true, schedule })
+  await useAuth.withImplementation(() => ({ user: { id: 1 }, can: () => true }), async () => {
+    renderComponent(<MemoryRouter initialEntries={['/app/consultations/42']}><Routes><Route path="/app/consultations/:id" element={<ConsultationDetailPage />} /></Routes></MemoryRouter>)
+    const panel = within(await screen.findByRole('region', { name: 'Điều phối lịch hẹn' }))
+    expect(panel.getByRole('button', { name: 'Yêu cầu liên hệ khách' })).toBeTruthy()
+    const assign = panel.getByRole('button', { name: 'Phân công lại' })
+    expect(assign.disabled).toBe(!canReassign)
+    if (canReassign) {
+      api.request.mockResolvedValue([{ id: 4, fullName: 'Kỹ sư hiện tại', canAssign: false }])
+      fireEvent.click(assign)
+      expect(await screen.findByText(/Chưa có kỹ sư khác đủ điều kiện/)).toBeTruthy()
+      expect(await screen.findByText(/Giờ xuất phát đã qua/)).toBeTruthy()
+      expect(screen.queryByLabelText(/Chuẩn bị của người mới/)).toBeNull()
+    }
+  })
+})
+
+it('shows one AE status with a date or online context for each survey', async () => {
+  const items = [
+    { id: 1, displayStatus: 'AFFECTED', schedule: { scheduleCondition: 'AFFECTED' } },
+    { id: 2, displayStatus: 'Approved', siteVisitAppointmentAt: '2026-12-07T14:00:00Z' },
+    { id: 3, displayStatus: 'Approved', channel: 'ONLINE' },
+    { id: 4, displayStatus: 'IN_PROGRESS', status: 'IN_PROGRESS' },
+  ]
+  vi.spyOn(api, 'request').mockResolvedValue({ items })
+  render(<ConsultationsPage />)
+  expect(await screen.findByText('Lịch bị ảnh hưởng')).toBeTruthy()
+  expect(screen.queryByRole('columnheader', { name: 'Lịch khảo sát' })).toBeNull()
+  expect(screen.getAllByText('Đã hoàn thành')).toHaveLength(2)
+  expect(screen.getByText('Đang xử lý').closest('[data-tone]').dataset.tone).toBe('info')
+  expect(screen.getByText('21:00 07/12/2026')).toBeTruthy()
+  expect(screen.getByText('Trực tuyến')).toBeTruthy()
+})
+
+it.each([true, false])('offers only permitted actions and opens the matching reason dialog (cancel: %s)', async cancel => {
+  const row = { id: 42, engineerId: 4, customerName: 'Khách hàng', status: 'IN_PROGRESS',
+    canRequestReturn: true, canRequestCancellation: cancel, history: [] }
+  vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/site-visit') ? { revision: 0, channel: null } : row)
+  renderComponent(<MemoryRouter initialEntries={['/app/consultations/42']}><Routes>
+    <Route path="/app/consultations/:id" element={<ConsultationDetailPage />} />
+  </Routes></MemoryRouter>)
+  fireEvent.click(await screen.findByText('Thao tác khác'))
+  const items = await screen.findAllByRole('menuitem')
+  expect(items.map(item => item.textContent)).toEqual(cancel
+    ? ['Yêu cầu trả hồ sơ', 'Yêu cầu kết thúc tư vấn'] : ['Yêu cầu trả hồ sơ'])
+  fireEvent.click(items.at(-1))
+  const dialog = within(await screen.findByRole('dialog'))
+  const reason = dialog.getByRole('textbox', { name: cancel ? /Lý do kết thúc/ : /Lý do xin trả/ })
+  expect(dialog.getByText('Gửi yêu cầu').disabled).toBe(true)
+  fireEvent.change(reason, { target: { value: 'Có lý do' } })
+  expect(dialog.getByText('Gửi yêu cầu').disabled).toBe(false)
 })

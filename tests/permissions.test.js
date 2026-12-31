@@ -7,10 +7,10 @@ import { getNavigationForRole, navigation } from '../src/app/config/navigation.j
 import { appRoutes } from '../src/app/routes/appRoutes.js'
 
 const expectedModules = {
-  FARM_OWNER: ['dashboard', 'uav-services', 'my-consultations', 'installation-requests', 'installation-jobs', 'rental-contracts', 'rental-supplements', 'crop-conversions', 'service-jobs', 'device-incidents', 'crop-seasons', 'crop-support', 'farms', 'sensors', 'sensor-data', 'devices', 'missions', 'alerts', 'reports'],
-  ADMINISTRATOR: ['dashboard', 'payments', 'uav-services', 'consultations', 'installation-requests', 'installation-jobs', 'installation-reports', 'installation-acceptances', 'rental-retrievals', 'rental-contracts', 'rental-supplements', 'crop-conversions', 'service-jobs', 'maintenance-schedules', 'device-incidents', 'crop-seasons', 'crop-support', 'farms', 'sensors', 'sensor-data', 'devices', 'missions', 'alerts', 'reports', 'service-pricing', 'site-visit-offices', 'users', 'inventory', 'settings', 'system/contract-terms'],
+  FARM_OWNER: ['dashboard', 'requests', 'uav-services', 'my-consultations', 'installation-requests', 'installation-jobs', 'rental-contracts', 'rental-supplements', 'service-jobs', 'device-incidents', 'crop-seasons', 'crop-support', 'farms', 'sensors', 'sensor-data', 'devices', 'missions', 'alerts', 'reports'],
+  ADMINISTRATOR: ['dashboard', 'payments', 'uav-services', 'consultations', 'installation-requests', 'installation-jobs', 'installation-reports', 'installation-acceptances', 'rental-retrievals', 'rental-contracts', 'rental-supplements', 'service-jobs', 'maintenance-schedules', 'device-incidents', 'crop-seasons', 'crop-support', 'farms', 'sensors', 'sensor-data', 'devices', 'missions', 'alerts', 'reports', 'service-pricing', 'site-visit-offices', 'users', 'inventory', 'settings', 'system/contract-terms'],
   TECHNICIAN: ['dashboard', 'uav-services', 'installation-jobs', 'rental-retrievals', 'service-jobs'],
-  AGRICULTURAL_ENGINEER: ['dashboard', 'uav-services', 'consultations', 'site-visit-calendar', 'installation-requests', 'installation-jobs', 'rental-contracts', 'crop-support'],
+  AGRICULTURAL_ENGINEER: ['dashboard', 'uav-services', 'consultations', 'site-visit-calendar', 'survey-verifications', 'crop-support'],
 }
 const contextualRouteRoles = {
   notifications: HUMAN_ROLES,
@@ -77,4 +77,10 @@ test('every protected navigation and route entry declares known permissions', ()
     assert.ok(permissions.length > 0, path)
     for (const permission of permissions) assert.ok(Object.values(P).includes(permission), path)
   }
+})
+
+test('farm owners can open farm statistics without a CropFlex menu item', () => {
+  const items = getNavigationForRole(ROLES.FARM_OWNER)
+  assert.equal(items.find(item => item.path === '/app/reports').label, 'Thống kê nông trại')
+  assert.equal(items.some(item => item.path === '/app/crop-conversions'), false)
 })
