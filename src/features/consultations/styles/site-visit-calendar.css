@@ -109,6 +109,17 @@
   overflow-wrap: anywhere;
 }
 
+.site-visit-calendar .site-visit-calendar__day[data-affected='true'] {
+  background: #fff5f4;
+  border-color: #e68a82;
+  color: #a51b13;
+}
+
+.site-visit-calendar__day[data-affected='true'] .site-visit-calendar__visit {
+  background: #ffe2de;
+  color: #a51b13;
+}
+
 .management-dialog.site-visit-dialog {
   width: min(840px, calc(100vw - 24px));
   max-width: 840px;
@@ -168,9 +179,22 @@
   border-top: 1px solid #e0e0e0;
 }
 
+.site-visit-calendar__legend { display: none; }
+
 @media (max-width: 600px) {
   .site-visit-calendar { padding: 10px; }
   .site-visit-calendar__header h1 { font-size: 19px; }
   .site-visit-calendar__day { min-height: 56px; padding: 3px; }
-  .site-visit-calendar__visit { font-size: 11px; }
+  .site-visit-calendar__visit { text-align: center; }
+  .site-visit-calendar__visit > span { display: none; }
+  .site-visit-calendar__visit::before { content: '●'; font-size: 12px; }
+  [data-affected='true'] .site-visit-calendar__visit::before { content: '!'; }
+  .site-visit-calendar__legend {
+    display: flex;
+    gap: 14px;
+    margin-top: 10px;
+    font-size: 13px;
+    color: #146449;
+  }
+  .site-visit-calendar__legend span:last-child { color: #a51b13; }
 }
