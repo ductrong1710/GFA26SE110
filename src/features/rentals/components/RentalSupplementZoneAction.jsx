@@ -8,13 +8,15 @@ import ManagementDialog from '../../../shared/components/ManagementDialog'
 import { formatVnd } from '../../../shared/utils/display'
 import { endpoint, pagePath, date, measurements } from '../utils/rentalSupplement.js'
 
-export function RentalSupplementZoneAction({ zoneId }) {
+export function RentalSupplementZoneAction({ zoneId, showEligibility = false }) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const eligible = useApiQuery('rental-supplement-zone:' + zoneId,
     signal => api.request(endpoint + '/zones/' + zoneId + '/eligibility', { signal, toast: false }), Boolean(zoneId))
   const zone = eligible.data
-  if (!zone) return null
+  if (!zone) return showEligibility
+    ? (eligible.loading || eligible.error ? <ApiState {...eligible} /> : <p role="status">Khu vực này chưa đủ điều kiện thuê thêm thiết bị.</p>)
+    : null
   return zone.openRequestId ? <Link className="app-ui-button" to={pagePath + '/' + zone.openRequestId}>Xem yêu cầu thuê thêm</Link>
     : <><button className="app-ui-button" type="button" onClick={() => setOpen(true)}>Thuê thêm thiết bị</button>
       {open && <RequestDialog zone={zone} close={() => setOpen(false)} saved={id => navigate(pagePath + '/' + id)} />}</>

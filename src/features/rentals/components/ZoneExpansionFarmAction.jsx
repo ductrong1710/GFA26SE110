@@ -2,14 +2,17 @@ import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
+import ApiState from '../../../shared/components/ApiState'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import { endpoint, zoneExpansionPath, date } from '../utils/zoneExpansion.js'
 
-export function ZoneExpansionFarmAction({ farmId }) {
+export function ZoneExpansionFarmAction({ farmId, showEligibility = false }) {
   const path = endpoint + '/farms/' + farmId
   const result = useApiQuery(path, signal => api.request(path + '/eligibility', { signal, toast: false }), Boolean(farmId))
   const [open, setOpen] = useState(false)
-  if (!result.data?.contracts.length) return null
+  if (!result.data?.contracts.length) return showEligibility
+    ? (result.loading || result.error ? <ApiState {...result} /> : <p role="status">Nông trại này chưa có hợp đồng đủ điều kiện mở rộng.</p>)
+    : null
   return <>
     <button className="app-ui-button" type="button" onClick={() => setOpen(true)}>Đăng ký thuê cho khu vực mới</button>
     {open && <RequestDialog path={path} context={result.data} close={() => setOpen(false)} />}

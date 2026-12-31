@@ -69,11 +69,7 @@ function ReportsWorkspace() {
       : <p className="analytics-note">Chọn khoảng thời gian tối đa 31 ngày theo giờ Việt Nam (UTC+7). Báo cáo nhiệm vụ bay lọc theo nông trại và ngày. Báo cáo thiết bị hiển thị trạng thái hiện tại. Cập nhật bản xem trước để áp dụng bộ lọc.</p>}
     {error && <p role="alert" className="analytics-error">{error}</p>}{notice && <p role="status" className="reports-notice">{notice}</p>}
     {dirty && <p role="status" className="reports-pending">Bộ lọc đã thay đổi. Hãy cập nhật bản xem trước trước khi xuất tệp.</p>}
-    {owner && <p className="analytics-note">Để thuê thêm thiết bị hoặc đăng ký khu vực mới, mở{' '}
-      <Link to={'/app/farms?farmId=' + filters.farmId + (filters.zoneId ? '&zoneId=' + filters.zoneId : '')}>Nông trại và khu vực</Link>.{' '}
-      Bạn cũng có thể chọn{' '}
-      <Link to={'/app/device-incidents/new?farmId=' + filters.farmId}>Báo sự cố thiết bị</Link> hoặc{' '}
-      <Link to="/app/crop-support">Hỗ trợ cây trồng</Link>.</p>}
+    {owner && <p className="analytics-note">Cần thuê thiết bị, mở rộng khu vực, báo sự cố hoặc hỏi về cây trồng? <Link to="/app/requests">Gửi yêu cầu</Link></p>}
     {!preview ? <EmptyState title={owner ? 'Chưa có bảng thống kê' : 'Bản xem trước báo cáo sẽ hiển thị tại đây'}
       description={owner ? 'Chọn nội dung và khoảng thời gian, sau đó nhấn Xem thống kê.' : 'Chọn loại báo cáo và bộ lọc rồi tạo hoặc cập nhật bản xem trước.'} /> : <div className="reports-preview" key={revision}>
       <SectionCard title={preview.title} description={`${preview.farm} · ${preview.zone} · Từ ${preview.filters.from.replace('T', ' ')} đến ${preview.filters.to.replace('T', ' ')} (giờ Việt Nam)`} actions={can(PERMISSIONS.REPORTS_GENERATE) && <><button className="app-ui-button" disabled={Boolean(dirty)} onClick={exportCsv}>Xuất CSV</button><button className="app-ui-button" disabled={Boolean(dirty)} onClick={() => setNotice('Tính năng xuất PDF đang thử nghiệm. Chọn “Xuất CSV” để tải báo cáo.')}>Xuất PDF (đang thử nghiệm)</button></>}>

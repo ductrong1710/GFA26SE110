@@ -16,6 +16,7 @@ export const PERMISSIONS = Object.freeze({
   DASHBOARD_VIEW: 'dashboard.view',
   CONSULTATIONS_MANAGE: 'consultations.manage',
   CONSULTATIONS_VIEW: 'consultations.view',
+  OWNER_REQUESTS: 'ownerRequests.view',
   CONSULTATIONS_OWN: 'consultations.own',
   SITE_VISIT_CALENDAR: 'siteVisits.calendar',
   INSTALLATIONS_VIEW: 'installations.view',
@@ -64,7 +65,7 @@ const P = PERMISSIONS
 
 export const ROLE_PERMISSIONS = Object.freeze({
   [ROLES.FARM_OWNER]: Object.freeze([
-    P.CONSULTATIONS_OWN,
+    P.OWNER_REQUESTS, P.CONSULTATIONS_OWN,
     P.UAV_SERVICES_VIEW, P.UAV_SERVICES_CREATE, P.UAV_SERVICES_ACCEPT,
     P.CROP_SEASONS_VIEW, P.CROP_SEASONS_MANAGE,
     P.CROP_SUPPORT_VIEW, P.CROP_SUPPORT_CREATE,

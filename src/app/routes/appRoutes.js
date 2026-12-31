@@ -65,6 +65,7 @@ export const appRoutes = [
   { path: 'missions/:id', title: 'Chi tiết nhiệm vụ', permissions: [P.MISSIONS_VIEW] },
   { path: 'sync', title: 'Đồng bộ', permissions: [P.SYNC_MANAGE] },
   { path: 'alerts', title: 'Cảnh báo', permissions: [P.ALERTS_VIEW, P.ALERTS_VIEW_RELATED] },
+  { path: 'requests', title: 'Gửi yêu cầu', permissions: [P.OWNER_REQUESTS] },
   { path: 'reports', title: 'Báo cáo', permissions: [P.REPORTS_VIEW] },
   { path: 'service-pricing', title: 'Cấu hình giá dịch vụ', permissions: [P.USERS_MANAGE] },
   { path: 'site-visit-offices', title: 'Quản lý trụ sở', permissions: [P.USERS_MANAGE] },

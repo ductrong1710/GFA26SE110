@@ -30,7 +30,7 @@ const ownerLabels = {
 
 function ownerMenu(items) {
   const available = new Map(items.map(item => [item.path, item]))
-  const paths = ['dashboard', 'farms', 'sensor-data', 'alerts', 'reports', ...ownerSections.flatMap(([, , children]) => children)]
+  const paths = ['dashboard', 'farms', 'requests', 'sensor-data', 'alerts', 'reports', ...ownerSections.flatMap(([, , children]) => children)]
   return paths.flatMap(path => {
     const item = available.get('/app/' + path)
     return item ? [{ ...item, label: ownerLabels[path] ?? item.label }] : []

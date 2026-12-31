@@ -43,6 +43,7 @@ const UavServicesPage = lazy(() => import('../../features/missions/pages/UavServ
 const MissionDetailPage = lazy(() => import('../../features/missions/pages/MissionDetailPage'))
 const SerialTimeReviews = lazy(() => import('../../features/monitoring/pages/SerialTimeReviews'))
 const SensorDataPage = lazy(() => import('../../features/monitoring/pages/SensorDataPage'))
+const OwnerRequestsPage = lazy(() => import('../../features/farms/pages/OwnerRequestsPage'))
 const ReportsPage = lazy(() => import('../../features/reports/pages/ReportsPage'))
 const SyncPage = lazy(() => import('../../features/monitoring/pages/SyncPage'))
 const SettingsPage = lazy(() => import('../../features/settings/pages/SettingsPage'))
@@ -125,6 +126,7 @@ const applicationPages = {
   sync: <SyncPage />,
   'sensor-data': <SensorDataPage />,
   'sensor-data/compare-zones': <SensorDataPage compareOnly />,
+  requests: <OwnerRequestsPage />,
   reports: <ReportsPage />,
 }
 
