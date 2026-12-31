@@ -665,3 +665,22 @@ it('shows one AE status with a date or online context for each survey', async ()
   expect(screen.getByText('21:00 07/12/2026')).toBeTruthy()
   expect(screen.getByText('Trực tuyến')).toBeTruthy()
 })
+
+it.each([true, false])('offers only permitted actions and opens the matching reason dialog (cancel: %s)', async cancel => {
+  const row = { id: 42, engineerId: 4, customerName: 'Khách hàng', status: 'IN_PROGRESS',
+    canRequestReturn: true, canRequestCancellation: cancel, history: [] }
+  vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/site-visit') ? { revision: 0, channel: null } : row)
+  renderComponent(<MemoryRouter initialEntries={['/app/consultations/42']}><Routes>
+    <Route path="/app/consultations/:id" element={<ConsultationDetailPage />} />
+  </Routes></MemoryRouter>)
+  fireEvent.click(await screen.findByText('Thao tác khác'))
+  const items = await screen.findAllByRole('menuitem')
+  expect(items.map(item => item.textContent)).toEqual(cancel
+    ? ['Yêu cầu trả hồ sơ', 'Yêu cầu kết thúc tư vấn'] : ['Yêu cầu trả hồ sơ'])
+  fireEvent.click(items.at(-1))
+  const dialog = within(await screen.findByRole('dialog'))
+  const reason = dialog.getByRole('textbox', { name: cancel ? /Lý do kết thúc/ : /Lý do xin trả/ })
+  expect(dialog.getByText('Gửi yêu cầu').disabled).toBe(true)
+  fireEvent.change(reason, { target: { value: 'Có lý do' } })
+  expect(dialog.getByText('Gửi yêu cầu').disabled).toBe(false)
+})

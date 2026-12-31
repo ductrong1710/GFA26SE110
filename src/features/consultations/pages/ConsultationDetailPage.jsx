@@ -151,8 +151,8 @@ function ConsultationDetail({ id }) {
   const needsNewTime = row?.schedule?.blockedReasons?.includes('NEW_TIME_REQUIRED_FOR_REASSIGNMENT')
   const showCompletedBadge = !admin && taskCompleted && !adjustment && row?.status !== 'CANCELLED'
   const tools = [
-    ...(canRequestCancellation ? [{ value: 'end', label: 'Yêu cầu kết thúc tư vấn' }] : []),
     ...(canRequestReturn ? [{ value: 'return', label: 'Yêu cầu trả hồ sơ' }] : []),
+    ...(canRequestCancellation ? [{ value: 'end', label: 'Yêu cầu kết thúc tư vấn' }] : []),
     ...(canBindFarm ? [{ value: 'farm', label: 'Liên kết nông trại' }] : []),
   ]
   const activeTool = tools.some(option => option.value === tool) ? tool : ''
