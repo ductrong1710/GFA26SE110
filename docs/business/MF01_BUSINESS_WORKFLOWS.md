@@ -3208,6 +3208,18 @@ Hủy trước kích hoạt tạo yêu cầu và snapshot serial. B9.8 kiểm l�
 
 ### MF01-UC-028 · Bảo trì, bảo hành và MF03
 
+**Báo sự cố từ Gửi yêu cầu (IMPLEMENTED).** Thay bước chọn hợp đồng thủ công trên biểu mẫu chung. Chủ nông trại có quyền trên nông trại đang hoạt động thực hiện các bước sau.
+
+1. Chọn nông trại và khu vực hoặc toàn nông trại. Hệ thống tra các hợp đồng và thiết bị đủ điều kiện theo quyền hiện tại. Đổi khu vực xóa lựa chọn thiết bị.
+2. Chọn thiết bị theo tên và số sê-ri. Nếu chưa xác định được, chọn “Chưa xác định thiết bị” để gửi theo nông trại. Thiết bị cấp nông trại vẫn hiện khi lọc khu vực.
+3. Có thể để trống mô tả (tối đa 4.000 ký tự), gửi tối đa 5 ảnh PNG/JPEG (2 MiB mỗi ảnh) hoặc 1 video MP4 (10 MiB). Tệp sai định dạng hoặc quá dung lượng bị từ chối, chủ vườn chọn lại trước khi gửi.
+4. API kiểm tra lại quyền, thiết bị và phạm vi thuê. Nếu không hợp lệ, giữ bản nháp để chủ vườn kiểm tra lại. Nếu hợp lệ, lưu sự cố OPEN và minh chứng, thông báo quản trị viên. Không thay đổi trạng thái hợp đồng.
+
+**Gia hạn.** Trong chi tiết hợp đồng đã kích hoạt, khối gia hạn nằm ngay sau thời hạn thuê. Mốc nhắc 7 ngày tính riêng theo ngày hết hạn từng khu vực. Đường dẫn nhắc chọn sẵn khu vực. Nút Gia hạn ngay phụ thuộc quyền canRequest hiện có.
+
+**Kiểm thử.** TESTED ở mức thành phần với device-incidents.test.jsx, rental-contracts.test.jsx và DeviceIncidentTests. UNVERIFIED với video từ thiết bị thực và thông báo theo lịch chạy nền.
+
+
 **Phân loại** PARTIALLY_IMPLEMENTED\
 **Tác nhân chính và phối hợp** FarmOwner/Admin/KTV\
 **Mục đích, trigger và tiền điều kiện** Báo sự cố hoặc tới kỳ bảo trì.\

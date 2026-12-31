@@ -2030,9 +2030,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_evidence_image_parent", "num_nonnulls(survey_id, report_id, mission_log_id, incident_id, service_report_id, crop_condition_report_id, crop_consultation_update_id, cultivation_activity_id) = 1");
 
-                            t.HasCheckConstraint("ck_evidence_image_size", "octet_length(content) BETWEEN 4 AND 2097152");
+                            t.HasCheckConstraint("ck_evidence_image_size", "octet_length(content) BETWEEN 4 AND CASE WHEN content_type = 'video/mp4' THEN 10485760 ELSE 2097152 END");
 
-                            t.HasCheckConstraint("ck_evidence_image_type", "content_type IN ('image/png', 'image/jpeg')");
+                            t.HasCheckConstraint("ck_evidence_image_type", "content_type IN ('image/png', 'image/jpeg') OR (incident_id IS NOT NULL AND content_type = 'video/mp4')");
                         });
                 });
 

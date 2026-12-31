@@ -4,9 +4,21 @@ namespace FarmMonitoring.UnitTests;
 
 public sealed class DeviceIncidentTests
 {
+    [Fact]
+    public void Description_is_optional_and_video_is_incident_only()
+    {
+        Assert.True(new CreateDeviceIncidentValidator(TimeProvider.System).Validate(new CreateDeviceIncidentRequest(1)).IsValid);
+        var bytes = new byte[] { 0,0,0,16, 102,116,121,112, 105,115,111,109, 0,0,0,0,
+            0,0,0,9, 109,111,111,118, 1, 0,0,0,9, 109,100,97,116, 1 };
+        var file = new FarmMonitoring.Application.Common.EvidenceImageData("video/mp4", Convert.ToBase64String(bytes));
+        Assert.Equal(bytes, IncidentEvidence.Decode([file]).Single().Content);
+        Assert.Throws<FluentValidation.ValidationException>(() => IncidentEvidence.Decode([file, file]));
+        Assert.Throws<FluentValidation.ValidationException>(() => IncidentEvidence.Decode([file with { DataBase64 = "AAAA" }]));
+        Assert.Throws<FluentValidation.ValidationException>(() => FarmMonitoring.Application.Common.EvidenceImages.Decode([file]));
+    }
     [Theory]
     [InlineData(0, "Problem", null)]
-    [InlineData(1, " ", null)]
+
     [InlineData(1, "Problem", 0)]
     public void Invalid_incident_inputs_are_rejected(int assignment, string description, int? mission)
         => Assert.False(new CreateDeviceIncidentValidator(TimeProvider.System).Validate(new CreateDeviceIncidentRequest(assignment, description, mission)).IsValid);
