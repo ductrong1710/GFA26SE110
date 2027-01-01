@@ -123,7 +123,6 @@ function TechnicianDialog({ schedule: s, close, saved, conflict }) {
     const note = data.get('note').trim()
     if (!note) return setError('Nhập lý do phân công lại.')
     const minutes = data.get('minutes')
-    const install = s.kind === 'installation'
     setBusy(true)
     try {
       let trip

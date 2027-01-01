@@ -847,3 +847,38 @@ for (const width of [390, 768, 1440]) {
     expect(pageErrors).toEqual([])
   })
 }
+
+test('Technician reads previous trip reports without changing the current trip', async ({ page }, info) => {
+  const { view, pageErrors } = await setup(page, info, 1440)
+  const previous = { ...trip, installationCompletedAt: timestamp, returnedAt: timestamp }
+  const current = { ...trip, id: 2, number: 2 }
+  const first = { id: 9, revision: 1, tripId: 1, createdAt: timestamp, complete: false, status: 'APPROVED', notes: 'Còn thiếu cảm biến' }
+  view.trips = [previous, current]
+  view.canComplete = true
+  view.reports = [first]
+  await page.route('**/field-work/reports/9', route => route.fulfill({ json: { success: true, data: {
+    ...view, report: first, trip: previous, images: [], arrivalImages: [], tests: [],
+  } } }))
+  await page.goto(jobUrl + '?work=reports')
+  await expect(page.getByText('Chuyến 2 · Tiếp tục lắp đặt')).toBeVisible()
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    const list = page.getByRole('list', { name: 'Lịch sử báo cáo' })
+    await expect(list).toContainText('Chuyến 1')
+    await expect(list).toContainText('Chưa hoàn thành')
+    await list.screenshot({ path: info.outputPath('report-history-' + width + '.png') })
+    await list.getByRole('button', { name: 'Xem báo cáo' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Báo cáo lắp đặt' })
+    await expect(dialog).toContainText('Phiên bản 1 · Chuyến 1')
+    await expect(dialog).toContainText('Còn thiếu cảm biến')
+    expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await dialog.screenshot({ path: info.outputPath('report-detail-' + width + '.png') })
+    await dialog.getByRole('button', { name: 'Kết quả kiểm thử' }).click()
+    await expect(dialog).toContainText('Phiên bản báo cáo này chưa có dữ liệu')
+    await expect(dialog).not.toContainText('Còn thiếu cảm biến')
+    await dialog.getByRole('button', { name: 'Đóng', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Lập báo cáo hoàn thành' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  expect(pageErrors).toEqual([])
+})
