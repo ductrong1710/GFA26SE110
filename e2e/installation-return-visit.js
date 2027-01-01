@@ -109,7 +109,7 @@ export async function verifyInstallationReturnVisit({ api, request, data, read, 
 
   const originalAt = new Date(Date.parse(appointmentAt) + 86400000).toISOString()
   await change('/reports', { complete: false, notes: 'Đã kiểm thử phần cấu hình còn hoạt động',
-    reason: 'Còn một serial không có spare phù hợp', proposedReturnVisitAt: originalAt, images: [image] })
+    reason: 'Còn một serial không có spare phù hợp', proposedReturnVisitAt: originalAt, returnPreparationMinutes: 20, returnInstallationMinutes: 35, images: [image] })
   const [report] = (await progress()).reports
   const saved = await read(adminAccount, field + '/reports/' + report.id)
   const shortage = saved.shortages.filter(row => row.missing > 0)
@@ -127,24 +127,13 @@ export async function verifyInstallationReturnVisit({ api, request, data, read, 
   await change('/trip/finish-return', { stockReturns: beforeReturn.stockReturns.map(row =>
     ({ serialId: row.serialId, condition: row.condition })) })
   const returnAt = await verifyReturnVisitSchedule({ api, request, admin, adminAccount, technician, field, testInfo })
-  const requested = await read(technician, stockPath)
-  expect(requested.requiresQuantityApproval).toBe(true)
-  expect(requested.requirements).toEqual([expect.objectContaining({ lineId: line.lineId, quantity: 1 })])
-  const entries = [{ proposalLineId: line.lineId, typeId: line.typeId, serials: [visitStock[1]] },
-    { typeId: line.typeId, serials: [visitStock[2]], reason: 'Dự phòng khi lắp lại' }]
-  const submitStock = async planned => request.post(api + '/api' + stockPath + '/submit',
-    { headers: auth(technician), data: { expectedRevision: await revision(), entries: planned } })
-  expect((await submitStock(entries)).status()).toBe(409)
-  const quantities = await write(technician, stockPath + '/quantities', { expectedRevision: await revision(),
-    spares: [{ typeId: line.typeId, quantity: 1, reason: 'Dự phòng khi lắp lại' }] })
-  const allocated = await approveAllocation({ read, write, technician, adminAccount, stockPath, quantities })
+  const allocated = await read(technician, stockPath)
+  expect(allocated.report.status).toBe('Allocated')
+  expect(allocated.requirements).toEqual([expect.objectContaining({ lineId: line.lineId, quantity: 1 })])
   const returnMain = allocated.report.entries.find(entry => entry.proposalLineId === line.lineId).serials[0]
-  const returnSpare = allocated.report.entries.find(entry => entry.proposalLineId == null).serials[0]
-  expect([returnMain, returnSpare]).not.toContain(failed.serial)
-  expect((await submitStock(entries)).status()).toBe(409)
+  expect(returnMain).not.toBe(failed.serial)
   const plan = (await progress()).trips.at(-1).plan
   await writeFile(process.env.E2E_PAID_CLOCK_FILE, String(Date.parse(plan.earliestDepartureAt) + 1000))
-  expect((await submitStock([{ ...entries[0], serials: [failed.serial] }, entries[1]])).status()).toBe(409)
   const beforeDeparture = await request.post(api + '/api' + field + '/trip/depart',
     { headers: auth(technician), data: { expectedRevision: await revision() } })
   expect(beforeDeparture.status()).toBe(409)
@@ -159,7 +148,7 @@ export async function verifyInstallationReturnVisit({ api, request, data, read, 
   const final = await sync([completedConfiguration, companion])
   expect(final.snapshot.isPartial).toBe(false)
   expect((await progress()).trips.map(trip => trip.number)).toEqual([1, 2])
-  return { attempt: final, returnSpare }
+  return { attempt: final }
 }
 
 export async function verifyReturnVisitSchedule({ api, request, admin, adminAccount, technician, field, testInfo }) {
@@ -176,61 +165,33 @@ export async function verifyReturnVisitSchedule({ api, request, admin, adminAcco
     })
     expect(response.status(), await response.text()).toBe(status)
   }
-  const initial = await progress()
+  // New flow: no separate approval or manual Admin scheduling. The worker
+  // rechecks the approved report as soon as stock and the prior return permit.
+  let initial = await progress()
   const [report] = initial.reports
   const originalAt = report.proposedReturnVisitAt
-  const returnAt = new Date(Date.parse(originalAt) + 2 * 3600000).toISOString()
-  const { officeCode, preparationMinutes, installationMinutes } = initial.trips.at(-1).plan
-  const trip = { officeCode, preparationMinutes, installationMinutes, appointmentAt: returnAt }
-  const { images } = await read(technician, field + '/reports/' + report.id)
-  await post(adminAccount, '/trip/schedule', { trip }, 409)
   const jobScreen = '/app' + field.replace('/field-work', '') + '?work=devices'
-  await admin.goto(jobScreen)
-  const disclosure = admin.getByText('Gợi ý và lập lịch chuyến lắp đặt bổ sung', { exact: true })
-  await disclosure.click()
-  await expect(admin.getByText(/Giờ đã thống nhất còn khả thi/)).toBeVisible()
-  await disclosure.click()
-  await writeFile(process.env.E2E_PAID_CLOCK_FILE, String(Date.parse(originalAt) + 1000))
-  await disclosure.click()
-  await expect(admin.getByText(/Giờ quay lại đã duyệt đã qua/)).toBeVisible()
-  const reason = 'Khách đã thống nhất đổi giờ quay lại.'
-  await admin.getByRole('button', { name: 'Yêu cầu xác nhận lại giờ hẹn' }).click()
-  const dialog = admin.getByRole('dialog')
-  await dialog.getByLabel('Lý do').fill(reason)
-  await dialog.getByRole('button', { name: 'Xác nhận', exact: true }).click()
-  await expect.poll(async () => (await progress()).status).toBe('REWORK')
-  const notices = await read(technician, '/notifications?feed=true&term=' + encodeURIComponent(reason))
-  expect(notices.items).toContainEqual(expect.objectContaining({ subject: 'Cần xác nhận lại lịch lắp đặt bổ sung', message: reason }))
-  await post(technician, '/reports', { complete: false, notes: report.notes, reason: report.reason, images, proposedReturnVisitAt: returnAt })
-  const pending = await progress()
-  const revised = pending.reports[0]
-  expect(revised).toMatchObject({ tripId: report.tripId, revision: report.revision + 1, status: 'PENDING' })
-  expect(revised.id).not.toBe(report.id)
-  expect(pending.trips).toHaveLength(1)
-  await post(adminAccount, '/trip/schedule', { trip }, 409)
-  await post(adminAccount, '/reports/review', { reportId: revised.id, accept: true })
-  await admin.reload()
-  await disclosure.click()
-  await expect(admin.getByText(/Giờ đã thống nhất còn khả thi/)).toBeVisible()
-  const form = admin.getByRole('form', { name: 'Lập lịch và phân công kỹ thuật viên' })
-  await expect(form.getByLabel('Giờ hẹn lắp đặt')).toHaveAttribute('readonly', '')
-  await form.getByRole('button', { name: 'Tính lịch công tác' }).click()
-  const confirm = form.getByRole('button', { name: 'Xác nhận lịch bổ sung' })
-  await expect(confirm).toBeEnabled()
-  await confirm.scrollIntoViewIfNeeded()
-  await admin.screenshot({ path: testInfo.outputPath('approved-return-visit.png') })
-  const response = admin.waitForResponse(res => new URL(res.url()).pathname === '/api' + field + '/trip/schedule' && res.request().method() === 'POST')
-  await confirm.click()
-  expect((await response).status()).toBe(204)
+  if (initial.supplementSchedule?.status === 'needsScheduling') {
+    const returnAt = new Date(Date.parse(originalAt) + 86400000).toISOString()
+    const job = field.replace('/field-work', '')
+    const details = await read(technician, job)
+    const response = await request.post(api + '/api/mf01/schedules/installation/' + details.id + '/confirm', {
+      headers: headers(technician),
+      data: { expectedRevision: initial.revision, expectedEventId: details.supplementScheduleEventId, outcome: 'AGREED', appointmentAt: returnAt },
+    })
+    expect(response.ok(), await response.text()).toBe(true)
+  }
+  await expect.poll(async () => (await progress()).trips.length, { timeout: 90000 }).toBe(2)
   const scheduled = await progress()
+  expect(scheduled.reports[0]).toMatchObject({ id: report.id, status: 'APPROVED' })
   expect(scheduled.trips.map(trip => trip.number)).toEqual([1, 2])
   const second = scheduled.trips[1]
-  expect(Date.parse(second.plan.appointmentAt)).toBe(Date.parse(returnAt))
-  expect(Date.parse(second.plan.earliestDepartureAt)).toBeLessThan(Date.parse(returnAt))
-  expect(Date.parse(second.plan.expectedReturnAt)).toBeGreaterThan(Date.parse(returnAt))
+  await admin.goto(jobScreen)
+  await expect(admin.getByText('Gợi ý và lập lịch chuyến lắp đặt bổ sung', { exact: true })).toHaveCount(0)
+  await admin.screenshot({ path: testInfo.outputPath('approved-return-visit.png') })
   await writeFile(testInfo.outputPath('return-visit.json'), JSON.stringify({
-    job: field, originalReportId: report.id, approvedReportId: revised.id, previousTripId: report.tripId,
+    job: field, originalReportId: report.id, approvedReportId: report.id, previousTripId: report.tripId,
     newTripId: second.id, appointmentAt: second.plan.appointmentAt,
   }, null, 2))
-  return returnAt
+  return second.plan.appointmentAt
 }

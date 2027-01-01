@@ -430,13 +430,16 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
         <form onSubmit={e => { e.preventDefault(); save('/site-visit/review',{decision:'RETURN',reason:form.reason}) }}>
           <label>Lý do trả sửa<input required {...field('reason')} /></label><button className="app-ui-button">Trả sửa</button></form></div>}
     </fieldset>}
+    {canReviewReport && workStarted && <div role="alert" className="consultation-visit__feedback management-error">
+      <strong>Quá hạn phê duyệt</strong><p>Đã qua thời gian bắt đầu chuẩn bị. Vui lòng trả lại báo cáo để AE thống nhất lịch hẹn mới với khách hàng.</p>
+    </div>}
     {hasOnSiteReport && <div className={canReviewReport ? 'consultation-visit__report-action app-ui-actions' : 'consultation-visit__report-action'}>
       <DetailAction aria-label="Chi tiết báo cáo" aria-haspopup="dialog"
         onClick={() => setReportOpen(true)} />
       {canReviewReport && <div className="consultation-visit__paired-actions">
         <button type="button" className="app-ui-button" aria-haspopup="dialog" disabled={busy || awaitingRefresh}
-          onClick={() => { setError(''); setRejectionReason('') }}>Từ chối</button>
-        <button type="button" className="app-ui-button app-ui-button--primary" disabled={busy || awaitingRefresh}
+          onClick={() => { setError(''); setRejectionReason('') }}>{workStarted ? 'Trả lại báo cáo' : 'Từ chối'}</button>
+        <button type="button" className="app-ui-button app-ui-button--primary" disabled={busy || awaitingRefresh || workStarted}
           onClick={approveReport}>{current.amountVnd === 0 ? 'Duyệt và chốt lịch miễn phí' : 'Duyệt báo giá'}</button>
       </div>}
     </div>}
@@ -551,7 +554,7 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
     </div>
     <footer><button type="button" className="app-ui-button" onClick={closeReport}>Đóng</button></footer>
   </ManagementDialog>}
-  {canReviewReport && rejectionReason !== null && <ManagementDialog title="Từ chối báo giá" closeLabel="Đóng hộp thoại"
+  {canReviewReport && rejectionReason !== null && <ManagementDialog title={workStarted ? "Trả lại báo cáo" : "Từ chối báo giá"} closeLabel="Đóng hộp thoại"
     onClose={closeRejection} closeDisabled={busy} initialFocusRef={rejectionReasonRef}>
     <form className="management-form" aria-busy={busy} onSubmit={async event => {
       event.preventDefault()
@@ -559,7 +562,7 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
       if (!reason || busy || awaitingRefresh) return
       if (await save('/site-visit/review', { decision: 'RETURN', reason })) setRejectionReason(null)
     }}>
-      <label>Lý do từ chối
+      <label>{workStarted ? "Lý do trả lại" : "Lý do từ chối"}
         <textarea ref={rejectionReasonRef} required rows={3} value={rejectionReason} disabled={busy || awaitingRefresh}
           onChange={event => setRejectionReason(event.target.value)} />
       </label>

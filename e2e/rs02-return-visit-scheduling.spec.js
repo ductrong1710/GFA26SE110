@@ -39,10 +39,10 @@ test('Technician moves the same supplemental installation trip and keeps issued 
     expect(response.ok(), path + ' ' + response.status()).toBe(true)
   }
   const stock = job + '/stock-preparation'
-  await post(technician, stock + '/quantities', { expectedRevision: (await read(field)).revision, spares: [] })
   const { report } = await read(stock)
-  await post(adminAccount, '/admin/inventory/stock-requests/' + report.id + '/review',
-    { expectedVersion: report.version, expectedJobRevision: (await read(field)).revision, approve: true })
+  expect(report.status).toBe('Allocated')
+  const readyPlan = (await read(field)).trips.at(-1).plan
+  await import('node:fs/promises').then(fs => fs.writeFile(process.env.E2E_PAID_CLOCK_FILE, String(Date.parse(readyPlan.earliestDepartureAt) + 1000)))
   await post(technician, stock + '/receive', { expectedRevision: (await read(field)).revision, reportId: report.id, receivedInFull: true })
   const before = await read(job)
   const inventory = async () => {

@@ -31,3 +31,35 @@ it('reports only allocated devices with explicit checks and current revision', a
       installationLocation: 'Canal edge', accessoriesChecked: true, connectivityPassed: true, operationPassed: true, testResults: 'Live reading received' }],
   } }))
 })
+
+import SupplementSchedule from '../src/features/installations/components/SupplementSchedule'
+
+it('shows the approved report waiting for stock without requiring another administrator approval', () => {
+  render(<SupplementSchedule job={{ id: 3 }} view={{
+    canWork: true, revision: 5,
+    supplementSchedule: { status: 'waitingStock', reason: 'Kho không đủ cảm biến', proposedReturnVisitAt: '2027-01-10T02:00:00Z' },
+  }} onSaved={vi.fn()} />)
+  expect(screen.getByText('Chờ bổ sung thiết bị')).toBeTruthy()
+  expect(screen.getByText('Kho không đủ cảm biến')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /duyệt|xác nhận lịch/i })).toBeNull()
+})
+
+it('uses the existing reschedule API only after checking the new appointment and confirming customer agreement', async () => {
+  const request = vi.spyOn(api, 'request').mockResolvedValue({
+    workStartAt: '2027-01-11T01:00:00Z', expectedReturnAt: '2027-01-11T10:00:00Z',
+  })
+  const saved = vi.fn()
+  render(<SupplementSchedule job={{ id: 3, supplementScheduleEventId: 7 }} view={{
+    canWork: true, revision: 5,
+    supplementSchedule: { status: 'needsScheduling', reason: 'Lịch đã quá hạn', proposedReturnVisitAt: '2027-01-10T02:00:00Z' },
+  }} onSaved={saved} />)
+  fireEvent.change(screen.getByLabelText('Giờ hẹn mới'), { target: { value: '2027-01-11T09:00' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra lịch' }))
+  const confirm = await screen.findByRole('button', { name: 'Xác nhận lịch mới' })
+  expect(confirm.disabled).toBe(true)
+  fireEvent.click(screen.getByLabelText('Khách hàng đã đồng ý giờ hẹn mới'))
+  fireEvent.click(confirm)
+  await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce())
+  expect(request).toHaveBeenLastCalledWith('/api/mf01/schedules/installation/3/confirm',
+    expect.objectContaining({ body: { expectedRevision: 5, expectedEventId: 7, outcome: 'AGREED', appointmentAt: '2027-01-11T02:00:00.000Z' } }))
+})

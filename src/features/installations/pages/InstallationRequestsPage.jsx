@@ -298,8 +298,12 @@ function InstallationRequestDetail({ requestId }) {
         { key: 'assignment', label: owner ? 'Lịch lắp đặt' : 'Lịch và phân công', children: owner ?
           <DetailCard title="Lịch hẹn tại nông trại" icon="clipboardList">
             <ApiState vietnamese {...jobQuery} error={errorText(jobQuery.error, 'Không thể tải lịch lắp đặt.')} />
+            {job?.visits?.length > 0 && <ol>{job.visits.map(visit => <li key={visit.number}>
+              <strong>Lắp đặt lần {visit.number}</strong> · {date(visit.appointmentAt)} · {visit.completed ? 'Đã thực hiện' : 'Đã xác nhận lịch'}
+            </li>)}</ol>}
+            {job?.supplementPending && <p role="status">Đang sắp xếp lịch lắp đặt tiếp theo.</p>}
             <Facts fields={[
-              ['Lịch hẹn', job?.scheduledAt ? date(job.scheduledAt) : 'Chưa xác nhận lịch'],
+              ['Lịch hẹn', job?.supplementPending ? 'Đang sắp xếp lịch mới' : job?.scheduledAt ? date(job.scheduledAt) : 'Chưa xác nhận lịch'],
               ['Kỹ thuật viên', technicianName || 'Chưa phân công'],
               ['Nông trại', request.farmName],
             ]} />

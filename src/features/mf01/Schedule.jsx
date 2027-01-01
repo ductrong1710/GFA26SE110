@@ -102,12 +102,23 @@ function History({ schedule: s, before }) {
 }
 
 function TechnicianDialog({ schedule: s, close, saved, conflict }) {
-  const people = useApiQuery('mf01:technicians', signal => listAll('/api/installation-jobs/technicians', {}, signal))
+  const [replacementMinutes, setReplacementMinutes] = useState('')
+  const [person, setPerson] = useState('')
+  const install = s.kind === 'installation'
+  const from = replacementMinutes !== '' && s.expectedDepartureAt
+    ? new Date(Date.parse(s.expectedDepartureAt) - Number(replacementMinutes) * 60000).toISOString() : s.workStartAt
+  const ready = !install || Boolean(from && s.expectedReturnAt && (!s.requiresReplacementPlan || replacementMinutes !== ''))
+  const people = useApiQuery(`mf01:technicians:${s.id}:${s.scheduleRevision}:${from}:${s.expectedReturnAt}`, signal =>
+    install ? api.request('/api/operations/available-technicians', { signal, query: {
+      from, to: s.expectedReturnAt, fieldAppointment: s.scheduledAt, installationTrip: true,
+      excludeType: 'INSTALLATION', excludeId: s.id } }).then(data => data.technicians)
+      : listAll('/api/installation-jobs/technicians', {}, signal), ready)
+  const candidates = people.data?.filter(p => p.id !== s.employeeId) ?? []
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function submit(event) {
     event.preventDefault()
-    if (busy) return
+    if (busy || (install && (!ready || people.loading || people.error || !candidates.some(p => String(p.id) === person)))) return
     const data = new FormData(event.currentTarget)
     const note = data.get('note').trim()
     if (!note) return setError('Nhập lý do phân công lại.')
@@ -138,18 +149,20 @@ function TechnicianDialog({ schedule: s, close, saved, conflict }) {
   return <ManagementDialog title="Phân công lại kỹ thuật viên" onClose={() => !busy && close()} closeDisabled={busy}>
     <form className="mf-form" onSubmit={submit}>
       <Times plan={s} />
-      <label>Người thay thế<select name="person" required defaultValue="">
+      {s.scheduleCondition === 'AFFECTED' && <label>Chuẩn bị của người mới (phút)
+        <input name="minutes" type="number" min="0" required={s.requiresReplacementPlan} placeholder="Theo định mức gốc"
+          value={replacementMinutes} onChange={e => { setReplacementMinutes(e.target.value); setPerson('') }} /></label>}
+      <label>Người thay thế<select name="person" required value={person} disabled={!ready || people.loading} onChange={e => setPerson(e.target.value)}>
         <option value="">Chọn kỹ thuật viên</option>
-        {people.data?.filter(p => p.id !== s.employeeId).map(p => <option key={p.id} value={p.id}>{p.fullName}</option>)}
+        {candidates.map(p => <option key={p.id} value={p.id}>{p.fullName}</option>)}
       </select></label>
       {people.error && <button type="button" className={button} onClick={people.reload}>Tải lại danh sách</button>}
-      {s.scheduleCondition === 'AFFECTED' && <label>Chuẩn bị của người mới (phút)
-        <input name="minutes" type="number" min="0" required={s.requiresReplacementPlan} placeholder="Theo định mức gốc" /></label>}
+      {ready && !people.loading && !people.error && !candidates.length && <p role="status">Không có kỹ thuật viên khả dụng theo lịch này.</p>}
       <label>Lý do và căn cứ phân công lại<textarea name="note" required maxLength={1000} /></label>
       <small>Hệ thống kiểm tra lịch và thời gian của người mới khi xác nhận. Giữ nguyên giờ hẹn.</small>
       {error && <p role="alert">{error}</p>}
       <div className="mf-controls"><button className={button} type="button" disabled={busy} onClick={close}>Hủy</button>
-        <button className={primary} disabled={busy || !people.data?.length}>Xác nhận phân công</button></div>
+        <button className={primary} disabled={busy || !ready || people.loading || !!people.error || !candidates.some(p => String(p.id) === person)}>Xác nhận phân công</button></div>
     </form>
   </ManagementDialog>
 }

@@ -1,3 +1,4 @@
+import SupplementSchedule from './SupplementSchedule'
 import { jobSearch } from '../utils/jobNavigation'
 import TripChecklist from './TripChecklist'
 import JobChecklist from './JobChecklist'
@@ -485,11 +486,13 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       {view.status === 'WAITING_SUPPLEMENT' && !view.supplementScope && <p role="status">{waiting.length
         ? 'Còn ' + waiting.length + ' thiết bị chưa giữ được. Kho sẽ ưu tiên cấp theo thời điểm xác nhận.'
         : 'Đã giữ đủ thiết bị bổ sung hoặc chuyến sau chỉ cần hoàn tất kiểm tra.'}</p>}
-      {view.canReview && view.status === 'WAITING_SUPPLEMENT' && view.supplementScope && tripReport?.status === 'APPROVED' && <button className={button}
+      {view.canReview && !view.supplementSchedule && view.status === 'WAITING_SUPPLEMENT' && view.supplementScope && tripReport?.status === 'APPROVED' && <button className={button}
         type="button" onClick={() => open('revise-schedule', tripReport)}>Yêu cầu xác nhận lại giờ hẹn</button>}
     </SectionCard>}
 
-    {(view.canReview || view.canWork) && view.status === 'WAITING_SUPPLEMENT' && trip.returnedAt &&
+    {view.supplementSchedule && ['WAITING_SUPPLEMENT', 'REPORT_SUBMITTED'].includes(view.status) && (show('issues') || show('reports')) &&
+      <SupplementSchedule job={job} view={view} onSaved={() => { query.reload(); onChanged() }} />}
+    {!view.supplementSchedule && (view.canReview || view.canWork) && view.status === 'WAITING_SUPPLEMENT' && trip.returnedAt &&
       <ReturnVisitSchedule key={[job.id, trip.id, tripReport?.id, tripReport?.revision].join(':')}
         path={path} visible={show('issues') || show('reports')} job={job} view={view} report={tripReport}
         canSchedule={view.canReview && (Boolean(view.supplementScope) || !waiting.length)}
@@ -518,7 +521,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
     {dialog?.type === 'finish-return' && <StockReturnDialog rows={view.stockReturns ?? []} retained={view.stockRetainedAtFarm ?? 0} {...{ job, pending, error }}
       save={stockReturns => change('/trip/finish-return', { stockReturns })} close={() => setDialog(null)} />}
     {verificationDialog}
-    {dialog && !['boundary', 'verification', 'finish-return'].includes(dialog.type) && <FieldDialog key={dialog.type + ':' + (dialog.data?.serialId ?? '')} {...{ dialog, view, pending, error, change }}
+    {dialog && !['boundary', 'verification', 'finish-return'].includes(dialog.type) && <FieldDialog key={dialog.type + ':' + (dialog.data?.serialId ?? '')} {...{ dialog, view, pending, error, change }} jobId={job.id}
       close={() => setDialog(null)} />}
   </>
 }

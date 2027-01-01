@@ -897,7 +897,7 @@ async function testAndActivateFarm({ api, request, data, read, write, auth, admi
   }
 
   const targets = api + '/api/device/gateways/' + hardware.get(mobileGateway.serialId).id + '/collection-targets'
-  const { attempt, returnSpare } = await verifyInstallationReturnVisit({ ...returnVisit, api, request, data, read, write, auth, adminAccount, technician, field,
+  const { attempt } = await verifyInstallationReturnVisit({ ...returnVisit, api, request, data, read, write, auth, adminAccount, technician, field,
     image, placed, mobileGateway, stationaryGateways, gatewayCredentials, configurations, syncFieldSensors })
   expect((await request.get(targets, { headers: gatewayHeaders })).status()).toBe(403)
 
@@ -916,7 +916,7 @@ async function testAndActivateFarm({ api, request, data, read, write, auth, admi
   await write(technician, field + '/trip/start-return', { expectedRevision: await revision() })
   await write(adminAccount, field + '/reports/review', { expectedRevision: await revision(), reportId: report.id, accept: true })
   const pendingReturns = (await read(technician, field)).stockReturns
-  expect(pendingReturns).toEqual(expect.arrayContaining([expect.objectContaining({ serial: returnSpare, condition: 'good' })]))
+  expect(pendingReturns).not.toContainEqual(expect.objectContaining({ condition: 'good' }))
   await write(technician, field + '/trip/finish-return', { expectedRevision: await revision(),
     stockReturns: pendingReturns.map(({ serialId, condition }) => ({ serialId, condition })) })
   const acceptance = '/installation-acceptances/' + job.id
