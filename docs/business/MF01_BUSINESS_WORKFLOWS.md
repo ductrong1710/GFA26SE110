@@ -3921,3 +3921,15 @@ chính thức và không cấp phát một phần. Thiết bị vẫn chưa xu�
 đủ trong thời gian chuẩn bị, sau đó mới được xuất phát. Khách hàng chỉ thấy lịch đã
 chốt và trạng thái đang sắp xếp lịch tiếp theo. Không thay đổi quy trình cấp phát
 ban đầu, các báo cáo cũ chưa có kế hoạch tự động, xử lý khiếu nại nghiệm thu, MF02/MF03.
+
+**IMPLEMENTED FE · Lịch sử báo cáo theo chuyến.** KTV phụ trách cùng nhiệm vụ, khi
+bắt đầu lắp đặt ở chuyến tiếp theo, tiếp tục chỉnh sửa dữ liệu hiện trường đang lưu
+(ranh giới, vị trí thiết bị và cấu hình), kiểm thử lại và lập báo cáo mới. Trang
+Báo cáo hiển thị hướng dẫn tiếp tục công việc và danh sách phiên bản mới nhất trước,
+phân biệt số chuyến, kết quả lắp đặt và trạng thái duyệt. KTV mở báo cáo đã gửi ở
+chế độ chỉ xem theo bốn mục Báo cáo, Tiến độ, Thiết bị, Kết quả kiểm thử; Admin
+giữ trang chi tiết và lịch sử phiên bản hiện có, bổ sung số chuyến. Không mở bản
+cũ để thay đổi dữ liệu; thao tác chỉnh sửa theo yêu cầu Admin vẫn tạo phiên bản
+mới. Không thay đổi điều kiện duyệt, nghiệm thu hay đồng bộ nông trại và khu vực.
+Kiểm thử hồi quy: `FE/tests/installation-report-history.test.jsx`,
+`FE/e2e/b913-field-placement.spec.js` (fixture, không phát sinh email thật).

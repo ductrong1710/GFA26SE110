@@ -1325,9 +1325,9 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         {
             clock.FixedUtcNow = revisedAt.AddDays(1);
             Assert.Equal(HttpStatusCode.Conflict, await Action("depart"));
-            var detail = await ReadAsync(await tech.GetAsync(root));
+            var scheduleDetail = await ReadAsync(await tech.GetAsync(root));
             await ReadAsync(await tech.PostAsJsonAsync($"/api/mf01/schedules/installation/{jobId}/confirm",
-                new Mf01ScheduleChange(await Revision(), detail.GetProperty("schedule").GetProperty("eventId").GetInt64(), "AGREED", revisedAt.AddDays(2))));
+                new Mf01ScheduleChange(await Revision(), scheduleDetail.GetProperty("schedule").GetProperty("eventId").GetInt64(), "AGREED", revisedAt.AddDays(2))));
             var moved = await Work();
             Assert.Equal(2, moved.GetProperty("trips").GetArrayLength());
             Assert.Equal(revisedAt.AddDays(2), moved.GetProperty("trips")[1].GetProperty("plan").GetProperty("appointmentAt").GetDateTimeOffset());
@@ -1405,7 +1405,10 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             Assert.Equal(10m, syncedNode.Latitude);
             Assert.Equal(106m, syncedNode.Longitude);
         }
-        Assert.False(await Free());
+        var activeFrom = Uri.EscapeDataString(newPlan.GetProperty("earliestDepartureAt").GetDateTimeOffset().ToString("O"));
+        var activeTo = Uri.EscapeDataString(newPlan.GetProperty("expectedReturnAt").GetDateTimeOffset().ToString("O"));
+        var activeAvailability = await ReadAsync(await admin.GetAsync($"/api/operations/available-technicians?from={activeFrom}&to={activeTo}&installationTrip=true"));
+        Assert.DoesNotContain(activeAvailability.GetProperty("technicians").EnumerateArray(), x => x.GetProperty("id").GetInt32() == techId);
         await using var finalScope = factory.Services.CreateAsyncScope();
         var finalDb = finalScope.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.False(await finalDb.Set<RentalContract>().AnyAsync(x => x.InstallationJobId == jobId));
