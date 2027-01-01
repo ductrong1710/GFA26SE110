@@ -74,6 +74,10 @@ public sealed class InstallationFieldController(IInstallationFieldRepository fie
     public async Task<ApiResponse<FieldWorkView>> Get(int jobId, CancellationToken ct) =>
         ApiResponse<FieldWorkView>.Ok(await field.GetAsync(jobId, Actor, clock.GetUtcNow(), ct));
 
+    [HttpPost("return-visit-preview")]
+    public async Task<ApiResponse<InstallationTripPlan>> PreviewReturnVisit(int jobId, FieldReturnPlanInput input, CancellationToken ct) =>
+        ApiResponse<InstallationTripPlan>.Ok(await field.PreviewReturnPlanAsync(jobId, Actor, input, clock.GetUtcNow(), ct));
+
     [HttpGet("return-visit-suggestion")]
     public async Task<ApiResponse<FieldReturnVisitSuggestion>> ReturnVisitSuggestion(int jobId, CancellationToken ct) =>
         ApiResponse<FieldReturnVisitSuggestion>.Ok(await field.ReturnVisitSuggestionAsync(jobId, Actor, clock.GetUtcNow(), ct));

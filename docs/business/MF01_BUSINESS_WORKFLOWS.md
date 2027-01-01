@@ -3896,3 +3896,28 @@ Nhân viên chọn DECLINED và ghi lý do. Hệ thống giữ lịch nếu còn
 4. Khi lưu thành công, tải lại lịch, quyền và lịch sử. Cảnh báo mới ưu tiên trước nhãn đã chốt. Không cấp lại thiết bị do đổi giờ. Nếu lịch thay đổi đồng thời, bỏ bản xem trước, tải lại và yêu cầu kiểm tra trước khi thao tác lại. Nếu mất quyền, đóng thao tác và tải lại phạm vi hiện hành. Khi máy chủ từ chối vì trùng lịch, thiếu thời gian, biên nhận hoặc hợp đồng, không tự chuyển sang luồng khác.
 
 Bằng chứng kiểm thử FE nằm trong `tests/mf01-schedule.test.jsx`, `e2e/affected-site-visit.spec.js` và `e2e/rs02-return-visit-scheduling.spec.js`.
+
+### Chuyến lắp đặt bổ sung tự động (MF01)
+
+Với báo cáo hiện trường chưa hoàn thành của yêu cầu thuê ban đầu, KTV thống nhất giờ hẹn
+mới với khách và nhập thời lượng chuẩn bị/lắp đặt. API xem trước
+`POST /api/installation-jobs/{id}/field-work/return-visit-preview` tính tuyến và kiểm tra
+lịch; API gửi báo cáo kiểm tra lại dưới khóa lịch nhân viên. Báo cáo cũ không lưu thời
+lượng mới sử dụng thời lượng chuyến trước. Kế hoạch dự kiến chiếm mọi ngày công tác
+(theo giờ Việt Nam), không trùng các nhiệm vụ khác hoặc ngày dự kiến về HQ của chuyến trước.
+
+KTV vẫn có thể bắt đầu về và xác nhận về HQ khi báo cáo chờ duyệt. Admin duyệt báo cáo
+một lần. Sau khi báo cáo được duyệt và chuyến trước đã về HQ, hệ thống tự kiểm tra
+lại lịch và kho. Worker chạy mỗi phút để xử lý lại các báo cáo đang chờ; thao tác duyệt
+và xác nhận về HQ cũng kích hoạt kiểm tra ngay. Thiếu tồn kho chuyển sang
+`waitingStock` (Chờ bổ sung thiết bị) nhưng báo cáo vẫn APPROVED. Khi lịch không còn
+khả thi, chuyển sang `needsScheduling` (Chờ hẹn lại); KTV sử dụng API đổi lịch MF01
+hiện có, không gửi lại báo cáo hoặc yêu cầu Admin duyệt lần hai.
+
+Khi đủ điều kiện, tạo đúng một chuyến bổ sung, tự cấp mã serial theo phạm vi thiếu đã
+duyệt (không tự thêm số lượng dự phòng), và gửi thông báo cho KTV/khách hàng. Tạo
+chuyến và cấp phát nằm trong cùng giao dịch; nếu cấp phát thất bại, không tạo lịch
+chính thức và không cấp phát một phần. Thiết bị vẫn chưa xuất kho; KTV xác nhận nhận
+đủ trong thời gian chuẩn bị, sau đó mới được xuất phát. Khách hàng chỉ thấy lịch đã
+chốt và trạng thái đang sắp xếp lịch tiếp theo. Không thay đổi quy trình cấp phát
+ban đầu, các báo cáo cũ chưa có kế hoạch tự động, xử lý khiếu nại nghiệm thu, MF02/MF03.

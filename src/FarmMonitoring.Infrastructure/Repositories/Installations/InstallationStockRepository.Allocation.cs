@@ -132,6 +132,25 @@ internal sealed partial class InstallationStockRepository
         return report;
     }
 
+    internal async Task AllocateApprovedSupplementAsync(InstallationJob job, int reviewer, DateTimeOffset now, CancellationToken ct)
+    {
+        var plan = await PreparationAsync(job, ct);
+        if (!plan.HasApprovedScope || !Automatic(plan, null))
+            throw new ConflictException("Chuyến bổ sung chưa có phạm vi cấp phát hợp lệ.");
+        var previous = await Reports.Where(r => r.JobId == job.Id).OrderByDescending(r => r.Version).FirstOrDefaultAsync(ct);
+        var data = new Allocation(1, HeldScope(plan), [], [], job.ScheduledAt, job.Revision);
+        var report = new InstallationStockReport
+        {
+            JobId = job.Id, HoldId = plan.Hold.Id, TechnicianId = job.TechnicianId, TripId = plan.SupplementTripId,
+            Version = (previous?.Version ?? 0) + 1, SubmittedAt = now, Status = Status.AllocationPending,
+            EntriesJson = JsonSerializer.Serialize(data, Json)
+        };
+        VerifyAllocation(plan, data, report);
+        db.Add(report);
+        await db.SaveChangesAsync(ct);
+        await DecideAsync(job, report, reviewer, new ReviewStockPreparation(report.Version, true, null, job.Revision), now, ct);
+    }
+
     // An inspected return must match the latest released setup of this exact device.
     private IQueryable<InventoryDevice> Eligible(int typeId, string? role, int? ownReport = null)
     {
@@ -274,7 +293,7 @@ internal sealed partial class InstallationStockRepository
         // JSON retains ticks, PostgreSQL timestamptz stores microseconds.
         static long Micros(DateTimeOffset value) => value.UtcTicks / TimeSpan.TicksPerMicrosecond;
         var job = plan.Job;
-        if (plan.PreviousAppointments.Length > 0 && clock.GetUtcNow() < job.TripStartAt)
+        if ((plan.PreviousAppointments.Length > 0 || plan.HasApprovedScope) && clock.GetUtcNow() < job.TripStartAt)
             return "Chưa đến giờ chuẩn bị theo lịch mới.";
         if (job.Status != InstallationJobStatus.ACCEPTED || !MatchesAppointment(plan, data) ||
             job.TripStartAt is not { } start || job.TripEndAt is not { } end ||

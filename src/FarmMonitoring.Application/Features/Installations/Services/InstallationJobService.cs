@@ -36,11 +36,13 @@ public sealed record JobSummary(int Id, int InstallationRequestId, int FarmId, i
     DateTimeOffset? AcceptanceDeadlineAt = null, string? CustomerName = null, string? FarmName = null, int? ZoneExpansionId = null)
 { public Mf01ScheduleView? Schedule { get; init; } }
 public sealed record JobHistoryResponse(int Id, string Action, int UserId, int TechnicianId, DateTimeOffset ScheduledAt, string Note, DateTimeOffset CreatedAt);
+public sealed record CustomerInstallationVisit(int Number, DateTimeOffset AppointmentAt, bool Completed);
 public sealed record JobDetail(int Id, int InstallationRequestId, int FarmId, int TechnicianId, DateTimeOffset ScheduledAt, string Status, int Revision,
     string FarmName, string FarmLocation, IReadOnlyList<JobDeviceLine> Lines, IReadOnlyList<JobHistoryResponse> History,
     DateTimeOffset ScheduledEndAt, DateTimeOffset? AcceptanceDeadlineAt, DateTimeOffset? RequestedInstallationAt, JobSurvey? Survey,
     InstallationTripPlan? Trip = null, string? TechnicianName = null, bool HasCustomerAcceptance = false,
-    InstallationProgress? Progress = null)
+    InstallationProgress? Progress = null, CustomerInstallationVisit[]? Visits = null,
+    bool SupplementPending = false, long SupplementScheduleEventId = 0)
 {
     public Mf01ScheduleView? Schedule { get; init; }
 }

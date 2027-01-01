@@ -125,6 +125,17 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
             ? await ReadSurveyAsync(proposal, managesJob, ct) : null;
         var customerAcceptance = (survey is not null || row.InstallationRequest.RentalSupplementId != null ||
             row.InstallationRequest.CropConversionEstimateId != null) && await db.Set<InstallationAcceptance>().AnyAsync(x => x.JobId == id, ct);
+        var fieldTrips = await db.Set<InstallationTrip>().AsNoTracking().Where(t => t.JobId == id)
+            .OrderBy(t => t.Number).ToArrayAsync(ct);
+        var visits = fieldTrips.Select(t => new CustomerInstallationVisit(t.Number,
+            JsonSerializer.Deserialize<InstallationTripPlan>(t.PlanJson, TripJson)!.AppointmentAt,
+            t.InstallationCompletedAt != null)).ToArray();
+        var supplementPending = row.Status == InstallationJobStatus.WAITING_SUPPLEMENT ||
+            row.Status == InstallationJobStatus.REPORT_SUBMITTED && await db.InstallationReports.AnyAsync(r =>
+                r.JobId == id && r.Approved == null && r.FieldComplete == false, ct);
+        var supplementEventId = managesJob && supplementPending
+            ? await Mf01Journal.Events(db, "installation", id).Where(e => e.Source == null)
+                .MaxAsync(e => (long?)e.Id, ct) ?? 0 : 0;
         return new(row.Id, row.InstallationRequestId, row.InstallationRequest.FarmId, row.TechnicianId, row.ScheduledAt, row.Status.CurrentStatus().ToString(), row.Revision,
             proposal?.Survey.FarmName ?? row.InstallationRequest.Farm.Name, proposal?.Survey.FarmLocation ?? row.InstallationRequest.Farm.Description ?? "",
             proposal?.Lines.OrderBy(x => x.Id).Select(x => new JobDeviceLine(x.Id, x.SurveyZoneId, x.DeviceType, x.Quantity,
@@ -133,7 +144,8 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
             row.ScheduledEndAt > row.ScheduledAt ? row.ScheduledEndAt : row.ScheduledAt.AddHours(2),
             row.AcceptanceDeadlineAt, proposal?.RequestedInstallationAt, survey,
             row.TripPlanJson is { } plan ? JsonSerializer.Deserialize<InstallationTripPlan>(plan, TripJson) : null, technicianName, customerAcceptance,
-            row.AcceptanceDeadlineAt is not null && managesJob ? await ProgressAsync(row, ct) : null);
+            row.AcceptanceDeadlineAt is not null && managesJob ? await ProgressAsync(row, ct) : null,
+            visits, supplementPending, supplementEventId);
     }
 
     public async Task<InstallationTripPlan> PreviewTripAsync(int requestId, int actorId, InstallationTripRequest request, CancellationToken ct)

@@ -19,7 +19,7 @@ public sealed record FieldWiring(int GatewaySerialId, int SensorSerialId, string
 public sealed record FieldReportInput(int ExpectedRevision, bool Complete, string? Notes, string? Reason,
     DateTimeOffset? ProposedReturnVisitAt, EvidenceImageData[]? Images, InstallationGeometryInput? Geometry = null,
     VerificationInput[]? Verification = null, CropFieldAction[]? CropActions = null, FieldWiring[]? Wiring = null,
-    bool RetryAutomaticSetup = false);
+    bool RetryAutomaticSetup = false, int? ReturnPreparationMinutes = null, int? ReturnInstallationMinutes = null);
 public sealed record StoredFieldReportDraft(FieldReportInput Report, InstallationGeometry? Geometry, VerificationResult[]? Verification = null,
     Dictionary<int, string>? SetupIssues = null);
 public sealed record FieldDecision(int ExpectedRevision, int ReportId, bool Accept, string? Reason);
@@ -48,6 +48,7 @@ public sealed record FieldReportView(int Id, int TripId, int Revision, bool Comp
     int? TechnicianId = null, DateTimeOffset? ReviewedAt = null);
 public sealed record FieldReportReadiness(string? Reason, string? WorkArea, int Installed, int? Passed, int? Total,
     int Repairs, int Replacements, int Unresolved, bool CanSubmit = true, int HistoricalUnresolved = 0);
+public sealed record FieldReturnPlanInput(DateTimeOffset AppointmentAt, int PreparationMinutes, int InstallationMinutes);
 public sealed record FieldReturnVisitSuggestion(string Status, DateTimeOffset? ProposedReturnVisitAt, string? Reason);
 public sealed record FieldWorkView(int Revision, string Status, bool CanWork, bool CanReview, DateTimeOffset ServerTime,
     IReadOnlyList<FieldTripView> Trips, IReadOnlyList<FieldZone> Zones, BoundaryPolygon? FarmBoundary,
@@ -60,7 +61,8 @@ public sealed record FieldWorkView(int Revision, string Status, bool CanWork, bo
     FieldShortage[]? SupplementScope = null, FieldWiring[]? Wiring = null, FieldStockReturnCandidate[]? WarehousePending = null,
     FieldStockSummary? StockSummary = null, Dictionary<int, string>? SetupIssues = null, bool CanLinkFarm = false,
     bool FarmLinked = false, bool CanCreateSample = false, bool SampleBasis = false,
-    FieldBoundaryProgress? BoundaryProgress = null, int? SamplePreviewId = null, bool InventorySample = false);
+    FieldBoundaryProgress? BoundaryProgress = null, int? SamplePreviewId = null, bool InventorySample = false,
+    bool SupportsAutomaticSupplement = false, FieldReturnVisitSuggestion? SupplementSchedule = null);
 
 public sealed record FieldBoundaryProgress(bool Complete, int[] ConfirmedZoneIds)
 {
@@ -125,6 +127,8 @@ public interface IInstallationFieldRepository
     Task ReceiveStockAsync(int jobId, int serialId, int actor, FieldVersion request, DateTimeOffset now, CancellationToken ct);
     Task ScheduleAsync(int jobId, int actor, FieldSchedule request, DateTimeOffset now, CancellationToken ct);
     Task WarnOverrunsAsync(DateTimeOffset now, CancellationToken ct);
+    Task ProcessAutomaticSupplementsAsync(DateTimeOffset now, CancellationToken ct);
+    Task<InstallationTripPlan> PreviewReturnPlanAsync(int jobId, int actor, FieldReturnPlanInput input, DateTimeOffset now, CancellationToken ct);
 }
 
 public sealed record FieldSchedule(int ExpectedRevision, InstallationTripRequest Trip);

@@ -67,6 +67,8 @@ internal static class Mf01Calendar
                 installationTrip, retrievalId, fieldAppointment, includeConsultations);
             if (reason != null) return reason;
         }
+        if (await TechnicianCalendar.PendingSupplementConflictAsync(db, employee, start, end, installationId, now, ct))
+            return TechnicianCalendar.FieldDayConflict;
         if (await TechnicianCalendar.ReservedInstallations(db, employee, now)
                 .AnyAsync(j => j.Id != installationId && (j.TripStartAt ?? j.ScheduledAt) < after &&
                     (j.TripEndAt ?? j.ScheduledEndAt) >= first, ct) ||

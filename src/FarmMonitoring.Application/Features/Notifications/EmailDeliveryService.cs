@@ -47,8 +47,11 @@ public sealed class EmailDeliveryService(IEmailDeliveryRepository repository, IE
                 timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
                 try
                 {
+                    var surveyReport = notification.Subject == "Báo cáo khảo sát chờ phê duyệt";
+                    var link = surveyReport ? SurveyReportLink(notification.NavigationPath) : null;
+                    var body = link is null ? BuildNotificationBody(notification.Message) : $"{notification.Message}\n\nXem báo cáo và phê duyệt: {link}";
                     await sender.SendAsync(new(notification.Id, notification.User.Email, notification.Subject ?? "Cảnh báo giám sát nông trại",
-                        BuildNotificationBody(notification.Message)), timeout.Token);
+                        body, HtmlBody: surveyReport ? SurveyReportHtml(notification.Message, link) : null), timeout.Token);
                     notification.Status = NotificationStatus.SENT;
                     notification.SentAt = clock.GetUtcNow();
                     notification.ErrorMessage = null;
@@ -71,6 +74,26 @@ public sealed class EmailDeliveryService(IEmailDeliveryRepository repository, IE
             }, ct);
             if (!processed) break;
         }
+    }
+
+    private string? SurveyReportLink(string? path)
+    {
+        if (path is null || !System.Text.RegularExpressions.Regex.IsMatch(path, @"^/app/consultations/[1-9][0-9]*\?section=visit&openReport=1$") ||
+            !Uri.TryCreate(settings.ConsultationAppUrl, UriKind.Absolute, out var site) ||
+            site.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(site.UserInfo)) return null;
+        return new Uri(site, path).AbsoluteUri;
+    }
+
+    private static string SurveyReportHtml(string message, string? link)
+    {
+        static string Escape(string text) => System.Net.WebUtility.HtmlEncode(text);
+        var rows = string.Join("", message.Split('\n').Where(line => line.Contains(": ")).Select(line =>
+        {
+            var split = line.IndexOf(": ", StringComparison.Ordinal);
+            return $"<tr><td style=\"padding:9px;color:#52665c\">{Escape(line[..split])}</td><td style=\"padding:9px;font-weight:bold\">{Escape(line[(split + 2)..])}</td></tr>";
+        }));
+        var button = link is null ? "" : $"<p><a href=\"{Escape(link)}\" style=\"display:inline-block;background:#166534;color:white;padding:13px 22px;text-decoration:none;border-radius:8px\">Xem báo cáo và phê duyệt</a></p>";
+        return $"<html lang=\"vi\"><body style=\"font-family:Arial,sans-serif;background:#f4f7f5;color:#183125;padding:20px\"><div style=\"max-width:600px;margin:auto;background:white;padding:24px;border-radius:12px\"><h2 style=\"color:#166534\">SmartFarm</h2><hr><h1 style=\"font-size:22px\">Báo cáo khảo sát chờ phê duyệt</h1><p>Kỹ sư đã gửi báo cáo chi phí và lịch khảo sát mới.</p><table style=\"width:100%;background:#f1f5f2\">{rows}</table><p style=\"background:#fff7ed;padding:14px;color:#9a3412\">Vui lòng phê duyệt ngay khi có thể để AE và khách hàng có đủ thời gian hoàn tất các bước trước chuyến khảo sát.</p>{button}<hr><p style=\"color:#64748b;font-size:12px\">Thông báo tự động từ hệ thống SmartFarm</p></div></body></html>";
     }
 
     private string BuildNotificationBody(string message)

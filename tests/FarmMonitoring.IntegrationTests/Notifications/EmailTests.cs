@@ -74,6 +74,35 @@ public class EmailTests(ApiFactory factory)
         Assert.Equal($"Payment is available.\n\nMở hồ sơ: {appUrl}{path}", message.Body);
     }
 
+    [Fact]
+    public async Task SurveyReportEmailIncludesDetailsAndAnEscapedApprovalLink()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var user = await db.Users.FirstAsync(x => x.IsActive);
+        const string path = "/app/consultations/42?section=visit&openReport=1";
+        var notice = new Notification
+        {
+            UserId = user.Id, Channel = NotificationChannel.EMAIL, Status = NotificationStatus.PENDING,
+            Subject = "Báo cáo khảo sát chờ phê duyệt", NavigationPath = path,
+            Message = "Mã yêu cầu: #42\nNhân viên tư vấn: AE <test>\nKhách hàng: Khách A\nĐịa điểm khảo sát: Đồng Nai\nThời gian hẹn: 10/01/2027 09:00\nPhí khảo sát: 250.000 VNĐ",
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+        db.Notifications.Add(notice);
+        await db.SaveChangesAsync();
+        var settings = new EmailDeliverySettings { Enabled = true, ConsultationAppUrl = "https://farm.example.test" };
+        var mailbox = new TestMailbox(settings);
+        var service = new EmailDeliveryService(scope.ServiceProvider.GetRequiredService<IEmailDeliveryRepository>(),
+            mailbox, settings, TimeProvider.System);
+        await service.RunOnceAsync(default);
+        var email = Assert.Single(mailbox.Messages, item => item.NotificationId == notice.Id);
+        Assert.Contains("https://farm.example.test" + path, email.Body);
+        Assert.Contains("AE &lt;test&gt;", email.HtmlBody);
+        Assert.Contains("250.000 VNĐ", email.HtmlBody);
+        Assert.Contains("Xem báo cáo và phê duyệt", email.HtmlBody);
+        Assert.DoesNotContain("AE <test>", email.HtmlBody);
+    }
+
     private sealed class FakeSender : IEmailSender
     {
         public ConcurrentBag<int> Sent { get; } = [];

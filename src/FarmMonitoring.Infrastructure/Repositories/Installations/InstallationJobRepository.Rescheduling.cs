@@ -19,6 +19,35 @@ public sealed partial class InstallationJobRepository
             throw AccessDeniedException.OutsideScope();
         await Mf01Journal.CheckAsync(db, "installation", id, job.Revision, change, preview, ct);
         var request = await db.InstallationRequests.AsNoTracking().SingleAsync(x => x.Id == job.InstallationRequestId, ct);
+        if (job.Status == InstallationJobStatus.WAITING_SUPPLEMENT && request.CropConversionEstimateId is null)
+        {
+            var report = await db.InstallationReports.Where(r => r.JobId == id).OrderByDescending(r => r.Revision).FirstOrDefaultAsync(ct);
+            var snapshot = report?.FieldSnapshotJson is { } json
+                ? JsonSerializer.Deserialize<InstallationFieldRepository.ReportSnapshot>(json, TripJson) : null;
+            if (report?.Approved == true && snapshot?.ReturnPlan is { } pending && snapshot.ReturnCondition == "needsScheduling")
+            {
+                if (!change.Agreed || change.AppointmentAt is not { } targetAppointment)
+                    throw new ConflictException("Cần thống nhất lịch quay lại mới với khách.");
+                var previousTrip = await db.Set<InstallationTrip>().Where(t => t.JobId == id)
+                    .OrderByDescending(t => t.Number).FirstAsync(ct);
+                if (previousTrip.ReturnedAt is null) throw new ConflictException("Cần xác nhận đã về trụ sở.");
+                var revised = Mf01Calendar.Move(pending, targetAppointment, clock.GetUtcNow(), change);
+                if (TechnicianCalendar.FieldDayStart(revised.EarliestDepartureAt) <= TechnicianCalendar.FieldDayStart(previousTrip.ReturnedAt.Value))
+                    throw new ConflictException("Không được công tác hai lần trong cùng ngày.");
+                await ValidateTimeScopeAsync(db, request, revised, clock.GetUtcNow(), ct);
+                await Mf01Calendar.EnsureFreeAsync(db, actor, revised.EarliestDepartureAt, revised.ExpectedReturnAt,
+                    id, null, ct, clock.GetUtcNow(), true, revised.AppointmentAt);
+                if (preview) return Mf01Calendar.View(revised, job.Revision + 1);
+                report.FieldSnapshotJson = JsonSerializer.Serialize(snapshot with { ReturnPlan = revised,
+                    ReturnCondition = "waitingStock", ReturnReason = null }, TripJson);
+                job.Revision++;
+                await Mf01Journal.ContactAsync(db, "installation", id, job.Revision, previousTrip.Id, actor,
+                    pending.AppointmentAt, change, clock.GetUtcNow(), ct);
+                await db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+                return Mf01Calendar.View(revised, job.Revision);
+            }
+        }
         if (request.CropConversionEstimateId.HasValue || request.Status != InstallationRequestStatus.APPROVED ||
             job.Status.CurrentStatus() is not (InstallationJobStatus.ACCEPTED or InstallationJobStatus.STOCK_REVIEW or
                 InstallationJobStatus.READY_TO_TRAVEL) || job.TripPlanJson == null)

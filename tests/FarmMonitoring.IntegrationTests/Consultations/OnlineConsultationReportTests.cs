@@ -2733,7 +2733,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             }
         }
         Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsJsonAsync(path + "/reports", new FieldReportInput(revision,
-            false, "Installation configured", "Awaiting device verification", DateTimeOffset.UtcNow.AddDays(1),
+            false, "Installation configured", "Awaiting device verification", DateTimeOffset.UtcNow.AddDays(3),
             [new("image/png", "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=")]))).StatusCode);
         Assert.Empty((await Read(await uavClient.GetAsync(configurations))).EnumerateArray());
         var returnedSerial = northSensors[2].SerialId;
@@ -2859,30 +2859,27 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             .SingleAsync(row => row.Id == failed.SerialId);
         Assert.NotNull(returned.ReleasedAt);
         Assert.Equal(InventoryDeviceStatus.Damaged, returned.Device.Status);
-        work = await Work();
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/trip/schedule",
-            new FieldSchedule(work.Revision, followUp with { AppointmentAt = work.Trips[0].Plan.AppointmentAt.AddHours(2) }))).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(path + "/trip/schedule",
-            new FieldSchedule(work.Revision, followUp))).StatusCode);
+        await using (var worker = host.Services.CreateAsyncScope())
+            await worker.ServiceProvider.GetRequiredService<IInstallationFieldRepository>()
+                .ProcessAutomaticSupplementsAsync(clock.GetUtcNow(), default);
         work = await Work();
         Assert.Equal(2, work.Trips.Count);
+        Assert.Equal("ACCEPTED", work.Status);
         Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync(stock + "/submit",
             Issue(work.Revision, replacement.DeviceCode))).StatusCode);
-        await RunInstallationBrowserAsync(host, tech, db, jobId, browser, "shortage-stock-early", stockSerial: replacement.DeviceCode);
+        var allocated = await Read(await tech.GetAsync(stock));
+        var stockReport = allocated.GetProperty("report");
+        Assert.Equal("Allocated", stockReport.GetProperty("status").GetString());
+        var pickup = new ConfirmStockPickup(work.Revision, stockReport.GetProperty("id").GetInt32(), true);
+        Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync(stock + "/receive", pickup)).StatusCode);
         clock.FixedUtcNow = work.Trips[1].Plan.EarliestDepartureAt;
         var damaged = await Read(await tech.PostAsJsonAsync(stock + "/check-serial", new CheckStockSerial(failed.TypeId, failed.Serial, line)));
         Assert.False(damaged.GetProperty("valid").GetBoolean());
-        await RunInstallationBrowserAsync(host, tech, db, jobId, browser, "shortage-stock-issue", stockSerial: replacement.DeviceCode);
-        var submitted = await Read(await tech.GetAsync(stock));
-        Assert.Equal("STOCK_REVIEW", submitted.GetProperty("jobStatus").GetString());
-        var stockReport = submitted.GetProperty("report");
-        var review = $"/api/admin/inventory/stock-requests/{stockReport.GetProperty("id").GetInt32()}/review";
-        var stockDecision = new ReviewStockPreparation(stockReport.GetProperty("version").GetInt32(), true, null);
-        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(review, stockDecision)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(review, stockDecision)).StatusCode);
+        var issued = await Read(await tech.PostAsJsonAsync(stock + "/receive", pickup));
+        Assert.Equal("Approved", issued.GetProperty("report").GetProperty("status").GetString());
         Assert.Equal(1, await db.Set<StockMovement>().CountAsync(row => row.Device.Id == replacement.Id &&
             row.InstallationStockReportId == stockReport.GetProperty("id").GetInt32() && row.Status == InventoryDeviceStatus.Issued));
-        clock.FixedUtcNow = followUp.AppointmentAt;
+        clock.FixedUtcNow = work.Trips[1].Plan.AppointmentAt;
         await Trip("depart");
         await Trip("arrive", [photo]);
         await Trip("start-installation");

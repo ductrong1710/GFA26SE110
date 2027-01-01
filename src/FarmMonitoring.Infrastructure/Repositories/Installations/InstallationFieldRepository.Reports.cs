@@ -15,7 +15,8 @@ public sealed partial class InstallationFieldRepository
         BoundaryPolygon? FarmBoundary = null, InstallationGeometry? ActualGeometry = null, InstallationSurveyGeometry? SurveyGeometry = null,
         int GeometryVersion = 0, SurveyVerificationView? Verification = null, InstallationTestView[]? Tests = null,
         int? BasisTestId = null, string? FarmName = null, FieldTripView? Trip = null, CropFieldAction[]? CropActions = null,
-        FieldShortage[]? Shortages = null, FieldWiring[]? Wiring = null);
+        FieldShortage[]? Shortages = null, FieldWiring[]? Wiring = null,
+        InstallationTripPlan? ReturnPlan = null, string? ReturnCondition = null, string? ReturnReason = null);
 
     private static bool Complete(Layout layout, FieldDevice[] devices, InstallationGeometry? actual) => (layout.Lines.Length != 0 || layout.Crop is not null) &&
         (layout.Survey is null || actual?.CompleteFor(layout.Zones.Select(x => x.Id)) == true) &&
@@ -311,6 +312,16 @@ public sealed partial class InstallationFieldRepository
                 ? InstallationCompletionScope.CalculateShortages(requirements, reportedDevices) : null;
             if (useScope && !complete && normalized.ProposedReturnVisitAt <= now)
                 throw new ValidationException("Giờ đề xuất quay lại phải còn ở tương lai.");
+            InstallationTripPlan? returnPlan = null;
+            if (useScope && !complete)
+            {
+                // Older clients used the previous durations; they still enter the new
+                // automatic flow and cannot bypass the calendar check.
+                var previousPlan = Read<InstallationTripPlan>(trip.PlanJson);
+                returnPlan = await PreviewReturnPlanCoreAsync(scope, trip, normalized.ProposedReturnVisitAt!.Value,
+                    normalized.ReturnPreparationMinutes ?? previousPlan.PreparationMinutes,
+                    normalized.ReturnInstallationMinutes ?? previousPlan.InstallationMinutes, now, ct, true);
+            }
             trip.InstallationCompletedAt ??= now;
             if (scope.Crop is { } crop)
             {
@@ -325,7 +336,8 @@ public sealed partial class InstallationFieldRepository
                 FieldSnapshotJson = Write(new ReportSnapshot(layout.Zones, requirements, reportedDevices, faults,
                     layout.Farm, actual, layout.Survey, GeometryVersion: 1, Verification: verification, Tests: evidence,
                     BasisTestId: attempt?.Id, FarmName: scope.Request.Farm.Name, Trip: TripView(trip),
-                    CropActions: normalized.CropActions, Shortages: shortages, Wiring: wiring)), Images = EvidenceImages.Decode(images)
+                    CropActions: normalized.CropActions, Shortages: shortages, Wiring: wiring,
+                    ReturnPlan: returnPlan, ReturnCondition: returnPlan is null ? null : "pendingReview")), Images = EvidenceImages.Decode(images)
             });
             trip.ReportDraftJson = null;
             job.Status = InstallationJobStatus.REPORT_SUBMITTED;
@@ -406,6 +418,8 @@ public sealed partial class InstallationFieldRepository
         row.ReviewedAt = now;
         row.ReviewNote = note;
         row.Approved = input.Accept;
+        if (input.Accept && snapshot?.ReturnPlan is not null)
+            row.FieldSnapshotJson = Write(snapshot with { ReturnCondition = "waitingReturn" });
         scope.Job.Status = !input.Accept ? InstallationJobStatus.REWORK : row.FieldComplete == true
             ? InstallationJobStatus.AWAITING_CUSTOMER_ACCEPTANCE : InstallationJobStatus.WAITING_SUPPLEMENT;
         if (input.Accept && row.FieldComplete == false && snapshot?.Shortages is null) await RequestSupplementsAsync(jobId, now, ct);
@@ -416,6 +430,8 @@ public sealed partial class InstallationFieldRepository
             $"Nhiệm vụ #{jobId}: {(input.Accept ? "Admin đã xác nhận báo cáo." : $"Cần chỉnh sửa. {note}")}", now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        if (input.Accept && snapshot?.ReturnPlan is not null)
+            await TryProcessCommittedSupplementAsync(jobId, now, ct);
     }
 
     private async Task SynchronizeApprovedGeometryAsync(Scope scope, InstallationReport report, ReportSnapshot snapshot,

@@ -17,8 +17,8 @@ public sealed class BackgroundJobTests
             ? ["RentalExpirationService", "RentalRenewalRepository", "ConsultationRepository", "ConsultationRepository",
                 "ElectronicRentalRepository", "ZoneExpansionRepository", "CropConversionRepository", "RentalSupplementRepository"]
             : ["IConsultationRepository", "ISiteVisitRepository", "IInstallationJobRepository",
-                "IServiceJobRepository", "IInstallationFieldRepository"];
-        var scopes = new FailingScopes(expected[^1]);
+                "IServiceJobRepository", "IInstallationFieldRepository", "IInstallationFieldRepository"];
+        var scopes = new FailingScopes(expected[^1], expected.Length);
         using BackgroundService worker = rental
             ? new RentalExpirationWorker(scopes, new() { IntervalSeconds = 1 }, NullLogger<RentalExpirationWorker>.Instance)
             : new ConsultationAssignmentWorker(scopes, TimeProvider.System, NullLogger<ConsultationAssignmentWorker>.Instance);
@@ -65,7 +65,7 @@ public sealed class BackgroundJobTests
         Assert.False(tagsSeen);
     }
 
-    private sealed class FailingScopes(string last) : IServiceScopeFactory
+    private sealed class FailingScopes(string last, int minRequests = 1) : IServiceScopeFactory
     {
         public List<string> Requests { get; } = [];
         public int Disposed { get; private set; }
@@ -93,10 +93,11 @@ public sealed class BackgroundJobTests
             {
                 owner.active--;
                 owner.Disposed++;
-                if (owner.Requests.LastOrDefault() == owner.LastService) owner.Finished.TrySetResult();
+                if (owner.Requests.Count >= owner.MinRequests && owner.Requests.LastOrDefault() == owner.LastService) owner.Finished.TrySetResult();
             }
         }
 
         private string LastService => last;
+        private int MinRequests => minRequests;
     }
 }

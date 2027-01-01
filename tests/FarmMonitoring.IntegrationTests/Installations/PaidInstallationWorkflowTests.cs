@@ -1241,7 +1241,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.False((await Work()).GetProperty("canComplete").GetBoolean());
         Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsJsonAsync(field + $"/devices/{serial}/faults",
             new FieldFault(await Revision(), null, "Thiết bị không gửi dữ liệu.", [image]))).StatusCode);
-        var partial = new FieldReportInput(await Revision(), false, "Lắp đặt thử", "Một thiết bị lỗi.", supplementAppointment, [image]);
+        var partial = new FieldReportInput(await Revision(), false, "Lắp đặt thử", "Một thiết bị lỗi.", supplementAppointment, [image],
+            ReturnPreparationMinutes: 20, ReturnInstallationMinutes: 30);
         Assert.Equal(HttpStatusCode.BadRequest, (await tech.PostAsJsonAsync(field + "/reports", partial)).StatusCode);
         geometry = geometry with { ScopeDiscrepancies = [new(null, "Farm measured on site", false),
             new(assignedZone, "Zone measured on site", false)] };
@@ -1249,26 +1250,54 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsJsonAsync(field + "/reports",
             partial with { ExpectedRevision = await Revision() })).StatusCode);
         var sent = (await Work()).GetProperty("reports")[0].GetProperty("id").GetInt32();
-        var pendingSuggestion = await ReadAsync(await admin.GetAsync(field + "/return-visit-suggestion"));
-        Assert.Equal("needsScheduling", pendingSuggestion.GetProperty("status").GetString());
-        Assert.Equal(JsonValueKind.Null, pendingSuggestion.GetProperty("proposedReturnVisitAt").ValueKind);
-        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + "/reports/review",
-            new FieldDecision(await Revision(), sent, true, null))).StatusCode);
-        var fault = (await Work()).GetProperty("faults")[0];
-        Assert.False(fault.GetProperty("reserved").GetBoolean());
-        Assert.Equal(1, Assert.Single((await Work()).GetProperty("supplementScope").EnumerateArray()).GetProperty("missing").GetInt32());
-        var awaitingReturn = await ReadAsync(await tech.GetAsync(field + "/return-visit-suggestion"));
-        Assert.Equal("needsScheduling", awaitingReturn.GetProperty("status").GetString());
-        Assert.Contains("về HQ", awaitingReturn.GetProperty("reason").GetString());
+        Assert.Equal("pendingReview", (await Work()).GetProperty("supplementSchedule").GetProperty("status").GetString());
         Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync(field + "/return-visit-suggestion")).StatusCode);
-        var from = Uri.EscapeDataString(appointment.AddDays(2).ToString("O"));
-        var to = Uri.EscapeDataString(appointment.AddDays(2).AddHours(1).ToString("O"));
-        async Task<bool> Free() => (await ReadAsync(await admin.GetAsync($"/api/operations/available-technicians?from={from}&to={to}&installationTrip=true")))
-            .GetProperty("technicians").EnumerateArray().Any(x => x.GetProperty("id").GetInt32() == techId);
-        Assert.False(await Free());
+
+        // Returning to HQ is independent of the approval decision.
         Assert.Equal(HttpStatusCode.NoContent, await Action("start-return"));
         Assert.Equal(HttpStatusCode.NoContent, await Action("finish-return"));
-        Assert.True(await Free());
+        Assert.Equal("REPORT_SUBMITTED", (await Work()).GetProperty("status").GetString());
+        var from = Uri.EscapeDataString(supplementAppointment.ToString("O"));
+        var to = Uri.EscapeDataString(supplementAppointment.AddHours(1).ToString("O"));
+        var available = await ReadAsync(await admin.GetAsync($"/api/operations/available-technicians?from={from}&to={to}&installationTrip=true"));
+        Assert.DoesNotContain(available.GetProperty("technicians").EnumerateArray(), x => x.GetProperty("id").GetInt32() == techId);
+        async Task Process()
+        {
+            await using var worker = routed.Services.CreateAsyncScope();
+            await worker.ServiceProvider.GetRequiredService<IInstallationFieldRepository>().ProcessAutomaticSupplementsAsync(clock.GetUtcNow(), default);
+        }
+        await using (var inventoryScope = routed.Services.CreateAsyncScope())
+        {
+            var inventoryDb = inventoryScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var replacementDevice = await inventoryDb.Set<InventoryDevice>().SingleAsync(x => x.DeviceCode == code + "-replacement");
+            replacementDevice.Status = InventoryDeviceStatus.Issued;
+            await inventoryDb.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + "/reports/review",
+            new FieldDecision(await Revision(), sent, true, null))).StatusCode);
+        await Process();
+        var waiting = await Work();
+        Assert.Equal("WAITING_SUPPLEMENT", waiting.GetProperty("status").GetString());
+        Assert.Equal("APPROVED", waiting.GetProperty("reports")[0].GetProperty("status").GetString());
+        Assert.Equal("waitingStock", waiting.GetProperty("supplementSchedule").GetProperty("status").GetString());
+        Assert.Equal(1, waiting.GetProperty("trips").GetArrayLength());
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(field + "/trip/schedule",
+            new FieldSchedule(await Revision(), trip with { AppointmentAt = supplementAppointment }))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + $"/devices/{serial}/receive", new FieldVersion(await Revision()))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(field + $"/devices/{serial}/receive", new FieldVersion(await Revision()))).StatusCode);
+        await using (var inventoryScope = routed.Services.CreateAsyncScope())
+        {
+            var inventoryDb = inventoryScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var replacementDevice = await inventoryDb.Set<InventoryDevice>().SingleAsync(x => x.DeviceCode == code + "-replacement");
+            replacementDevice.Status = InventoryDeviceStatus.Available;
+            await inventoryDb.SaveChangesAsync();
+        }
+
+        // Stock recovered after the agreed preparation time: keep the report approved,
+        // ask the same KTV to use the normal reschedule endpoint, then allocate automatically.
+        clock.FixedUtcNow = supplementAppointment.AddSeconds(1);
+        await Process();
+        Assert.Equal("needsScheduling", (await Work()).GetProperty("supplementSchedule").GetProperty("status").GetString());
         if (beforeReturnSchedule is not null)
         {
             await using var ready = factory.Services.CreateAsyncScope();
@@ -1277,130 +1306,33 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             beforeReturnSchedule(jobId, email);
             return;
         }
-        async Task<(int Trips, int Revision, int Notifications, int Holds, int ReservedFaults)> SuggestionState()
-        {
-            await using var stateScope = routed.Services.CreateAsyncScope();
-            var stateDb = stateScope.ServiceProvider.GetRequiredService<AppDbContext>();
-            return (await stateDb.Set<InstallationTrip>().CountAsync(x => x.JobId == jobId),
-                await stateDb.InstallationJobs.Where(x => x.Id == jobId).Select(x => x.Revision).SingleAsync(),
-                await stateDb.Notifications.CountAsync(), await stateDb.Set<RentalStockHold>().CountAsync(),
-                await stateDb.Set<InstallationDeviceFault>().CountAsync(x => x.SupplementReservedAt != null));
-        }
-        async Task<HttpResponseMessage> Schedule(DateTimeOffset at) => await admin.PostAsJsonAsync(field + "/trip/schedule",
-            new FieldSchedule(await Revision(), trip with { AppointmentAt = at }));
-        var feasible = await ReadAsync(await admin.GetAsync(field + "/return-visit-suggestion"));
-        Assert.Equal("suggested", feasible.GetProperty("status").GetString());
-        var beforeConflict = await SuggestionState();
-        await using (var inventoryScope = routed.Services.CreateAsyncScope())
-        {
-            var inventoryDb = inventoryScope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var replacementDevice = await inventoryDb.Set<InventoryDevice>().SingleAsync(x => x.DeviceCode == code + "-replacement");
-            replacementDevice.Status = InventoryDeviceStatus.Issued;
-            await inventoryDb.SaveChangesAsync();
-        }
-        var noStock = await ReadAsync(await admin.GetAsync(field + "/return-visit-suggestion"));
-        Assert.Equal("needsScheduling", noStock.GetProperty("status").GetString());
-        Assert.Contains("Kho không đủ", noStock.GetProperty("reason").GetString());
-        using var stockConflict = await Schedule(supplementAppointment);
-        Assert.Equal(HttpStatusCode.Conflict, stockConflict.StatusCode);
-        Assert.Contains("Kho không đủ", (await stockConflict.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
-        Assert.Equal(beforeConflict, await SuggestionState());
-        await using (var inventoryScope = routed.Services.CreateAsyncScope())
-        {
-            var inventoryDb = inventoryScope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var replacementDevice = await inventoryDb.Set<InventoryDevice>().SingleAsync(x => x.DeviceCode == code + "-replacement");
-            replacementDevice.Status = InventoryDeviceStatus.Available;
-            await inventoryDb.SaveChangesAsync();
-        }
-        int conflictServiceId;
-        await using (var calendarScope = routed.Services.CreateAsyncScope())
-        {
-            var calendarDb = calendarScope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var ownerId = await calendarDb.Users.Where(x => x.Email == ownerEmail).Select(x => x.Id).SingleAsync();
-            var incident = new DeviceIncident { FarmId = farmKey, ReporterId = ownerId, DeviceCode = code,
-                Description = "Lỗi thiết bị cần kiểm tra.", ReportedAt = clock.GetUtcNow() };
-            var conflictService = new ServiceJob { Incident = incident, TechnicianId = techId, Type = ServiceJobType.REPAIR,
-                Status = ServiceJobStatus.ASSIGNED, ScheduledAt = supplementAppointment.AddMinutes(-5),
-                ScheduledEndAt = supplementAppointment.AddHours(1), CreatedAt = clock.GetUtcNow() };
-            calendarDb.Add(conflictService);
-            await calendarDb.SaveChangesAsync();
-            conflictServiceId = conflictService.Id;
-        }
-        var busy = await ReadAsync(await tech.GetAsync(field + "/return-visit-suggestion"));
-        Assert.Equal("needsScheduling", busy.GetProperty("status").GetString());
-        Assert.Contains("công tác hiện trường trong ngày", busy.GetProperty("reason").GetString());
-        Assert.Equal(HttpStatusCode.Conflict, (await Schedule(supplementAppointment)).StatusCode);
-        Assert.Equal(beforeConflict, await SuggestionState());
-        await using (var calendarScope = routed.Services.CreateAsyncScope())
-        {
-            var calendarDb = calendarScope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var conflictService = await calendarDb.ServiceJobs.SingleAsync(x => x.Id == conflictServiceId);
-            conflictService.Status = ServiceJobStatus.CLOSED;
-            await calendarDb.SaveChangesAsync();
-        }
-        var beforeSuggestions = await SuggestionState();
-        var suggestion = await ReadAsync(await admin.GetAsync(field + "/return-visit-suggestion"));
-        var repeatedSuggestion = await ReadAsync(await tech.GetAsync(field + "/return-visit-suggestion"));
-        Assert.Equal("suggested", suggestion.GetProperty("status").GetString());
-        var suggestedAt = suggestion.GetProperty("proposedReturnVisitAt").GetDateTimeOffset();
-        Assert.Equal(supplementAppointment.ToUnixTimeMilliseconds(), suggestedAt.ToUnixTimeMilliseconds());
-        Assert.Equal(suggestion.GetProperty("proposedReturnVisitAt").GetDateTimeOffset(),
-            repeatedSuggestion.GetProperty("proposedReturnVisitAt").GetDateTimeOffset());
-        Assert.Equal(beforeSuggestions, await SuggestionState());
-        var routing = (AsymmetricRouting)routed.Services.GetRequiredService<ISiteVisitRoutingClient>();
-        routing.Fail = true;
-        var noRoute = await ReadAsync(await admin.GetAsync(field + "/return-visit-suggestion"));
-        routing.Fail = false;
-        Assert.Equal("needsScheduling", noRoute.GetProperty("status").GetString());
-        Assert.Contains("tuyến đường", noRoute.GetProperty("reason").GetString());
-        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + $"/devices/{serial}/receive", new FieldVersion(await Revision()))).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(field + $"/devices/{serial}/receive", new FieldVersion(await Revision()))).StatusCode);
-        var revisedAt = supplementAppointment.AddMinutes(30);
-        Assert.Equal(HttpStatusCode.Conflict, (await Schedule(revisedAt)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + "/trip/revise-schedule",
-            new FieldDecision(await Revision(), sent, false, "Khách cần đổi giờ quay lại."))).StatusCode);
-        Assert.Equal("REWORK", (await Work()).GetProperty("status").GetString());
-        Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsJsonAsync(field + "/reports",
-            partial with { ExpectedRevision = await Revision(), ProposedReturnVisitAt = revisedAt })).StatusCode);
-        var revisedReport = (await Work()).GetProperty("reports")[0].GetProperty("id").GetInt32();
-        Assert.NotEqual(sent, revisedReport);
-        Assert.Equal(HttpStatusCode.Conflict, (await Schedule(revisedAt)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + "/reports/review",
-            new FieldDecision(await Revision(), revisedReport, true, null))).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await Schedule(supplementAppointment)).StatusCode);
-        await ScheduleTripAsync(trip with { AppointmentAt = revisedAt });
-        Assert.Equal(HttpStatusCode.Conflict, (await Schedule(revisedAt)).StatusCode);
-        await using (var check = routed.Services.CreateAsyncScope())
-        {
-            var stateDb = check.ServiceProvider.GetRequiredService<AppDbContext>();
-            var returnTrip = await stateDb.Set<InstallationTrip>().SingleAsync(x => x.JobId == jobId && x.Number == 2);
-            Assert.Equal(revisedReport, returnTrip.SupplementSourceReportId);
-            if (edge == "reschedule-trip")
-            {
-                clock.FixedUtcNow = revisedAt.AddDays(1);
-                Assert.Equal(HttpStatusCode.Conflict, await Action("depart"));
-                await ReadAsync(await tech.PostAsJsonAsync($"/api/mf01/schedules/installation/{jobId}/confirm",
-                    new { expectedRevision = await Revision(), expectedEventId = 0, outcome = "AGREED", appointmentAt = revisedAt.AddDays(2) }));
-                await stateDb.Entry(returnTrip).ReloadAsync();
-                Assert.Equal(revisedReport, returnTrip.SupplementSourceReportId);
-                Assert.Null(returnTrip.DepartedAt);
-                Assert.Equal(2, await stateDb.Set<InstallationTrip>().CountAsync(t => t.JobId == jobId));
-                Assert.Equal(revisedAt.AddDays(2), JsonSerializer.Deserialize<InstallationTripPlan>(returnTrip.PlanJson, json)!.AppointmentAt);
-                return;
-            }
-            var channels = await stateDb.Notifications.Where(x => x.UserId == techId && x.Subject == "Đã lên lịch lắp đặt bổ sung" &&
-                x.Message == $"Xem lịch chuyến bổ sung của nhiệm vụ #{jobId}.").Select(x => x.Channel).ToListAsync();
-            Assert.Equal(2, channels.Count);
-            Assert.Contains(NotificationChannel.WEB, channels);
-            Assert.Contains(NotificationChannel.EMAIL, channels);
-        }
+        var revisedAt = NextFieldAppointment(clock.GetUtcNow());
+        await ReadAsync(await tech.PostAsJsonAsync($"/api/mf01/schedules/installation/{jobId}/confirm",
+            new Mf01ScheduleChange(await Revision(), 0, "AGREED", revisedAt)));
+        await Process();
+        await Process(); // idempotent worker retry
+        var scheduled = await Work();
+        Assert.Equal(2, scheduled.GetProperty("trips").GetArrayLength());
+        Assert.Equal("ACCEPTED", scheduled.GetProperty("status").GetString());
+        Assert.Equal("APPROVED", scheduled.GetProperty("reports")[0].GetProperty("status").GetString());
+        Assert.Equal("confirmed", scheduled.GetProperty("supplementSchedule").GetProperty("status").GetString());
+        var quantities = (await ReadAsync(await tech.GetAsync(stock))).GetProperty("report");
+        Assert.Equal("Allocated", quantities.GetProperty("status").GetString());
         Assert.Equal(HttpStatusCode.Conflict, await Action("depart"));
         Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync(stock + "/submit",
             new SaveStockPreparation(await Revision(), [new(lineId, typeId, [code + "-replacement"])], null))).StatusCode);
-        var quantities = (await ReadAsync(await tech.PostAsJsonAsync(stock + "/quantities",
-            new RequestStockQuantities(await Revision(), [])))).GetProperty("report");
-        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync($"/api/admin/inventory/stock-requests/{quantities.GetProperty("id").GetInt32()}/review",
-            new ReviewStockPreparation(quantities.GetProperty("version").GetInt32(), true, null, await Revision()))).StatusCode);
+        if (edge == "reschedule-trip")
+        {
+            clock.FixedUtcNow = revisedAt.AddDays(1);
+            Assert.Equal(HttpStatusCode.Conflict, await Action("depart"));
+            var detail = await ReadAsync(await tech.GetAsync(root));
+            await ReadAsync(await tech.PostAsJsonAsync($"/api/mf01/schedules/installation/{jobId}/confirm",
+                new Mf01ScheduleChange(await Revision(), detail.GetProperty("schedule").GetProperty("eventId").GetInt64(), "AGREED", revisedAt.AddDays(2))));
+            var moved = await Work();
+            Assert.Equal(2, moved.GetProperty("trips").GetArrayLength());
+            Assert.Equal(revisedAt.AddDays(2), moved.GetProperty("trips")[1].GetProperty("plan").GetProperty("appointmentAt").GetDateTimeOffset());
+            return;
+        }
         var newPlan = (await Work()).GetProperty("trips")[1].GetProperty("plan");
         clock.FixedUtcNow = newPlan.GetProperty("earliestDepartureAt").GetDateTimeOffset().AddSeconds(1);
         var supplemental = await ReadAsync(await tech.PostAsJsonAsync(stock + "/receive",

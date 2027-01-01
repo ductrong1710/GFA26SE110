@@ -37,6 +37,8 @@ internal static class TechnicianCalendar
                 .AnyAsync(x => x.DepartedAt != null && x.ReturnedAt == null && x.WorkStatus != "COMPLETED", ct))
             return "Kỹ thuật viên còn chuyến chưa xác nhận về HQ.";
 
+        if (await PendingSupplementConflictAsync(db, technicianId, start, end, installationId, now, ct))
+            return FieldDayConflict;
         var installations = ReservedInstallations(db, technicianId, now).Where(x => x.Id != installationId);
         var services = ReservedServices(db, now).Where(x => x.TechnicianId == technicianId && x.Id != serviceId);
         if (await db.Set<ServiceVisit>().AnyAsync(x => x.TechnicianId == technicianId &&
@@ -71,6 +73,31 @@ internal static class TechnicianCalendar
                 x.ReturnedAt == null && x.WorkStatus != "COMPLETED" &&
                 (x.ExpectedReturnAt ?? x.ProposedAt) > start && (x.WorkStartAt ?? x.ProposedAt) < end, ct);
         return overlaps ? "Kỹ thuật viên có lịch trùng trong khoảng công tác dự kiến." : null;
+    }
+
+    internal static async Task<bool> PendingSupplementConflictAsync(AppDbContext db, int technicianId,
+        DateTimeOffset start, DateTimeOffset end, int? installationId, DateTimeOffset now, CancellationToken ct)
+    {
+        var trips = db.Set<InstallationTrip>();
+        var heldPlans = await db.InstallationReports.AsNoTracking()
+            .Where(r => r.TechnicianId == technicianId && r.JobId != installationId && r.FieldComplete == false &&
+                r.Approved != false && r.FieldSnapshotJson != null &&
+                db.InstallationJobs.Any(j => j.Id == r.JobId && j.TechnicianId == technicianId &&
+                    (j.Status == InstallationJobStatus.REPORT_SUBMITTED || j.Status == InstallationJobStatus.WAITING_SUPPLEMENT)) &&
+                !db.InstallationReports.Any(later => later.JobId == r.JobId && later.Revision > r.Revision) &&
+                !trips.Any(t => t.SupplementSourceReportId == r.Id))
+            .Select(r => r.FieldSnapshotJson).ToArrayAsync(ct);
+        var first = FieldDayStart(start);
+        var after = FieldDayStart(end).AddDays(1);
+        foreach (var json in heldPlans)
+        {
+            var snapshot = System.Text.Json.JsonSerializer.Deserialize<InstallationFieldRepository.ReportSnapshot>(json!,
+                new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+            if (snapshot?.ReturnPlan is { } held && snapshot.ReturnCondition != "needsScheduling" &&
+                held.EarliestDepartureAt > now && held.EarliestDepartureAt < after && held.ExpectedReturnAt >= first)
+                return true;
+        }
+        return false;
     }
 
     internal static IQueryable<ServiceJob> ReservedServices(AppDbContext db, DateTimeOffset now) =>

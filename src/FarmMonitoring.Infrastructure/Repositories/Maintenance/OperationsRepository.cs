@@ -67,9 +67,13 @@ public sealed partial class OperationsRepository(AppDbContext db, TimeProvider c
                 .Select(x => x.TechnicianId).ToHashSetAsync(ct) : [];
         foreach (var tech in techs)
         {
-            var reason = declined.Contains(tech.Id) ? "Kỹ thuật viên đã từ chối công việc này." : await TechnicianCalendar.ConflictAsync(db, tech.Id, from, to,
-                excludeType == "INSTALLATION" ? excludeId : null, excludeType == "SERVICE" ? excludeId : null,
-                ct, now, installationTrip, fieldAppointment: fieldAppointment);
+            var installationId = excludeType == "INSTALLATION" ? excludeId : null;
+            var serviceId = excludeType == "SERVICE" ? excludeId : null;
+            var reason = declined.Contains(tech.Id) ? "Kỹ thuật viên đã từ chối công việc này." :
+                installationTrip ? await Mf01Calendar.ConflictAsync(db, tech.Id, from, to, installationId, serviceId,
+                    ct, now, true, fieldAppointment: fieldAppointment) :
+                await TechnicianCalendar.ConflictAsync(db, tech.Id, from, to, installationId, serviceId,
+                    ct, now, false, fieldAppointment: fieldAppointment);
             if (reason is null) free.Add(tech);
             else unavailable.Add(new { tech.Id, tech.FullName, Reason = reason });
         }

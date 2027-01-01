@@ -82,8 +82,16 @@ public sealed partial class ConsultationRepository : ISiteVisitRepository
             if (revisions.Count > count)
             {
                 db.Add(revisions[^1]);
-                await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Báo cáo tư vấn chờ duyệt",
-                    $"Yêu cầu tư vấn #{id} có báo cáo mới cần xem xét.", lead.UpdatedAt!.Value, ct);
+                if (current is { Channel: "ON_SITE", ProposedAt: { } appointmentAt })
+                {
+                    var ae = await db.Users.Where(x => x.Id == lead.EngineerId).Select(x => x.FullName).SingleOrDefaultAsync(ct);
+                    var message = $"Mã yêu cầu: #{id}\nNhân viên tư vấn: {ae ?? user.FullName}\nKhách hàng: {lead.CustomerName}\nĐịa điểm khảo sát: {current.GardenAddress ?? lead.FarmLocation}\nThời gian hẹn: {appointmentAt.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy HH:mm} (giờ Việt Nam)\nPhí khảo sát: {current.AmountVnd.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"))} VNĐ\n\nVui lòng xem xét và phê duyệt sớm để đảm bảo tiến độ công tác.";
+                    await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Báo cáo khảo sát chờ phê duyệt",
+                        message, lead.UpdatedAt!.Value, ct, $"/app/consultations/{id}?section=visit&openReport=1");
+                }
+                else
+                    await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Báo cáo tư vấn chờ duyệt",
+                        $"Yêu cầu tư vấn #{id} có báo cáo mới cần xem xét.", lead.UpdatedAt!.Value, ct);
             }
             else if (lead.EngineerId is int assigned && previousSchedule == null && revisions.LastOrDefault()?.ScheduledAt != null)
             {
