@@ -99,6 +99,7 @@ test('an owner without a rental reports a farm incident and an administrator rea
       await expect(page.getByText('Hãy nhập mô tả sự cố.')).toBeVisible()
       const message = 'Vườn mất dữ liệu cảm biến ' + width
       await description.fill(message)
+      await page.getByText(/^Triệu chứng và tác động/).click()
       const detection = page.getByLabel('Thời điểm phát hiện (giờ Việt Nam)')
       await detection.fill('2099-01-10T13:15')
       await submit.click()
