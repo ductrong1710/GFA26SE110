@@ -50,6 +50,16 @@ test('each role can navigate its Vietnamese workspace at desktop, tablet and pho
         await page.goto('/app/dashboard')
         await expect(page.locator('html')).toHaveAttribute('lang', 'vi')
         await expect(page.getByRole('button', { name: /^Tài khoản / })).toHaveAccessibleName(new RegExp(label))
+        if (role === 'Technician') {
+          const work = page.getByRole('region', { name: 'Công việc của tôi' })
+          await expect(work.getByRole('button', { name: 'Làm mới' })).toBeEnabled()
+          await expect(work.getByText('Chưa có công việc đang mở')).toBeVisible()
+          await expect(work.getByRole('alert')).toHaveCount(0)
+          await expect(page.getByRole('navigation', { name: 'Danh sách theo loại công việc' }).getByRole('link')).toHaveCount(4)
+          await work.getByRole('button', { name: /^Chờ tiếp nhận/ }).click()
+          await expect(work.getByText('Không có phân công chờ tiếp nhận')).toBeVisible()
+          await page.screenshot({ path: testInfo.outputPath('technician-dashboard-' + width + '.png'), animations: 'disabled' })
+        }
         const menu = page.getByRole('button', { name: 'Mở thanh điều hướng', exact: true })
         if (await menu.isVisible()) await menu.click()
         const nav = page.locator('.app-sidebar-nav')
