@@ -13,7 +13,7 @@ concurrency:
 
 env:
   # Paired Backend revision for the MF01 browser suites.
-  MF01_BACKEND_SHA: f77a4ca739152455284040562e2c357931bb04ec
+  MF01_BACKEND_SHA: 4d03ad9f72db50553930dfdc1afa2cd90450d8a0
   MF01_FRONTEND_SHA: ${{ github.event.pull_request.head.sha }}
 
 jobs:
