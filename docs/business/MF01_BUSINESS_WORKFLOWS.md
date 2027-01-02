@@ -3218,12 +3218,15 @@ Hủy trước kích hoạt tạo yêu cầu và snapshot serial. B9.8 kiểm l�
 
 **TESTED.** Kiểm thử thành phần owner-requests, crop-support và device-incidents. Đã đọc thử danh mục nông trại chờ kích hoạt bằng FarmRepository. Chưa gửi yêu cầu thực trên dữ liệu dùng chung.
 
-**Báo sự cố từ Gửi yêu cầu (IMPLEMENTED).** Thay bước chọn hợp đồng thủ công trên biểu mẫu chung. Chủ nông trại có quyền trên nông trại đang hoạt động thực hiện các bước sau.
+**Báo sự cố từ Gửi yêu cầu (IMPLEMENTED FE, TESTED).** Thay hướng dẫn cũ về chọn theo nông trại mặc định, mô tả tùy chọn và tải video trên biểu mẫu này. API vẫn giữ hợp đồng hiện hành. Chủ trại đăng nhập có quyền báo sự cố mở Gửi yêu cầu → Sự cố thiết bị → Báo sự cố.
 
-1. Chọn nông trại và khu vực hoặc toàn nông trại. Hệ thống tra các hợp đồng và thiết bị đủ điều kiện theo quyền hiện tại. Đổi khu vực xóa lựa chọn thiết bị.
-2. Chọn thiết bị theo tên và số sê-ri. Nếu chưa xác định được, chọn “Chưa xác định thiết bị” để gửi theo nông trại. Thiết bị cấp nông trại vẫn hiện khi lọc khu vực.
-3. Có thể để trống mô tả (tối đa 4.000 ký tự), gửi tối đa 5 ảnh PNG/JPEG (2 MiB mỗi ảnh) hoặc 1 video MP4 (10 MiB). Tệp sai định dạng hoặc quá dung lượng bị từ chối, chủ vườn chọn lại trước khi gửi.
-4. API kiểm tra lại quyền, thiết bị và phạm vi thuê. Nếu không hợp lệ, giữ bản nháp để chủ vườn kiểm tra lại. Nếu hợp lệ, lưu sự cố OPEN và minh chứng, thông báo quản trị viên. Không thay đổi trạng thái hợp đồng.
+1. Chọn “Theo thiết bị” hoặc “Theo nông trại”. Với thiết bị, chọn hợp đồng và thiết bị được giao. Khi chỉ có một hợp đồng phù hợp hoặc đã mở từ hợp đồng cụ thể, biểu mẫu hiển thị mã hợp đồng và nông trại thay cho ô chọn. Nếu chưa biết thiết bị hoặc không có hợp đồng, chọn “Theo nông trại” rồi chọn nông trại đang hoạt động thuộc quyền. Giữ ngữ cảnh khi mở từ liên kết nông trại hoặc hợp đồng. Có thể chọn khu vực quan sát độc lập với vị trí lắp. Đổi cách báo giữ mô tả và ảnh, xóa lựa chọn nguồn và khu vực cũ. Bấm lại cách báo đang dùng giữ nguyên dữ liệu.
+2. Nhập mô tả có nội dung, tối đa 4.000 ký tự. Có thể thêm tối đa 5 ảnh PNG/JPEG, mỗi ảnh tối đa 2 MiB. Mở “Triệu chứng và tác động” khi cần nhập loại triệu chứng, thời điểm phát hiện theo giờ Việt Nam hoặc tác động (tối đa 1.000 ký tự).
+3. Chọn Gửi báo cáo sự cố. API kiểm tra lại quyền và nguồn, lưu sự cố OPEN cùng minh chứng, gửi thông báo cho quản trị viên và trả mã hồ sơ. Hợp đồng giữ nguyên trạng thái. Khi chưa rõ kết quả, gửi lại cùng nội dung dùng lại khóa chống trùng.
+
+Nếu chỉ nhập khoảng trắng, chủ trại thấy “Hãy nhập mô tả sự cố.” và nhập lại. Với ngày sai hoặc trong tương lai, form mở phần tùy chọn và báo “Hãy nhập thời điểm phát hiện hợp lệ, không ở tương lai.”. Nếu khu vực đã mất, “Khu vực đã chọn cần xác minh lại” yêu cầu chọn lại hoặc bỏ khu vực. Các trường hợp này giữ nháp, chưa gửi dữ liệu. Chi tiết lỗi quyền và ảnh ở MF03-02.
+
+Kiểm thử bằng `e2e/farm-incident.spec.js` với PostgreSQL tạm cho chủ trại và quản trị viên. `tests/device-incidents.test.jsx` và `tests/farm-incident-intake.test.jsx` kiểm tra lựa chọn nguồn, trường tùy chọn và gửi lại với API giả lập.
 
 **Gia hạn.** Trong chi tiết hợp đồng đã kích hoạt, khối gia hạn nằm ngay sau thời hạn thuê. Mốc nhắc 7 ngày tính riêng theo ngày hết hạn từng khu vực. Đường dẫn nhắc chọn sẵn khu vực. Nút Gia hạn ngay phụ thuộc quyền canRequest hiện có.
 
@@ -3888,6 +3891,8 @@ Nhân viên chọn DECLINED và ghi lý do. Hệ thống giữ lịch nếu còn
 
 ### MF01-UC-032 · Điều phối lịch trước khi đi trên giao diện
 
+**IMPLEMENTED FE · FarmOwner.** Chủ trại đã đăng nhập mở Tiến độ và nghiệm thu. 1. Đọc danh sách công việc lắp đặt của mình. 2. Tìm kiếm theo mã, khách hàng hoặc trang trại (tối đa 255 ký tự), lọc trạng thái và mở Chi tiết. 3. Quay lại danh sách đã lọc. Bỏ qua tham số điều phối lịch kể cả khi mở URL cũ. Không hiển thị bộ lọc lịch nội bộ hay gọi GET `/api/mf01/schedules`. Giữ ngày giờ lắp đặt. Nếu tải danh sách lỗi, bảng hiển thị thông báo để chủ trại tải lại. Không ghi dữ liệu. Kiểm thử hồi quy tại `e2e/vietnamese-workspace.spec.js`.
+
 **IMPLEMENTED FE · RS-02.** Áp dụng cùng MF01-UC-031 cho Admin và người được giao khảo sát, lắp đặt hoặc thu hồi. Điều kiện đầu vào là hồ sơ có lịch MF01 trong phạm vi tài khoản.
 
 1. Mở danh sách nghiệp vụ. Riêng danh sách tư vấn Admin dùng tab Cần xử lý lịch thay cho bộ lọc tình trạng. Cột Trạng thái ưu tiên hồ sơ đã kết thúc, cảnh báo lịch và tiến độ chuyến đi, sau đó đến báo cáo hoặc bước xử lý hồ sơ. Lịch khảo sát giữ giờ hẹn khi chuyến đi đã hoàn thành. Tư vấn trực tuyến không có cuộc hẹn tại vườn hiển thị Trực tuyến. Các danh sách khác vẫn lọc theo tình trạng chính hoặc việc cần xử lý. Dùng Chi tiết để kiểm tra giờ Việt Nam, các cảnh báo, người phụ trách và lịch sử. Nhãn lịch tách khỏi trạng thái hồ sơ. Không cộng cảnh báo phụ lần thứ hai.
@@ -3966,3 +3971,24 @@ hoàn thành với lượng cấp bằng 0 vẫn có thể chốt chuyến kiể
 điều kiện kiểm thử đạt để nghiệm thu. Giữ nguyên dữ liệu báo cáo đã nộp trước
 đây; các trường mới chỉ có ở báo cáo mới. Chỉ áp dụng MF01 lắp mới, không thay
 logic cấp phát của MF02/MF03. Test: `InstallationCompletionScopeTests.cs`.
+
+### Tổng quan công việc của kỹ thuật viên — IMPLEMENTED
+
+**Tác nhân và điều kiện.** Người dùng đăng nhập, chọn vai trò Kỹ thuật viên và mở `/app/dashboard`. Dùng thông tin phiên hiện tại, không yêu cầu nhập mã nhân viên, nông trại hay khu vực.
+
+1. Trang đọc các danh sách lắp đặt, bảo trì và sửa chữa, thu hồi thiết bị và dịch vụ UAV. Đối chiếu người được giao bằng `technicianId`, `operatorId` hoặc `schedule.employeeId`. Khi chuyến thu hồi thiếu mã nhân viên, chỉ sử dụng phạm vi KTV đã lọc ở máy chủ nếu tài khoản không kiêm quản trị viên.
+2. Mỗi lối tắt hiển thị số việc đang mở và dẫn tới danh sách tương ứng. Khung đầu trang mở hồ sơ ưu tiên nhất. Thứ tự hiển thị là chờ tiếp nhận, cảnh báo lịch hoặc cần chỉnh sửa, đang thực hiện, có hẹn hôm nay rồi các việc khác. Trong nhóm, ưu tiên hạn phản hồi nếu có, sau đó dùng giờ hẹn. Đây là cách sắp xếp trên giao diện, không thay đổi quyền nhận việc hoặc trạng thái phía máy chủ.
+3. Chọn **Đang mở**, **Hôm nay**, **Chờ tiếp nhận** hoặc **Lịch sử**. Hôm nay chỉ tính việc đang mở có hẹn theo giờ Việt Nam. Danh sách UAV chỉ cung cấp giờ mong muốn nên không tính vào lịch hẹn hôm nay. Lịch sử gồm việc đã kết thúc, bị hủy, từ chối, thất bại hoặc hết hạn tiếp nhận còn trong phạm vi API. Duyệt tối đa 6 dòng mỗi trang.
+4. Chọn tên công việc hoặc mũi tên để mở đúng mã hồ sơ. Trang chi tiết tiếp tục kiểm tra quyền và trạng thái trước khi cho phép thao tác. Chọn **Làm mới** để lấy dữ liệu mới. Tổng quan chỉ đọc, không tự tiếp nhận, lưu thay đổi, gửi thư hoặc tải ảnh, video và hồ sơ chi tiết.
+
+**Ngoại lệ và bước tiếp theo**
+
+- “Chưa có công việc đang mở” hoặc “Không có phân công chờ tiếp nhận” cho biết bộ lọc hiện tại trống. KTV đổi bộ lọc hoặc làm mới sau khi nhận phân công. Không tạo việc mẫu.
+- “Chưa tải được … Số liệu có thể chưa đầy đủ.” KTV chọn **Thử lại** để tải lại các nhóm lỗi. Các nhóm tải được vẫn dùng được. Trong khi tải, nút làm mới bị khóa. Không ghi dữ liệu.
+- Hết hạn tiếp nhận lắp đặt theo `acceptanceDeadlineAt`, giao diện chuyển mục sang lịch sử. KTV mở hồ sơ để đối chiếu hoặc liên hệ quản trị viên nếu cần giao lại. Với dịch vụ, dùng trạng thái do Backend trả về.
+
+**Đồng nhất lịch MF01.** Khi công việc lắp đặt có `supplementStatus` chưa chốt hoặc đang chờ bổ sung, dashboard KTV dùng nhãn trạng thái tương ứng, không hiển thị cuộc hẹn cũ là lịch mới, không tính vào bộ lọc Hôm nay. Khi đã chốt lịch, dùng thời gian do Backend trả về. Không thay đổi lịch bảo trì, thu hồi hoặc UAV. Kiểm thử: `tests/technician-dashboard.test.jsx`.
+
+**Giới hạn và truy vết.** Các API GET `/api/installation-jobs`, `/api/service-jobs` và `/api/uav-services` được đọc theo trang. `/api/rental-retrievals` trả tối đa 100 chuyến gần nhất. Mốc thời gian trên trang được đánh giá lại sau mỗi 30 giây, danh sách lấy lại khi mở trang hoặc làm mới. Không thay đổi hợp đồng API, quy tắc MF01-UC-014 hay tích hợp MF02. Mã Frontend tại `features/dashboard/pages/TechnicianDashboard.jsx` và `features/dashboard/technicianWork.js` trong `src`.
+
+**TESTED 02/01/2027.** Edge 1440, 768 và 390 px. `e2e/vietnamese-workspace.spec.js` dùng Backend thật, PostgreSQL và hộp thư tạm cho tài khoản KTV chưa có việc và điều hướng bốn vai trò. `e2e/service-job-navigation.spec.js` dùng fixture kiểm tra điều hướng dịch vụ và lịch sử. `tests/technician-dashboard.test.jsx` kiểm tra lọc theo tài khoản, giờ Việt Nam, hết hạn, thu hồi và UAV. Kiểm tra tương tác với API giả lập cho cả bốn loại hồ sơ, quay lại, phân trang 101 bản ghi, lỗi từng nhóm và thử lại. **UNVERIFIED** với tài khoản thật có sẵn việc ở cả bốn nhóm.
