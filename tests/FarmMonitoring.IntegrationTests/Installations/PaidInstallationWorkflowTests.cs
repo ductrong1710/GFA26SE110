@@ -1289,11 +1289,11 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal("Hệ thống", pendingJob.GetProperty("progress").GetProperty("responsible").GetString());
         var pendingRequestId = pendingJob.GetProperty("installationRequestId").GetInt32();
         var requestList = await ReadAsync(await admin.GetAsync($"/api/admin/installation-requests?search={pendingRequestId}"));
-        Assert.Contains(requestList.GetProperty("items").EnumerateArray(), x =>
+        Assert.Contains(requestList.EnumerateArray(), x =>
             x.GetProperty("requestId").ValueKind == JsonValueKind.Number && x.GetProperty("requestId").GetInt32() == pendingRequestId &&
             x.GetProperty("supplementStatus").GetString() == "waitingStock");
         var adminTasks = await ReadAsync(await admin.GetAsync("/api/installation-jobs/pending-tasks?pageSize=100"));
-        Assert.DoesNotContain(adminTasks.GetProperty("items").EnumerateArray(), x =>
+        Assert.DoesNotContain(adminTasks.EnumerateArray(), x =>
             x.GetProperty("action").GetString() == "SCHEDULE" && x.GetProperty("jobId").GetInt32() == jobId);
 
         Assert.Equal(1, waiting.GetProperty("trips").GetArrayLength());
