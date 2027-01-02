@@ -26,7 +26,7 @@ Bằng chứng runtime chính: [ApiFactory](../../tests/FarmMonitoring.Integrati
 
 ## Cập nhật kiểm thử hiệu năng Backend
 
-Đã rà soát thay đổi của `ApiFactory`. Mỗi factory dùng cờ hoàn tất migration riêng để trì hoãn hai worker phân công và hạn kiểm thử. Các bài nâng cấp vẫn tạo database ở checkpoint cũ, hai worker đợi migration hiện hành. Tên database, tài khoản, mailbox và phạm vi fixture không dùng chung qua runner.
+Đã rà soát thay đổi của `ApiFactory`. Mỗi factory dùng cờ hoàn tất migration riêng để trì hoãn `ConsultationAssignmentWorker`, `InstallationTestDeadlineWorker` và `Mf01ScheduleWorker`. Với database ở checkpoint cũ, cả ba worker đợi đến khi không còn migration đang chờ. Worker lịch dùng service scope của host hiện tại. Tên database, tài khoản, mailbox và phạm vi fixture không dùng chung qua runner. Không thay đổi cách chia collection.
 
 - `AlertMonitoringBatchTests` và `SyncBatchLookupTests` thuộc PostgreSQL Auth. Mỗi test tự tạo dữ liệu trong transaction rồi rollback. Không phụ thuộc thứ tự chạy class.
 - `RentalDeadlineFairnessTests` và `RentalSupplementReadTests` tự tạo ApiFactory và seed riêng theo từng ca, dùng PayOS giả khi đối soát. Trọng số khởi tạo chỉ là ước tính đến khi có TRX.
