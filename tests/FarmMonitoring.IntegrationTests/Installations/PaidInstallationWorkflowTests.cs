@@ -1251,6 +1251,10 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             partial with { ExpectedRevision = await Revision() })).StatusCode);
         var sent = (await Work()).GetProperty("reports")[0].GetProperty("id").GetInt32();
         Assert.Equal("pendingReview", (await Work()).GetProperty("supplementSchedule").GetProperty("status").GetString());
+        var pendingCalendar = await ReadAsync(await tech.GetAsync($"/api/operations/calendar?from={Uri.EscapeDataString(supplementAppointment.AddHours(-4).ToString("O"))}&to={Uri.EscapeDataString(supplementAppointment.AddHours(4).ToString("O"))}"));
+        Assert.Contains(pendingCalendar.GetProperty("fieldTrips").EnumerateArray(), x =>
+            x.GetProperty("status").GetString() == "pendingReview" && x.GetProperty("scheduledAt").GetDateTimeOffset() == supplementAppointment);
+
         Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync(field + "/return-visit-suggestion")).StatusCode);
 
         // Returning to HQ is independent of the approval decision.
@@ -1280,6 +1284,18 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal("WAITING_SUPPLEMENT", waiting.GetProperty("status").GetString());
         Assert.Equal("APPROVED", waiting.GetProperty("reports")[0].GetProperty("status").GetString());
         Assert.Equal("waitingStock", waiting.GetProperty("supplementSchedule").GetProperty("status").GetString());
+        var pendingJob = await ReadAsync(await tech.GetAsync($"/api/installation-jobs/{jobId}"));
+        Assert.Equal("waitingStock", pendingJob.GetProperty("supplementStatus").GetString());
+        Assert.Equal("Hệ thống", pendingJob.GetProperty("progress").GetProperty("responsible").GetString());
+        var pendingRequestId = pendingJob.GetProperty("installationRequestId").GetInt32();
+        var requestList = await ReadAsync(await admin.GetAsync($"/api/admin/installation-requests?search={pendingRequestId}"));
+        Assert.Contains(requestList.GetProperty("items").EnumerateArray(), x =>
+            x.GetProperty("requestId").ValueKind == JsonValueKind.Number && x.GetProperty("requestId").GetInt32() == pendingRequestId &&
+            x.GetProperty("supplementStatus").GetString() == "waitingStock");
+        var adminTasks = await ReadAsync(await admin.GetAsync("/api/installation-jobs/pending-tasks?pageSize=100"));
+        Assert.DoesNotContain(adminTasks.GetProperty("items").EnumerateArray(), x =>
+            x.GetProperty("action").GetString() == "SCHEDULE" && x.GetProperty("jobId").GetInt32() == jobId);
+
         Assert.Equal(1, waiting.GetProperty("trips").GetArrayLength());
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(field + "/trip/schedule",
             new FieldSchedule(await Revision(), trip with { AppointmentAt = supplementAppointment }))).StatusCode);
@@ -3752,6 +3768,11 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.True(await FreeAsync(expectedReturn.AddDays(1), expectedReturn.AddDays(1).AddMinutes(10)));
         var calendar = await ReadAsync(await assigned.GetAsync($"/api/operations/calendar?from={Uri.EscapeDataString(earliest.ToString("O"))}&to={Uri.EscapeDataString(earliest.AddMinutes(5).ToString("O"))}"));
         Assert.Contains(calendar.GetProperty("installations").EnumerateArray(), x => x.GetProperty("id").GetInt32() == jobId);
+        Assert.Contains(calendar.GetProperty("fieldTrips").EnumerateArray(), x => x.GetProperty("id").GetInt32() == jobId &&
+            x.GetProperty("type").GetString() == "INSTALLATION");
+        Assert.DoesNotContain((await ReadAsync(await other.GetAsync($"/api/operations/calendar?from={Uri.EscapeDataString(earliest.ToString("O"))}&to={Uri.EscapeDataString(earliest.AddMinutes(5).ToString("O"))}")))
+            .GetProperty("fieldTrips").EnumerateArray(), x => x.GetProperty("id").GetInt32() == jobId && x.GetProperty("type").GetString() == "INSTALLATION");
+
         var (oldFarm, ownerBefore) = await SeedExistingFarmAsync();
         var (secondProposal, secondZone, _) = await SeedPaidAsync("owner@example.com", oldFarm, ownerBefore);
         var beforeOwnerMail = mailbox.Messages.Count(x => x.Recipient == "owner@example.com" && x.Subject == "Bổ sung thông tin bên thuê");

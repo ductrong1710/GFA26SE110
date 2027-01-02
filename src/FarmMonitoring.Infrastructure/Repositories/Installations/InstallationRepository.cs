@@ -62,7 +62,18 @@ public sealed partial class InstallationRepository(AppDbContext db) : IInstallat
                 x.Technician == null ? null : x.Technician.FullName,
                 x.Job != null ? x.Job.Status.CurrentStatus().ToString()
                     : x.Request.Status == InstallationRequestStatus.APPROVED && x.ContractPending ? "WAITING_CONTRACT_SIGNATURE" : null)).ToArrayAsync(ct);
-        return new(items, total, query.Page, query.PageSize);
+        var supplemental = await RequestSupplementStatesAsync(items.Where(x => x.JobStatus is "WAITING_SUPPLEMENT" or "REPORT_SUBMITTED")
+            .Select(x => x.Id).ToArray(), ct);
+        return new(items.Select(x => x with { SupplementStatus = supplemental.GetValueOrDefault(x.Id) }).ToArray(), total, query.Page, query.PageSize);
+    }
+
+    private async Task<Dictionary<int, string>> RequestSupplementStatesAsync(int[] requestIds, CancellationToken ct)
+    {
+        if (requestIds.Length == 0) return new();
+        var jobs = await db.InstallationJobs.AsNoTracking().Where(j => requestIds.Contains(j.InstallationRequestId))
+            .Select(j => new { j.Id, j.InstallationRequestId }).ToArrayAsync(ct);
+        var states = await InstallationJobRepository.SupplementStatesAsync(db, jobs.Select(j => j.Id).ToArray(), ct);
+        return jobs.Where(j => states.ContainsKey(j.Id)).ToDictionary(j => j.InstallationRequestId, j => states[j.Id]);
     }
     public Task<InstallationRequest?> GetAsync(int id, CancellationToken ct) => db.InstallationRequests.AsNoTracking()
         .Include(x => x.Farm).Include(x => x.Owner).Include(x => x.RentalSupplement).ThenInclude(x => x!.RentalZone)

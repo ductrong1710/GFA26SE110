@@ -42,7 +42,7 @@ public sealed partial class InstallationJobRepository
                     ReturnCondition = "waitingStock", ReturnReason = null }, TripJson);
                 job.Revision++;
                 await Mf01Journal.ContactAsync(db, "installation", id, job.Revision, previousTrip.Id, actor,
-                    pending.AppointmentAt, change, clock.GetUtcNow(), ct);
+                    pending.AppointmentAt, change, clock.GetUtcNow(), ct, awaitingStock: true);
                 await db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
                 return Mf01Calendar.View(revised, job.Revision);

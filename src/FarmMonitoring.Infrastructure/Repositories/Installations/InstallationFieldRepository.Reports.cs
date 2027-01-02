@@ -309,7 +309,7 @@ public sealed partial class InstallationFieldRepository
             var reportedDevices = useScope ? await EvaluateFieldResultsAsync(devices, attempt, ct) :
                 ReportDevices(devices, tests?.FirstOrDefault());
             var shortages = useScope && !complete
-                ? InstallationCompletionScope.CalculateShortages(requirements, reportedDevices) : null;
+                ? InstallationCompletionScope.CalculateShortages(requirements, reportedDevices, faults) : null;
             if (useScope && !complete && normalized.ProposedReturnVisitAt <= now)
                 throw new ValidationException("Giờ đề xuất quay lại phải còn ở tương lai.");
             InstallationTripPlan? returnPlan = null;

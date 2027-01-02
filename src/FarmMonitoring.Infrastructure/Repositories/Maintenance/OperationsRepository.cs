@@ -36,21 +36,27 @@ public sealed partial class OperationsRepository(AppDbContext db, TimeProvider c
             (x.TripEndAt ?? (x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2))) > from)
             .Select(x => new { x.Id, Type = "INSTALLATION", x.TechnicianId, x.ScheduledAt, x.TripStartAt, x.TripEndAt,
                 EndAt = x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2),
-                Status = x.Status.CurrentStatus().ToString(), x.InstallationRequest.FarmId, FarmName = x.InstallationRequest.Farm.Name, Address = x.InstallationRequest.ProposalId == null ? x.InstallationRequest.Farm.Description : x.InstallationRequest.Proposal.Survey.FarmLocation, Customer = x.InstallationRequest.ProposalId == null ? x.InstallationRequest.Owner.FullName : x.InstallationRequest.Proposal.Consultation.CustomerName, Phone = x.InstallationRequest.ProposalId == null ? null : x.InstallationRequest.Proposal.Consultation.Phone, x.Revision }).ToArrayAsync(ct);
+                Status = x.Status.CurrentStatus().ToString(), x.InstallationRequest.FarmId, FarmName = x.InstallationRequest.Farm.Name, Address = x.InstallationRequest.ProposalId == null ? x.InstallationRequest.Farm.Description : x.InstallationRequest.Proposal.Survey.FarmLocation, Customer = x.InstallationRequest.ProposalId == null ? x.InstallationRequest.Owner.FullName : x.InstallationRequest.Proposal.Consultation.CustomerName, Phone = x.InstallationRequest.ProposalId == null ? null : x.InstallationRequest.Proposal.Consultation.Phone, x.Revision,
+                HasFieldTrip = x.TripPlanJson != null || db.Set<InstallationTrip>().Any(t => t.JobId == x.Id) }).ToArrayAsync(ct);
         var periodStart = from;
         var services = await (from x in TechnicianCalendar.ReservedServices(db, now).AsNoTracking()
             where (!technicianId.HasValue || x.TechnicianId == technicianId) && (x.DepartureAt ?? x.ScheduledAt) < to &&
-                (x.DepartureAt.HasValue || x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2)) > periodStart
+                ((x.DepartureAt.HasValue || x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2)) > periodStart ||
+                    x.Status == ServiceJobStatus.RETURNING_TO_HQ && now >= periodStart)
             join contract in db.RentalContracts on
                 (x.RentalDeviceAssignmentId != null ? x.RentalDeviceAssignment!.ContractId : x.Incident!.ElectronicRental!.RentalContractId) equals (int?)contract.Id
             let request = contract.InstallationJob.InstallationRequest
             select new { x.Id, Type = x.Type.ToString(), x.TechnicianId, x.ScheduledAt, TripStartAt = x.DepartureAt,
                 EndAt = x.DepartureAt.HasValue || x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2),
+                CalendarEndAt = x.Status == ServiceJobStatus.RETURNING_TO_HQ && x.ScheduledEndAt < now ? now :
+                    (x.DepartureAt.HasValue || x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2)),
+                OverdueReturn = x.Status == ServiceJobStatus.RETURNING_TO_HQ && x.ScheduledEndAt < now,
                 Status = x.Status.ToString(), contract.FarmId, FarmName = request.Farm.Name,
                 Address = request.ProposalId == null ? request.Farm.Description : request.Proposal.Survey.FarmLocation,
                 Customer = request.ProposalId == null ? request.Owner.FullName : request.Proposal.Consultation.CustomerName,
                 Phone = request.ProposalId == null ? null : request.Proposal.Consultation.Phone, x.Revision }).ToArrayAsync(ct);
-        return new { From = from, To = to, TravelBufferMinutes = 30, Installations = installations, Services = services };
+        var fieldTrips = await FieldCalendarAsync(technicianId, from, to, now, ct);
+        return new { From = from, To = to, TravelBufferMinutes = 30, Installations = installations, Services = services, FieldTrips = fieldTrips };
     }
     public async Task<object> AvailableAsync(int actor, DateTimeOffset from, DateTimeOffset to, string? excludeType, int? excludeId, CancellationToken ct,
         bool installationTrip = false, DateTimeOffset? fieldAppointment = null)

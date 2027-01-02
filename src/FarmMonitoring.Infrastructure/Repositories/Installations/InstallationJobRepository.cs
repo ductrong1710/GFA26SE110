@@ -94,7 +94,9 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
                 x.InstallationRequest.Farm.Name, db.Set<RentalZoneExpansion>()
                     .Where(e => e.ProposalId == x.InstallationRequest.ProposalId && x.InstallationRequest.ProposalId != null)
                     .Select(e => (int?)e.Id).FirstOrDefault())).ToArrayAsync(ct);
-        return new(items, count, query.Page, query.PageSize);
+        var pending = await SupplementStatesAsync(db, items.Where(x => x.Status is "WAITING_SUPPLEMENT" or "REPORT_SUBMITTED")
+            .Select(x => x.Id).ToArray(), ct);
+        return new(items.Select(x => x with { SupplementStatus = pending.GetValueOrDefault(x.Id) }).ToArray(), count, query.Page, query.PageSize);
     }
     public async Task<PagedResult<TechnicianOption>> TechniciansAsync(int actorId, PageQuery query, CancellationToken ct)
     {
@@ -133,6 +135,7 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
         var supplementPending = row.Status == InstallationJobStatus.WAITING_SUPPLEMENT ||
             row.Status == InstallationJobStatus.REPORT_SUBMITTED && await db.InstallationReports.AnyAsync(r =>
                 r.JobId == id && r.Approved == null && r.FieldComplete == false, ct);
+        var supplementStatus = supplementPending ? (await SupplementStatesAsync(db, [id], ct)).GetValueOrDefault(id) : null;
         var supplementEventId = managesJob && supplementPending
             ? await Mf01Journal.Events(db, "installation", id).Where(e => e.Source == null)
                 .MaxAsync(e => (long?)e.Id, ct) ?? 0 : 0;
@@ -144,8 +147,24 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
             row.ScheduledEndAt > row.ScheduledAt ? row.ScheduledEndAt : row.ScheduledAt.AddHours(2),
             row.AcceptanceDeadlineAt, proposal?.RequestedInstallationAt, survey,
             row.TripPlanJson is { } plan ? JsonSerializer.Deserialize<InstallationTripPlan>(plan, TripJson) : null, technicianName, customerAcceptance,
-            row.AcceptanceDeadlineAt is not null && managesJob ? await ProgressAsync(row, ct) : null,
-            visits, supplementPending, supplementEventId);
+            row.AcceptanceDeadlineAt is not null && managesJob ? await ProgressAsync(row, supplementStatus, ct) : null,
+            visits, supplementPending, supplementEventId) { SupplementStatus = supplementStatus };
+    }
+
+    internal static async Task<Dictionary<int, string>> SupplementStatesAsync(AppDbContext db, int[] jobIds, CancellationToken ct)
+    {
+        if (jobIds.Length == 0) return new();
+        var reports = await db.InstallationReports.AsNoTracking().Where(r => jobIds.Contains(r.JobId) &&
+            r.FieldComplete == false && r.Approved != false && r.FieldSnapshotJson != null &&
+            !db.InstallationReports.Any(later => later.JobId == r.JobId && later.Revision > r.Revision))
+            .Select(r => new { r.JobId, r.FieldSnapshotJson }).ToArrayAsync(ct);
+        var result = new Dictionary<int, string>();
+        foreach (var report in reports)
+        {
+            var snapshot = JsonSerializer.Deserialize<InstallationFieldRepository.ReportSnapshot>(report.FieldSnapshotJson!, TripJson);
+            if (snapshot?.ReturnPlan != null) result[report.JobId] = snapshot.ReturnCondition ?? "pendingReview";
+        }
+        return result;
     }
 
     public async Task<InstallationTripPlan> PreviewTripAsync(int requestId, int actorId, InstallationTripRequest request, CancellationToken ct)

@@ -66,10 +66,13 @@ public sealed partial class InstallationRepository
         var total = await rows.CountAsync(ct);
         var items = await rows.OrderByDescending(x => x.SortAt).ThenByDescending(x => x.RequestId).ThenByDescending(x => x.ProposalId)
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToArrayAsync(ct);
+        var supplemental = await RequestSupplementStatesAsync(items.Where(x => x.RequestId != null &&
+            x.JobStatus is InstallationJobStatus.WAITING_SUPPLEMENT or InstallationJobStatus.REPORT_SUBMITTED)
+            .Select(x => x.RequestId!.Value).ToArray(), ct);
         return new(items.Select(x => new AdminInstallationRequestRow(x.RequestId, x.ProposalId, x.CustomerName, x.FarmName,
             x.TechnicianName, x.RequestedInstallationAt, x.Status?.ToString() ?? "WAITING_CONFIRMATION",
             x.Status == InstallationRequestStatus.RETURNED ? null :
-                x.JobStatus?.CurrentStatus().ToString() ?? (x.WaitingSignature ? "WAITING_CONTRACT_SIGNATURE" : null), x.ExpansionId)).ToArray(),
+                x.JobStatus?.CurrentStatus().ToString() ?? (x.WaitingSignature ? "WAITING_CONTRACT_SIGNATURE" : null), x.ExpansionId) { SupplementStatus = x.RequestId is int requestId ? supplemental.GetValueOrDefault(requestId) : null }).ToArray(),
             total, query.Page, query.PageSize);
     }
 

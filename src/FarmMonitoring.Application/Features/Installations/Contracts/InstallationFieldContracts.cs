@@ -39,7 +39,8 @@ public sealed record FieldDevice(int SerialId, int? LineId, int? ZoneId, int Typ
 public sealed record FieldZone(int Id, string Name, string? Crop, BoundaryPolygon? Boundary, decimal? DeclaredAreaHa = null, double? SurveyAreaM2 = null, double? ActualAreaM2 = null);
 public sealed record FieldRequirement(int LineId, int? ZoneId, int Quantity, string Name, string? Sku,
     string EquipmentScope = "ZONE", int TypeId = 0);
-public sealed record FieldShortage(int LineId, int? ZoneId, int TypeId, string Name, string? Sku, int Required, int Passed, int Missing);
+public sealed record FieldShortage(int LineId, int? ZoneId, int TypeId, string Name, string? Sku, int Required, int Passed, int Missing,
+    int? Retained = null, int? ReplacementRequired = null);
 public sealed record FieldFaultView(int SerialId, int LineId, string Serial, string? ReplacementSerial, string Reason, DateTimeOffset CreatedAt,
     EvidenceImageData[]? Images, int TypeId, string? Sku, bool NeedsReceipt, bool Requested, bool Reserved,
     int? ZoneId = null, int? ReportedByUserId = null, string? Name = null, bool HasImage = false);
