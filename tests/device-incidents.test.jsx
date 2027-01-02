@@ -38,7 +38,7 @@ function farmCatalog(items) {
   return vi.spyOn(api, 'get').mockImplementation(async path => ({ items: path === '/api/farms' ? items : [], pagination: { totalPages: 1 } }))
 }
 function changeSource(value) {
-  fireEvent.change(screen.getByLabelText('Cách báo sự cố'), { target: { value } })
+  fireEvent.click(screen.getByRole('button', { name: value === 'farm' ? 'Theo nông trại' : 'Theo thiết bị' }))
 }
 it('loads active farms on demand and reports without a rental contract', async () => {
   const get = farmCatalog([activeFarm, { id: 9, name: 'Inactive farm', isActive: false }])
@@ -115,7 +115,8 @@ it('selects the only contract but resets the device and keeps the description af
   fireEvent.change(screen.getByLabelText('Nông trại'), { target: { value: '8' } })
   changeSource('device')
   await screen.findByRole('option', { name: /SN-42/ })
-  expect(screen.getByLabelText('Hợp đồng thuê').value).toBe('6')
+  expect(screen.queryByLabelText('Hợp đồng thuê')).toBeNull()
+  expect(screen.getByText(/Hợp đồng #6/)).toBeTruthy()
   expect(screen.getByLabelText('Thiết bị được giao').value).toBe('')
   expect(screen.queryByText('Hợp đồng tiếp theo')).toBeNull()
   expect(screen.getByLabelText('Mô tả sự cố').value).toBe('No signal')
@@ -199,9 +200,10 @@ it.each([
 })
 
 async function fill() {
-  await screen.findByRole('option', { name: /Hợp đồng #6/ })
+  await screen.findByText(/Hợp đồng #6/)
   expect(screen.queryByRole('option', { name: /Hợp đồng #7/ })).toBeNull()
-  fireEvent.change(screen.getByLabelText('Hợp đồng thuê'), { target: { value: '6' } })
+  const contract = screen.queryByLabelText('Hợp đồng thuê')
+  if (contract) fireEvent.change(contract, { target: { value: '6' } })
   await screen.findByRole('option', { name: /SN-42/ })
   expect(screen.queryByRole('option', { name: /RETURNED/ })).toBeNull()
   fireEvent.change(screen.getByLabelText('Thiết bị được giao'), { target: { value: '44' } })
