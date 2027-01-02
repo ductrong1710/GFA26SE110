@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import InstallationReportForm from '../src/features/installations/components/InstallationReportForm'
 import { api } from '../src/shared/api'
 
@@ -49,10 +50,11 @@ it('uses the existing reschedule API only after checking the new appointment and
     workStartAt: '2027-01-11T01:00:00Z', expectedReturnAt: '2027-01-11T10:00:00Z',
   })
   const saved = vi.fn()
-  render(<SupplementSchedule job={{ id: 3, supplementScheduleEventId: 7 }} view={{
+  render(<MemoryRouter><SupplementSchedule job={{ id: 3, supplementScheduleEventId: 7 }} view={{
     canWork: true, revision: 5,
     supplementSchedule: { status: 'needsScheduling', reason: 'Lịch đã quá hạn', proposedReturnVisitAt: '2027-01-10T02:00:00Z' },
-  }} onSaved={saved} />)
+  }} onSaved={saved} /></MemoryRouter>)
+  expect(screen.getByRole('link', { name: 'Xem lịch công tác' }).getAttribute('href')).toBe('/app/technician-calendar')
   fireEvent.change(screen.getByLabelText('Giờ hẹn mới'), { target: { value: '2027-01-11T09:00' } })
   fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra lịch' }))
   const confirm = await screen.findByRole('button', { name: 'Xác nhận lịch mới' })

@@ -115,7 +115,7 @@ export async function verifyInstallationReturnVisit({ api, request, data, read, 
   const shortage = saved.shortages.filter(row => row.missing > 0)
   expect(shortage).toHaveLength(1)
   const line = shortage[0]
-  expect(line).toMatchObject({ lineId: original(stillMissing.serialId).lineId, passed: 1, missing: 1 })
+  expect(line).toMatchObject({ lineId: original(stillMissing.serialId).lineId, passed: 1, missing: 1, retained: 1, replacementRequired: 1 })
   const schedule = { officeCode, appointmentAt: originalAt, preparationMinutes: 20, installationMinutes: 35 }
   const attemptSchedule = async trip => request.post(api + '/api' + field + '/trip/schedule',
     { headers: auth(adminAccount), data: { expectedRevision: await revision(), trip } })

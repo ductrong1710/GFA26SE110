@@ -17,7 +17,10 @@ export function FaultDeviceCards({ devices, path, onFault }) {
 export function ShortageList({ rows, zones }) {
   return <details open><summary>Đối chiếu thiết bị theo phương án</summary>
     <ul>{rows.map(row => <li key={row.lineId}>{zones.find(zone => zone.id === row.zoneId)?.name ?? 'Dùng chung cấp nông trại'}
-      {' · '}{row.name} · SKU {row.sku ?? '—'} · Đạt {row.passed}/{row.required} · Còn thiếu {row.missing}</li>)}</ul>
+      {' · '}{row.name} · SKU {row.sku ?? '—'} · Kiểm thử đạt {row.passed}/{row.required}
+      {row.retained != null && <> · Đã lắp và giữ lại {row.retained}/{row.required}</>}
+      {' · Cần cấp bổ sung '}{row.missing}
+      {row.replacementRequired != null && <> (Thay thiết bị lỗi: {row.replacementRequired}; chưa lắp: {Math.max(0, row.missing - row.replacementRequired)})</>}</li>)}</ul>
   </details>
 }
 

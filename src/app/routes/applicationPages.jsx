@@ -49,6 +49,7 @@ const SyncPage = lazy(() => import('../../features/monitoring/pages/SyncPage'))
 const SettingsPage = lazy(() => import('../../features/settings/pages/SettingsPage'))
 const InventoryPage = lazy(() => import('../../features/inventory/pages/InventoryPage'))
 
+const TechnicianCalendarPage = lazy(() => import('../../features/installations/pages/TechnicianCalendarPage'))
 const SiteVisitCalendarPage = lazy(() => import('../../features/consultations/pages/SiteVisitCalendarPage'))
 const InstallationAcceptancePage = lazy(() => import('../../features/installations/pages/InstallationAcceptancePage'))
 const InstallationReportsAdminPage = lazy(() => import('../../features/installations/pages/InstallationAdminPages').then(module => ({ default: module.InstallationReportsAdminPage })))
@@ -83,6 +84,7 @@ const applicationPages = {
   'installation-acceptances': <InstallationAcceptanceAdminListPage />,
   'installation-acceptances/:jobId': <InstallationAcceptancePage adminList />,
   'installation-requests/proposals/:proposalId': <PaidInstallationRequestPage />,
+  'technician-calendar': <TechnicianCalendarPage />,
   'site-visit-calendar': <SiteVisitCalendarPage />,
   'crop-seasons': <CropSeasonsPage />,
   'crop-support': <CropSupportPage />,

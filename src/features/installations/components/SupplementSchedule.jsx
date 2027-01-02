@@ -1,16 +1,11 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../../../shared/api'
 import { SectionCard } from '../../../shared/ui'
 import { displayVietnameseTime, parseVietnamDateTime } from '../../../shared/utils/display'
 import { button, primary } from '../constants/fieldWork'
 
-const labels = {
-  pendingReview: 'Lịch dự kiến chờ duyệt báo cáo',
-  waitingReturn: 'Chờ xác nhận về trụ sở',
-  waitingStock: 'Chờ bổ sung thiết bị',
-  needsScheduling: 'Chờ hẹn lại',
-  confirmed: 'Đã chốt lịch mới',
-}
+import { supplementLabels as labels } from '../utils/supplementStatus'
 
 export default function SupplementSchedule({ job, view, onSaved }) {
   const schedule = view.supplementSchedule
@@ -48,6 +43,7 @@ export default function SupplementSchedule({ job, view, onSaved }) {
     {schedule.status === 'waitingStock' && <p>Khi kho đủ thiết bị, hệ thống sẽ tự động kiểm tra lại lịch và cấp phát nếu hợp lệ. Không cần duyệt lại báo cáo.</p>}
     {schedule.status === 'waitingReturn' && <p>Không cần đợi Admin duyệt báo cáo để xác nhận đã về trụ sở.</p>}
     {schedule.status === 'needsScheduling' && view.canWork && <form className="management-form" onSubmit={e => { e.preventDefault(); if (plan && agreed) update(false) }}>
+      <Link className={button} to="/app/technician-calendar">Xem lịch công tác</Link>
       <label>Giờ hẹn mới<input type="datetime-local" required value={date} onChange={e => { setDate(e.target.value); setPlan(null); setAgreed(false) }} /></label>
       <button className={button} type="button" disabled={!date || busy} onClick={() => update(true)}>Kiểm tra lịch</button>
       {plan && <>

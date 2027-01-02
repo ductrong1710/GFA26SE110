@@ -1,3 +1,4 @@
+import { supplementLabels, isSupplementPending } from '../utils/supplementStatus'
 import DetailAction from '../../../shared/ui/DetailAction'
 import Reschedule from '../../mf01/Reschedule'
 import { ScheduleBadge, ScheduleQueue, Reassign, SchedulePanel } from '../../mf01/Schedule'
@@ -32,20 +33,20 @@ const assignmentActions = { ASSIGNED: 'Đã phân công', REASSIGNED: 'Đã phâ
   DECLINED: 'Đã từ chối', ACCEPTANCE_EXPIRED: 'Quá hạn tiếp nhận' }
 
 const labels = { ...acceptanceLabels, STOCK_REVIEW: 'Chờ duyệt xuất kho', READY_TO_TRAVEL: 'Sẵn sàng di chuyển',
-  TRAVELING: 'Đang di chuyển', AT_FARM: 'Đã đến trang trại', WAITING_SUPPLEMENT: 'Chờ bổ sung thiết bị',
+  TRAVELING: 'Đang di chuyển', AT_FARM: 'Đã đến trang trại', WAITING_SUPPLEMENT: 'Đang xử lý lắp đặt bổ sung',
   AWAITING_CUSTOMER_ACCEPTANCE: 'Chờ khách hàng nghiệm thu',
   AWAITING_ACCEPTANCE_RESOLUTION: 'Chờ xử lý phản ánh nghiệm thu',
   AWAITING_CONTRACT_CONFIRMATION: 'Chờ xác nhận hợp đồng',
   AWAITING_RENTAL_BALANCE: 'Đã nghiệm thu lắp đặt',
   ASSIGNED: 'Đã phân công', IN_PROGRESS: 'Đang lắp đặt', REPORT_SUBMITTED: 'Đã gửi báo cáo',
   OWNER_CONFIRMED: 'Khách hàng đã xác nhận', APPROVED: 'Đã nghiệm thu', REWORK: 'Cần chỉnh sửa' }
-function JobStatus({ status }) {
+function JobStatus({ status, supplementStatus, owner = false }) {
   const tone = ['APPROVED', 'AWAITING_RENTAL_BALANCE', 'OWNER_CONFIRMED'].includes(status) ? 'success'
     : ['DECLINED', 'ACCEPTANCE_EXPIRED', 'REWORK', 'AWAITING_ACCEPTANCE_RESOLUTION'].includes(status) ? 'danger'
     : ['PENDING_ACCEPTANCE', 'ACCEPTED', 'STOCK_REVIEW', 'WAITING_SUPPLEMENT', 'REPORT_SUBMITTED',
       'AWAITING_CUSTOMER_ACCEPTANCE', 'AWAITING_CONTRACT_CONFIRMATION'].includes(status) ? 'warning'
     : 'info'
-  return <StatusBadge status={status} label={labels[status]} tone={tone} />
+  return <StatusBadge status={status} label={owner && supplementStatus && supplementStatus !== 'confirmed' ? 'Đang sắp xếp lịch mới' : supplementLabels[supplementStatus] ?? labels[status]} tone={tone} />
 }
 
 const jobGroups = { IN_FLIGHT: 'Đang thực hiện', NEEDS_ACTION: 'Cần xử lý', HANDED_OFF: 'Đã chuyển bước' }
@@ -84,6 +85,8 @@ function InstallationProgress({ current, viewing, onSelect }) {
 export default function InstallationJobsPage() {
   const { activeRole } = useAuth()
   const admin = activeRole === ROLES.ADMINISTRATOR
+  const technician = activeRole === ROLES.TECHNICIAN
+  const owner = activeRole === ROLES.FARM_OWNER
   const [params, setParams] = useSearchParams()
   const raw = Number(params.get('page'))
   const page = Number.isInteger(raw) && raw > 0 && raw <= 21474836 ? raw : 1
@@ -97,6 +100,7 @@ export default function InstallationJobsPage() {
   const pagination = query.data?.pagination
   return <>
     <PageHeader title="Công việc lắp đặt" />
+    {technician && <div className="app-ui-actions"><Link className="app-ui-button" to="/app/technician-calendar">Lịch công tác</Link></div>}
     {admin && <InstallationQueue />}
     <ScheduleQueue kind="installation" rows={query.data?.items} reload={query.reload}>
     <FilterBar key={search} label="Tìm nhiệm vụ lắp đặt" onSubmit={event =>
@@ -113,8 +117,8 @@ export default function InstallationJobsPage() {
       rows={query.data?.items ?? []} columns={[
         { key: 'id', header: 'Mã nhiệm vụ', render: value => '#' + value },
         { key: 'customerName', header: 'Khách hàng' }, { key: 'farmName', header: 'Trang trại', render: (value, row) => row.zoneExpansionId ? <>{value}<br /><small>Thuê cho khu vực mới</small></> : value },
-        { key: 'scheduledAt', header: 'Lịch lắp đặt', render: displayVietnameseTime },
-        { key: 'status', header: 'Trạng thái', render: value => <JobStatus status={value} /> },
+        { key: 'scheduledAt', header: 'Lịch lắp đặt', render: (value, row) => isSupplementPending(row) ? 'Đang sắp xếp lịch mới' : displayVietnameseTime(value) },
+        { key: 'status', header: 'Trạng thái', render: (value, row) => <JobStatus status={value} supplementStatus={row.supplementStatus} owner={owner} /> },
         { key: 'schedule', header: 'Tình trạng lịch', render: s => <ScheduleBadge schedule={s} /> },
         { key: 'action', header: 'Thao tác', render: (_, row) => <div className="mf-actions"><DetailAction
           to={jobRoute + '/' + row.id + (params.size ? '?' + params : '')} /><Reassign schedule={row.schedule} reload={query.reload} /></div> },
@@ -238,8 +242,8 @@ function InstallationJobDetail({ jobId }) {
         <div><p>Công việc lắp đặt #{selected.id}</p><h1>{farm}</h1></div>
         <div><p>Khách hàng</p><strong>{selected.survey?.customerName || 'Chưa cung cấp'}</strong></div>
         <div><p>Kỹ thuật viên</p><strong>{technician}</strong></div>
-        <div><p>Lịch lắp đặt</p><strong>{displayVietnameseTime(selected.scheduledAt)}</strong></div>
-        <JobStatus status={selected.status} />
+        <div><p>Lịch lắp đặt</p><strong>{isSupplementPending(selected) ? 'Đang sắp xếp lịch mới' : displayVietnameseTime(selected.scheduledAt)}</strong></div>
+        <JobStatus status={selected.status} supplementStatus={selected.supplementStatus} owner={owner} />
       </header>}
       {!selected && <PageHeader title="Chi tiết công việc lắp đặt" />}
       {query.loading ? <div role="status" aria-label="Đang tải nhiệm vụ"><Skeleton active /></div>

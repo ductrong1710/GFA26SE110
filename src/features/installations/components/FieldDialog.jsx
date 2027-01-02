@@ -231,6 +231,7 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
         <p>{view.canComplete ? 'Kết quả: Lắp đặt hoàn thành' : 'Kết quả: Lắp đặt chưa hoàn thành'}</p>
         {!view.canComplete && <label>Lịch quay lại dự kiến<input type="datetime-local" required value={date} onChange={e => setDate(e.target.value)} /></label>}
         {!view.canComplete && view.supportsAutomaticSupplement && <>
+          <p>Kiểm tra kết nối và thiết bị tại hiện trường. Nếu xác định thiết bị hỏng không khắc phục được, hãy báo lỗi đúng số sê-ri ở mục Thiết bị hoặc Kiểm thử để yêu cầu thay thế. Thiết bị đã lắp nhưng chưa đạt kiểm thử không tự động được cấp thêm.</p>
           <label>Thời gian chuẩn bị (phút)<input type="number" min="0" required value={returnPreparationMinutes} onChange={e => setReturnPreparationMinutes(e.target.value)} /></label>
           <label>Thời gian lắp đặt dự kiến (phút)<input type="number" min="1" required value={returnInstallationMinutes} onChange={e => setReturnInstallationMinutes(e.target.value)} /></label>
           {returnPreview.loading && validReturn && <p role="status">Đang kiểm tra lịch công tác…</p>}
