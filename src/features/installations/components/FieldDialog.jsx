@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { parseVietnamDateTime, vietnamDateTimeInput } from '../../../shared/utils/display'
+import { api } from '../../../shared/api'
+import { useApiQuery } from '../../../shared/hooks/useApiQuery'
+import { displayVietnameseTime, parseVietnamDateTime, vietnamDateTimeInput } from '../../../shared/utils/display'
 import { loadPlacementDraft, savePlacementDraft } from '../utils/installationPlacementDraft'
 import EvidenceImages from '../../../shared/components/EvidenceImages'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
@@ -26,7 +28,7 @@ function ArrivalUploadIcon() {
   </span>
 }
 
-export function FieldDialog({ dialog, view, change, close, pending, error, inline = false, draftKey }) {
+export function FieldDialog({ dialog, view, change, close, pending, error, inline = false, draftKey, jobId }) {
   const { type, data } = dialog
   const [placementDraft] = useState(() => draftKey ? loadPlacementDraft(draftKey) : null)
   const [placementRevision] = useState(placementDraft?.revision ?? view.revision)
@@ -36,6 +38,17 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
   const [reason, setReason] = useState(draft?.reason ?? '')
   const [notes, setNotes] = useState(placementDraft?.notes ?? draft?.notes ?? data?.notes ?? '')
   const [date, setDate] = useState(vietnamDateTimeInput(draft?.proposedReturnVisitAt))
+  const [returnPreparationMinutes, setReturnPreparationMinutes] = useState(draft?.returnPreparationMinutes ?? view.trips?.at(-1)?.plan?.preparationMinutes ?? '')
+  const [returnInstallationMinutes, setReturnInstallationMinutes] = useState(draft?.returnInstallationMinutes ?? view.trips?.at(-1)?.plan?.installationMinutes ?? '')
+  const autoSupplement = type === 'report' && !view.canComplete && view.supportsAutomaticSupplement && jobId != null
+  const validReturn = Boolean(date && Number.isFinite(+parseVietnamDateTime(date)) &&
+    returnPreparationMinutes !== '' && Number(returnPreparationMinutes) >= 0 &&
+    returnInstallationMinutes !== '' && Number(returnInstallationMinutes) > 0)
+  const returnPreview = useApiQuery(`return-plan:${jobId}:${view.revision}:${date}:${returnPreparationMinutes}:${returnInstallationMinutes}`,
+    signal => api.request('/api/installation-jobs/' + jobId + '/field-work/return-visit-preview', {
+      method: 'POST', signal, retry: false, body: { appointmentAt: parseVietnamDateTime(date).toISOString(),
+        preparationMinutes: Number(returnPreparationMinutes), installationMinutes: Number(returnInstallationMinutes) },
+    }), Boolean(autoSupplement && validReturn))
   const [cropActions, setCropActions] = useState(() => Object.fromEntries(
     (draft?.cropActions ?? []).map(item => [item.setupId, item])))
   const [preview, setPreview] = useState(false)
@@ -104,6 +117,10 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
   const reportBody = () => ({ complete: view.canComplete, notes, reason,
     images: images.map(({ contentType, dataBase64 }) => ({ contentType, dataBase64 })),
     proposedReturnVisitAt: date && Number.isFinite(+parseVietnamDateTime(date)) ? parseVietnamDateTime(date).toISOString() : null,
+    ...(view.supportsAutomaticSupplement && !view.canComplete ? {
+      returnPreparationMinutes: returnPreparationMinutes === '' ? null : Number(returnPreparationMinutes),
+      returnInstallationMinutes: returnInstallationMinutes === '' ? null : Number(returnInstallationMinutes),
+    } : {}),
     cropActions: requirements.filter(item => cropActions[item.setupId]?.note?.trim()).map(item => {
       const entry = cropActions[item.setupId]
       return { setupId: item.setupId, note: entry.note.trim(),
@@ -213,6 +230,15 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
         {requirements.length > 0 && !view.canComplete && <p>Lưu nháp để kiểm tra kết quả trên từng thiết bị.</p>}
         <p>{view.canComplete ? 'Kết quả: Lắp đặt hoàn thành' : 'Kết quả: Lắp đặt chưa hoàn thành'}</p>
         {!view.canComplete && <label>Lịch quay lại dự kiến<input type="datetime-local" required value={date} onChange={e => setDate(e.target.value)} /></label>}
+        {!view.canComplete && view.supportsAutomaticSupplement && <>
+          <p>Kiểm tra kết nối và thiết bị tại hiện trường. Nếu xác định thiết bị hỏng không khắc phục được, hãy báo lỗi đúng số sê-ri ở mục Thiết bị hoặc Kiểm thử để yêu cầu thay thế. Thiết bị đã lắp nhưng chưa đạt kiểm thử không tự động được cấp thêm.</p>
+          <label>Thời gian chuẩn bị (phút)<input type="number" min="0" required value={returnPreparationMinutes} onChange={e => setReturnPreparationMinutes(e.target.value)} /></label>
+          <label>Thời gian lắp đặt dự kiến (phút)<input type="number" min="1" required value={returnInstallationMinutes} onChange={e => setReturnInstallationMinutes(e.target.value)} /></label>
+          {returnPreview.loading && validReturn && <p role="status">Đang kiểm tra lịch công tác…</p>}
+          {returnPreview.error && <p role="alert">{returnPreview.error.message}</p>}
+          {returnPreview.data && <p>Chuẩn bị: {displayVietnameseTime(returnPreview.data.earliestDepartureAt)} · Về dự kiến: {displayVietnameseTime(returnPreview.data.expectedReturnAt)}</p>}
+          <p>Hệ thống kiểm tra lịch công tác khi gửi báo cáo. Lịch chỉ chính thức sau khi báo cáo được duyệt, đã về trụ sở và đủ thiết bị.</p>
+        </>}
         <button className={button} type="button" onClick={() => setPreview(value => !value)}>{preview ? 'Ẩn bản xem trước' : 'Xem trước báo cáo'}</button>
         {preview && <>{view.surveyGeometry && <InstallationBoundarySummary survey={view.surveyGeometry}
           geometry={view.actualGeometry} devices={view.devices} />}<DeviceGroups {...view} /><FaultList faults={view.faults} /><SpareSummary devices={view.devices} /></>}
@@ -233,7 +259,7 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
           onClick={() => change('/reports/draft', reportBody(), 'PUT')}>Lưu nháp</button>}
         <button className={primary} disabled={pending || readingImages || type === 'setup' && !readySetup ||
           type === 'fault' && (!reason.trim() || replacement && !selectedSpare) ||
-          ['arrive', 'report'].includes(type) && !images.length}>{type === 'report' ? 'Gửi báo cáo' :
+          ['arrive', 'report'].includes(type) && !images.length || autoSupplement && (!validReturn || returnPreview.loading || !returnPreview.data || !!returnPreview.error)}>{type === 'report' ? 'Gửi báo cáo' :
             sensorFault && replacement ? 'Báo lỗi và thay cảm biến' : 'Xác nhận'}</button>
       </div>
     </form>

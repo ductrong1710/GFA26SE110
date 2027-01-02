@@ -43,6 +43,7 @@ export const appRoutes = [
   { path: 'my-consultations', title: 'Lịch sử tư vấn', permissions: [P.CONSULTATIONS_OWN] },
   { path: 'my-consultations/new', title: 'Tạo yêu cầu tư vấn cho vườn mới', permissions: [P.CONSULTATIONS_OWN] },
   { path: 'my-consultations/:id', title: 'Chi tiết yêu cầu tư vấn', permissions: [P.CONSULTATIONS_OWN] },
+  { path: 'technician-calendar', title: 'Lịch công tác', permissions: [P.INSTALLATIONS_WORK] },
   { path: 'site-visit-calendar', title: 'Lịch công tác', permissions: [P.SITE_VISIT_CALENDAR] },
   { path: 'payments', title: 'Quản lý thanh toán', permissions: [P.USERS_MANAGE] },
   { path: 'payments/site-visits/:consultationId/:orderCode', title: 'Chi tiết thanh toán phí tư vấn', permissions: [P.USERS_MANAGE] },

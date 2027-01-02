@@ -18,7 +18,7 @@ const columns = [
     <strong>{title}</strong>{row.context && <small>{row.context}</small>}
   </Link> },
   { key: 'at', header: 'Thời gian', render: (at, row) => <>
-    {row.uav && <small>Giờ mong muốn</small>}{displayVietnameseTime(at)}
+    {row.uav && <small>Giờ mong muốn</small>}{row.supplementPending ? 'Đang sắp xếp lịch mới' : displayVietnameseTime(at)}
     {row.due && <small className="tech-deadline">Phản hồi trước {row.due}</small>}
   </> },
   { key: 'status', header: 'Trạng thái', render: (status, row) => <div className="tech-status">

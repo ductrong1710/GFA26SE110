@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import SnapshotOverview from './SnapshotOverview'
 import Icon from '../../../shared/components/Icon'
 import { reportView } from '../utils/installationReadings'
@@ -15,23 +16,46 @@ import { TripProgress } from './TripProgress.jsx'
 import { DeviceGroups, SpareSummary } from './InstallationDeviceGroups.jsx'
 import { ShortageList, FaultList } from './FieldFaults.jsx'
 
+const reportSections = [['reports', 'Báo cáo'], ['progress', 'Tiến độ'], ['devices', 'Thiết bị'], ['tests', 'Kết quả kiểm thử']]
+
 export function ReportVersionList({ rows, trips, action }) {
-  return <ul className="report-versions">
-    {rows.map(row => <li key={row.id}>
-      <div className="report-version-info">
-        <Icon name="report" size={22} />
-        <div><strong>Phiên bản {row.revision}</strong>
-          <p>{trips && 'Chuyến ' + (trips.find(item => item.id === row.tripId)?.number ?? '—') + ' · '}{time(row.createdAt)}</p>
+  const ordered = [...rows].sort((a, b) => b.revision - a.revision)
+  return <ul className="report-versions" aria-label="Lịch sử báo cáo">
+    {ordered.map((row, index) => {
+      const tripNumber = trips?.find(item => item.id === row.tripId)?.number
+      return <li key={row.id}>
+        <div className="report-version-info">
+          <Icon name="report" size={22} />
+          <div><strong>Phiên bản {row.revision}</strong>{index === 0 && <small className="report-version-latest">Mới nhất</small>}
+            <p>{tripNumber != null && <><b>Chuyến {tripNumber}</b> · </>}{time(row.createdAt)}</p>
+          </div>
         </div>
-      </div>
-      <div className="report-version-state">
-        <span>{row.complete ? 'Hoàn thành' : 'Chưa hoàn thành'}</span>
-        <strong data-status={row.status}>{reportStatus[row.status]}</strong>
-      </div>
-      <div className="report-version-action">{action(row)}</div>
-      {row.reviewNote && <p>{row.reviewNote}</p>}
-    </li>)}
+        <div className="report-version-state">
+          <span data-complete={row.complete}>{row.complete ? 'Hoàn thành' : 'Chưa hoàn thành'}</span>
+          <strong data-status={row.status}>{reportStatus[row.status]}</strong>
+        </div>
+        <div className="report-version-action">{action(row)}</div>
+        {row.reviewNote && <p className="report-version-note"><strong>Ghi chú xử lý:</strong> {row.reviewNote}</p>}
+      </li>
+    })}
   </ul>
+}
+
+export function ArchivedFieldReport({ data, serverTime }) {
+  const [area, setArea] = useState('reports')
+  return <div className="archived-field-report">
+    <div className="archived-field-report__heading">
+      <strong>Phiên bản {data.report.revision}{data.trip?.number != null && ' · Chuyến ' + data.trip.number}</strong>
+      <span>Chỉ xem · Nội dung tại thời điểm gửi</span>
+    </div>
+    <nav className="installation-work-nav" aria-label="Nội dung báo cáo">
+      {reportSections.map(([key, label]) => <button key={key} type="button" className="app-ui-button"
+        aria-current={area === key ? 'page' : undefined} onClick={() => setArea(key)}>{label}</button>)}
+    </nav>
+    <section aria-label={reportSections.find(([key]) => key === area)?.[1]}>
+      <FieldReportContent data={data} serverTime={serverTime} area={area} />
+    </section>
+  </div>
 }
 
 export function FieldReportContent({ data, serverTime, area = 'all', technicianName }) {

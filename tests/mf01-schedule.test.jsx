@@ -70,26 +70,40 @@ it('requests contact with revision and event without changing the appointment', 
 
 it.each(['installation', 'retrieval'])('assigns a replacement with their own plan for %s', async kind => {
   const reload = vi.fn()
-  vi.spyOn(api, 'get').mockResolvedValue({ items: [{ id: 9, fullName: 'Previous' }, { id: 12, fullName: 'New' }],
-    pagination: { totalPages: 1 } })
-  const call = vi.spyOn(api, 'request').mockResolvedValue(null)
+  const candidates = [{ id: 9, fullName: 'Previous' }, { id: 12, fullName: 'New' }]
+  vi.spyOn(api, 'get').mockResolvedValue({ items: candidates, pagination: { totalPages: 1 } })
+  const call = vi.spyOn(api, 'request').mockImplementation(async (path) =>
+    path === '/api/operations/available-technicians' ? { technicians: candidates } : null)
   const row = { ...schedule, kind, scheduleCondition: 'AFFECTED', scheduleWarnings: ['AFFECTED'],
+    workStartAt: '2027-01-01T01:00:00Z', expectedDepartureAt: '2027-01-01T01:30:00Z',
+    expectedReturnAt: '2027-01-01T04:00:00Z',
     canReassign: true, requiresReplacementPlan: true, allowedActions: ['REASSIGN'] }
   render(<SchedulePanel schedule={row} reload={reload} />)
   fireEvent.click(screen.getByText('Phân công lại'))
-  await screen.findByText('New')
-  expect(screen.queryByText('Previous')).toBeNull()
-  fireEvent.change(screen.getByLabelText(/Người thay thế/), { target: { value: '12' } })
   const minutes = screen.getByLabelText(/Chuẩn bị của người mới/)
   expect(minutes.required).toBe(true)
   expect(minutes.value).toBe('')
+  if (kind === 'installation') {
+    expect(screen.getByLabelText(/Người thay thế/).disabled).toBe(true)
+    expect(call).not.toHaveBeenCalled()
+  }
   fireEvent.change(minutes, { target: { value: '20' } })
+  await screen.findByText('New')
+  expect(screen.queryByText('Previous')).toBeNull()
+  fireEvent.change(screen.getByLabelText(/Người thay thế/), { target: { value: '12' } })
   fireEvent.change(screen.getByLabelText(/Lý do và căn cứ/), { target: { value: 'Đã kiểm tra' } })
   fireEvent.click(screen.getByText('Xác nhận phân công'))
   await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
-  expect(call).toHaveBeenCalledTimes(1)
-  expect(call.mock.calls[0][0]).toBe(kind === 'installation' ? '/api/installation-jobs/5/assignment' : '/api/mf01/schedules/retrieval/5/reassign')
-  expect(call.mock.calls[0][1].body).toEqual({ expectedRevision: 7, technicianId: 12, replacementPreparationMinutes: 20,
+  if (kind === 'installation') {
+    expect(call).toHaveBeenCalledWith('/api/operations/available-technicians', expect.objectContaining({
+      query: { from: '2027-01-01T01:10:00.000Z', to: row.expectedReturnAt, fieldAppointment: row.scheduledAt,
+        installationTrip: true, excludeType: 'INSTALLATION', excludeId: 5 },
+    }))
+  }
+  const writes = call.mock.calls.filter(([, options]) => options?.method === 'POST')
+  expect(writes).toHaveLength(1)
+  expect(writes[0][0]).toBe(kind === 'installation' ? '/api/installation-jobs/5/assignment' : '/api/mf01/schedules/retrieval/5/reassign')
+  expect(writes[0][1].body).toEqual({ expectedRevision: 7, technicianId: 12, replacementPreparationMinutes: 20,
     note: 'Đã kiểm tra', ...(kind === 'installation' && { scheduledAt: row.scheduledAt }) })
 })
 

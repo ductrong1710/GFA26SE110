@@ -1,6 +1,7 @@
 import { ROLES } from '../../app/config/roles'
 import { displayVietnameseTime } from '../../shared/utils/display'
 import { getStatusLabel } from '../../shared/ui/uiState'
+import { isSupplementPending, supplementLabels } from '../installations/utils/supplementStatus'
 
 export const groups = [
   { key: 'installation-jobs', label: 'Lắp đặt', icon: 'mission' },
@@ -31,21 +32,24 @@ export function technicianWork(group, rows, user, now) {
   const { key, label } = group
   const uav = key === 'uav-services'
   return rows.filter(row => assignedTo(row, key, user)).map(row => {
-    const at = uav ? row.desiredStartAt : row.appointmentAt ?? row.scheduledAt
+    const supplementPending = key === 'installation-jobs' && isSupplementPending(row)
+    const supplementLabel = key === 'installation-jobs' ? supplementLabels[row.supplementStatus] : null
+    const at = supplementPending ? null : uav ? row.desiredStartAt : row.appointmentAt ?? row.scheduledAt
     const scheduled = Date.parse(at)
     const deadline = Date.parse(row.acceptanceDeadlineAt)
     const status = row.status === 'PENDING_ACCEPTANCE' && deadline <= now ? 'ACCEPTANCE_EXPIRED' : row.status
     const closed = finished.has(status)
     const invitation = status === 'PENDING_ACCEPTANCE'
     const today = !closed && !uav && Number.isFinite(scheduled) && day.format(scheduled) === day.format(now)
-    const warning = ['AFFECTED', 'AT_RISK', 'OVERDUE'].includes(row.schedule?.scheduleCondition)
+    const warning = row.supplementStatus === 'needsScheduling' && supplementPending ||
+      !supplementPending && ['AFFECTED', 'AT_RISK', 'OVERDUE'].includes(row.schedule?.scheduleCondition)
     const priority = invitation ? 0 : warning || review.has(status) ? 1 : inProgress.has(status) ? 2 : today ? 3 : 4
     const name = key === 'service-jobs' ? getStatusLabel(row.type) : label
     const farm = row.farmName || row.farm || (row.farmId && `Nông trại #${row.farmId}`)
     const context = [farm, row.zoneId && `Khu vực #${row.zoneId}`, row.deviceCode].filter(Boolean).join(' · ')
     return {
-      title: `${name} #${row.id}`, context, at, uav, schedule: row.schedule, status,
-      statusLabel: retrievalLabels[status] ?? (status === 'RESULTS_READY' ? 'Đã có kết quả' : getStatusLabel(status)),
+      title: `${name} #${row.id}`, context, at, uav, supplementPending, schedule: supplementPending ? null : row.schedule, status,
+      statusLabel: supplementLabel ?? (supplementPending ? 'Đang xử lý lắp đặt bổ sung' : null) ?? retrievalLabels[status] ?? (status === 'RESULTS_READY' ? 'Đã có kết quả' : getStatusLabel(status)),
       due: invitation && Number.isFinite(deadline) ? displayVietnameseTime(row.acceptanceDeadlineAt) : null,
       to: `/app/${key}${uav ? '?requestId=' : '/'}${row.id}`,
       closed, invitation, today, priority,

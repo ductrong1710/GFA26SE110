@@ -1,3 +1,4 @@
+import { isSupplementPending } from '../utils/supplementStatus'
 import { useState } from 'react'
 import { SectionCard } from '../../../shared/ui'
 import Icon from '../../../shared/components/Icon'
@@ -63,11 +64,14 @@ export default function InstallationAssignmentOverview({ job, farm, response, ch
       </SectionCard>
       <SectionCard title="Lịch lắp đặt">
         <AssignmentFacts className="installation-overview-facts" items={[
-          describe('day', 'Ngày và giờ hẹn', Number.isFinite(start) ? displayVietnameseTime(job.scheduledAt) : 'Chưa có lịch'),
-          describe('duration', 'Thời gian dự kiến', installationDuration),
-          ...(Number.isFinite(Date.parse(job.scheduledEndAt)) ? [describe('end', 'Kết thúc dự kiến', displayVietnameseTime(job.scheduledEndAt))] : []),
+          describe('day', 'Ngày và giờ hẹn', isSupplementPending(job) ? 'Đang sắp xếp lịch mới' : Number.isFinite(start) ? displayVietnameseTime(job.scheduledAt) : 'Chưa có lịch'),
+          ...(!isSupplementPending(job) ? [describe('duration', 'Thời gian dự kiến', installationDuration)] : []),
+          ...(!isSupplementPending(job) && Number.isFinite(Date.parse(job.scheduledEndAt)) ? [describe('end', 'Kết thúc dự kiến', displayVietnameseTime(job.scheduledEndAt))] : []),
           ...(!response && Number.isFinite(Date.parse(job.acceptanceDeadlineAt)) ? [describe('deadline', 'Hạn tiếp nhận', displayVietnameseTime(job.acceptanceDeadlineAt))] : []),
         ]} />
+        {job.visits?.length > 1 || isSupplementPending(job) ? <ol>{job.visits?.map(visit => <li key={visit.number}>
+          <strong>Lắp đặt lần {visit.number}</strong> · {displayVietnameseTime(visit.appointmentAt)} · {visit.completed ? 'Đã thực hiện' : 'Đã xác nhận lịch'}
+        </li>)}</ol> : null}
         <div className="installation-overview-section">
           <h3>Tóm tắt khối lượng</h3>
           <AssignmentFacts className="installation-overview-metrics" items={[

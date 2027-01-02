@@ -1,3 +1,4 @@
+import { supplementLabels, isSupplementPending } from '../utils/supplementStatus'
 import DetailAction from '../../../shared/ui/DetailAction'
 import PaymentStatus from '../../payments/components/PaymentStatus'
 import { useState } from 'react'
@@ -31,7 +32,7 @@ const labels = {
   IN_PROGRESS: 'Đang lắp đặt', REPORT_SUBMITTED: 'Đã nộp báo cáo', OWNER_CONFIRMED: 'Khách hàng đã xác nhận',
   APPROVED: 'Đã nghiệm thu', REWORK: 'Cần chỉnh sửa',
   STOCK_REVIEW: 'Chờ duyệt xuất kho', AWAITING_DEVICE_RECEIPT: 'Chờ nhận thiết bị', READY_TO_TRAVEL: 'Sẵn sàng di chuyển',
-  TRAVELING: 'Đang di chuyển', AT_FARM: 'Đã đến trang trại', WAITING_SUPPLEMENT: 'Chờ bổ sung thiết bị',
+  TRAVELING: 'Đang di chuyển', AT_FARM: 'Đã đến trang trại', WAITING_SUPPLEMENT: 'Đang xử lý lắp đặt bổ sung',
   AWAITING_CUSTOMER_ACCEPTANCE: 'Chờ khách hàng nghiệm thu',
   AWAITING_ACCEPTANCE_RESOLUTION: 'Chờ xử lý phản ánh nghiệm thu',
   AWAITING_CONTRACT_CONFIRMATION: 'Chờ xác nhận hợp đồng',
@@ -43,9 +44,9 @@ const actions = { ASSIGNED: 'Phân công', REASSIGNED: 'Phân công lại', ACCE
 const assignable = ['ASSIGNED', 'PENDING_ACCEPTANCE', 'ACCEPTED', 'DECLINED', 'ACCEPTANCE_EXPIRED', 'IN_PROGRESS', 'REWORK']
 const validId = value => /^[1-9]\d{0,9}$/.test(value ?? '') && Number(value) <= 2147483647
 const date = value => value ? displayVietnameseTime(value) : '—'
-const badge = (status, jobStatus) => {
+const badge = (status, jobStatus, label) => {
   const code = jobStatus ?? (status === 'APPROVED' ? 'READY_TO_ASSIGN' : status)
-  return <StatusBadge status={code} label={labels[code] ?? 'Không xác định'} />
+  return <StatusBadge status={code} label={label ?? labels[code] ?? 'Không xác định'} />
 }
 const errorText = (error, fallback) => error && ({ message: error.status === 403 ? 'Bạn không có quyền truy cập yêu cầu này.'
   : error.status === 404 ? 'Không tìm thấy yêu cầu lắp đặt.' : fallback })
@@ -103,7 +104,7 @@ export default function InstallationRequestsPage() {
         { key: 'customerName', header: 'Khách hàng' }, { key: 'farmName', header: 'Trang trại', render: (name, row) => row.zoneExpansionId ? <>{name}<br /><small>Thuê cho khu vực mới</small></> : name },
         { key: 'requestedInstallationAt', header: 'Lịch lắp đặt đề nghị', render: date },
         { key: 'technicianName', header: 'Kỹ thuật viên', render: name => name ?? 'Chưa phân công' },
-        { key: 'status', header: 'Trạng thái', render: (status, row) => badge(status, row.jobStatus) },
+        { key: 'status', header: 'Trạng thái', render: (status, row) => badge(status, row.jobStatus, row.supplementStatus ? (admin ? supplementLabels[row.supplementStatus] : 'Đang sắp xếp lịch mới') : undefined) },
         { key: 'action', header: 'Thao tác', render: (_, row) => <DetailAction
           to={withFilters(listPath + (row.requestId || typeof row.id === 'number'
             ? '/' + (row.requestId ?? row.id) : '/proposals/' + row.proposalId), params)}
@@ -286,7 +287,7 @@ function InstallationRequestDetail({ requestId }) {
             ? 'Lắp đặt thiết bị bổ sung' : request.cropConversionId ? 'Lắp đặt khi chuyển đổi cây trồng' : 'Lắp đặt thiết bị', 'settings'],
           ['Trang trại', request.farmName ?? ('#' + request.farmId), 'home'],
           [owner ? 'Kỹ thuật viên' : 'Phân công', technicianName || 'Chưa phân công kỹ thuật viên', 'userCheck'],
-          ['Trạng thái', badge(request.status, status)],
+          ['Trạng thái', badge(request.status, status, owner && isSupplementPending(job) ? 'Đang sắp xếp lịch mới' : supplementLabels[job?.supplementStatus])],
         ]} />
       </DetailCard>
       <Tabs className="installation-request-tabs" activeKey={activeTab} animated={false} destroyOnHidden={false}
@@ -298,8 +299,12 @@ function InstallationRequestDetail({ requestId }) {
         { key: 'assignment', label: owner ? 'Lịch lắp đặt' : 'Lịch và phân công', children: owner ?
           <DetailCard title="Lịch hẹn tại nông trại" icon="clipboardList">
             <ApiState vietnamese {...jobQuery} error={errorText(jobQuery.error, 'Không thể tải lịch lắp đặt.')} />
+            {job?.visits?.length > 0 && <ol>{job.visits.map(visit => <li key={visit.number}>
+              <strong>Lắp đặt lần {visit.number}</strong> · {date(visit.appointmentAt)} · {visit.completed ? 'Đã thực hiện' : 'Đã xác nhận lịch'}
+            </li>)}</ol>}
+            {job?.supplementPending && <p role="status">Đang sắp xếp lịch lắp đặt tiếp theo.</p>}
             <Facts fields={[
-              ['Lịch hẹn', job?.scheduledAt ? date(job.scheduledAt) : 'Chưa xác nhận lịch'],
+              ['Lịch hẹn', job?.supplementPending ? 'Đang sắp xếp lịch mới' : job?.scheduledAt ? date(job.scheduledAt) : 'Chưa xác nhận lịch'],
               ['Kỹ thuật viên', technicianName || 'Chưa phân công'],
               ['Nông trại', request.farmName],
             ]} />
@@ -309,7 +314,7 @@ function InstallationRequestDetail({ requestId }) {
           {contractPending && <p>{contractGate.error?.message ?? (contractGate.loading ? 'Đang kiểm tra điều kiện triển khai…' : request.zoneExpansionId ? 'Cần xác nhận báo giá dự kiến và giữ kho hợp lệ.' : 'Khách hàng cần xác nhận hợp đồng trước khi phân công.')}
             {contractGate.data?.contractId && <> <Link to={'/app/rental-contracts/electronic/' + contractGate.data.contractId}>Xem hợp đồng</Link></>}</p>}
           {job && <details className="installation-request-saved-trip">
-            <summary>Lịch công tác đã lưu</summary>
+            <summary>{isSupplementPending(job) ? 'Lịch chuyến trước' : 'Lịch công tác đã lưu'}</summary>
             <Facts fields={[['Giờ hẹn đã lưu', date(job.scheduledAt)], ['Hạn tiếp nhận', date(job.acceptanceDeadlineAt)]]} />
             {job.trip && <InstallationTripTimes trip={job.trip} />}
           </details>}

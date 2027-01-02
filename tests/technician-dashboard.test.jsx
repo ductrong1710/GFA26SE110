@@ -41,3 +41,22 @@ test('keeps approved retrieval reports open until the trip is complete', () => {
   const [repair] = technicianWork(groups[1], [{ ...task, type: 'REPAIR', deviceCode: 'GW-21' }], tech, now)
   expect(repair).toMatchObject({ title: 'Sửa chữa #17', context: 'GW-21', to: '/app/service-jobs/17' })
 })
+
+test('does not count an unconfirmed installation return visit as an appointment today', () => {
+  const oldSchedule = { scheduleCondition: 'OVERDUE' }
+  const rows = ['pendingReview', 'waitingReturn', 'waitingStock', 'needsScheduling'].map(supplementStatus => ({
+    ...task, status: 'WAITING_SUPPLEMENT', scheduledAt: task.scheduledAt, schedule: oldSchedule, supplementStatus,
+  }))
+  const pending = technicianWork(groups[0], rows, tech, now)
+  expect(pending.map(row => row.statusLabel)).toEqual([
+    'Lịch dự kiến chờ duyệt báo cáo', 'Chờ xác nhận về trụ sở', 'Chờ bổ sung thiết bị', 'Chờ hẹn lại',
+  ])
+  expect(pending.every(row => row.at === null && !row.today && !row.closed && row.supplementPending && row.schedule === null)).toBe(true)
+  expect(pending[3].priority).toBeLessThan(pending[2].priority)
+  const [confirmed] = technicianWork(groups[0], [{
+    ...task, status: 'ACCEPTED', supplementStatus: 'confirmed',
+  }], tech, now)
+  expect(confirmed).toMatchObject({ at: task.scheduledAt, today: true, supplementPending: false, statusLabel: 'Đã chốt lịch mới' })
+  const [service] = technicianWork(groups[1], [{ ...task, status: 'IN_PROGRESS' }], tech, now)
+  expect(service).toMatchObject({ at: task.scheduledAt, today: true, supplementPending: false })
+})

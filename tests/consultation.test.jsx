@@ -685,3 +685,21 @@ it.each([true, false])('offers only permitted actions and opens the matching rea
   fireEvent.change(reason, { target: { value: 'Có lý do' } })
   expect(dialog.getByText('Gửi yêu cầu').disabled).toBe(false)
 })
+
+it('blocks an overdue survey approval but allows returning the report with a reason', () => {
+  const current = { channel: 'ON_SITE', revision: 2, officeCode: 'A', distanceKm: 15.5,
+    gardenAddress: 'Vườn A', proposedAt: new Date(Date.now() + 600000).toISOString(),
+    workStartAt: new Date(Date.now() - 60000).toISOString(), amountVnd: 200000,
+    paymentStatus: 'UNPAID', reviewStatus: 'PENDING' }
+  const request = vi.spyOn(api, 'request').mockResolvedValue(null)
+  render(<SiteVisitPanel consultationId={8} admin visit={{ revision: 2, channel: 'ON_SITE', current, offices: [] }} />)
+  expect(screen.getByText('Quá hạn phê duyệt')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Duyệt báo giá' }).disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Trả lại báo cáo' }))
+  const dialog = within(screen.getByRole('dialog'))
+  expect(dialog.getByRole('button', { name: 'Xác nhận' }).disabled).toBe(true)
+  fireEvent.change(dialog.getByLabelText('Lý do trả lại'), { target: { value: 'Cần hẹn lại với khách' } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Xác nhận' }))
+  expect(request).toHaveBeenCalledWith('/api/consultations/8/site-visit/review',
+    expect.objectContaining({ body: expect.objectContaining({ decision: 'RETURN', reason: 'Cần hẹn lại với khách' }) }))
+})

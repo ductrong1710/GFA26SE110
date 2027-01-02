@@ -1,3 +1,4 @@
+import SupplementSchedule from './SupplementSchedule'
 import { jobSearch } from '../utils/jobNavigation'
 import TripChecklist from './TripChecklist'
 import JobChecklist from './JobChecklist'
@@ -29,7 +30,7 @@ import { hasPosition } from '../utils/installationPlacement'
 import '../../consultations/styles/consultation-detail.css'
 import '../styles/installation-field-workspace.css'
 import { actions, button, primary, setupWriteTimeout } from '../constants/fieldWork.js'
-import { ReportVersionList, FieldReportContent, ReportTestEvidence } from './FieldReportContent.jsx'
+import { ReportVersionList, ArchivedFieldReport, ReportTestEvidence } from './FieldReportContent.jsx'
 import { StockReturnDialog, WarehouseReturns } from './StockReturnDialog.jsx'
 import { InstallationActualTimes, TripProgress } from './TripProgress.jsx'
 import { DeviceGroups } from './InstallationDeviceGroups.jsx'
@@ -485,11 +486,13 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       {view.status === 'WAITING_SUPPLEMENT' && !view.supplementScope && <p role="status">{waiting.length
         ? 'Còn ' + waiting.length + ' thiết bị chưa giữ được. Kho sẽ ưu tiên cấp theo thời điểm xác nhận.'
         : 'Đã giữ đủ thiết bị bổ sung hoặc chuyến sau chỉ cần hoàn tất kiểm tra.'}</p>}
-      {view.canReview && view.status === 'WAITING_SUPPLEMENT' && view.supplementScope && tripReport?.status === 'APPROVED' && <button className={button}
+      {view.canReview && !view.supplementSchedule && view.status === 'WAITING_SUPPLEMENT' && view.supplementScope && tripReport?.status === 'APPROVED' && <button className={button}
         type="button" onClick={() => open('revise-schedule', tripReport)}>Yêu cầu xác nhận lại giờ hẹn</button>}
     </SectionCard>}
 
-    {(view.canReview || view.canWork) && view.status === 'WAITING_SUPPLEMENT' && trip.returnedAt &&
+    {view.supplementSchedule && ['WAITING_SUPPLEMENT', 'REPORT_SUBMITTED'].includes(view.status) && (show('issues') || show('reports')) &&
+      <SupplementSchedule job={job} view={view} onSaved={() => { query.reload(); onChanged() }} />}
+    {!view.supplementSchedule && (view.canReview || view.canWork) && view.status === 'WAITING_SUPPLEMENT' && trip.returnedAt &&
       <ReturnVisitSchedule key={[job.id, trip.id, tripReport?.id, tripReport?.revision].join(':')}
         path={path} visible={show('issues') || show('reports')} job={job} view={view} report={tripReport}
         canSchedule={view.canReview && (Boolean(view.supplementScope) || !waiting.length)}
@@ -499,6 +502,11 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       <button className={primary} type="button" disabled={view.reportReadiness?.canSubmit === false || view.canComplete && missingVerification}
         onClick={() => open('report')}>{view.status === 'REWORK' ? 'Chỉnh sửa và gửi lại báo cáo' :
           view.canComplete ? 'Lập báo cáo hoàn thành' : 'Lập báo cáo chưa hoàn thành'}</button>}>
+      {view.canWork && reportable && trip.number > 1 && view.reports.some(row => row.tripId !== trip.id) &&
+        <div className="report-continuation">
+          <strong>Chuyến {trip.number} · Tiếp tục lắp đặt</strong>
+          <p>Dữ liệu ranh giới, thiết bị và cấu hình đã lưu được sử dụng lại. Cập nhật các mục còn thiếu hoặc sai trong khu vực công việc, rồi gửi báo cáo mới. Báo cáo cũ vẫn giữ trong lịch sử.</p>
+        </div>}
       {view.status === 'REWORK' && latest?.reviewNote && <p role="status"><strong>Quản trị viên yêu cầu chỉnh sửa</strong> · {latest.reviewNote}</p>}
       {view.sampleBasis && <p role="status"><strong>Dữ liệu mẫu.</strong> Báo cáo dùng kết quả mô phỏng {view.inventorySample ? 'từ thiết bị đã cấp phát' : 'theo cấu hình đã lắp'}. Thanh toán qua PayOS vẫn dùng tiền thật.</p>}
       {view.sampleBasis && view.canWork && <DeviceGroups {...view} hideFarm showDeviceMaps={false} />}
@@ -510,15 +518,15 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
         : <p className="installation-report-empty">Chưa có báo cáo đã gửi.</p>}
     </SectionCard>}
 
-    {reportId != null && !dialog && <ManagementDialog title="Báo cáo lắp đặt" onClose={() => setReportId(null)} closeLabel="Đóng">
+    {reportId != null && !dialog && <ManagementDialog title="Báo cáo lắp đặt" className="archived-field-report-dialog" onClose={() => setReportId(null)} closeLabel="Đóng">
       <ApiState vietnamese {...report} />
-      {report.data && <FieldReportContent data={report.data} serverTime={view.serverTime} />}
+      {report.data && <ArchivedFieldReport key={report.data.report.id} data={report.data} serverTime={view.serverTime} />}
     </ManagementDialog>}
 
     {dialog?.type === 'finish-return' && <StockReturnDialog rows={view.stockReturns ?? []} retained={view.stockRetainedAtFarm ?? 0} {...{ job, pending, error }}
       save={stockReturns => change('/trip/finish-return', { stockReturns })} close={() => setDialog(null)} />}
     {verificationDialog}
-    {dialog && !['boundary', 'verification', 'finish-return'].includes(dialog.type) && <FieldDialog key={dialog.type + ':' + (dialog.data?.serialId ?? '')} {...{ dialog, view, pending, error, change }}
+    {dialog && !['boundary', 'verification', 'finish-return'].includes(dialog.type) && <FieldDialog key={dialog.type + ':' + (dialog.data?.serialId ?? '')} {...{ dialog, view, pending, error, change }} jobId={job.id}
       close={() => setDialog(null)} />}
   </>
 }

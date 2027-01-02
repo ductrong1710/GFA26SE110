@@ -1,0 +1,5 @@
+.technician-calendar .site-visit-calendar__day { align-items: stretch; }
+.technician-event { display: block; margin-top: 3px; border-radius: 4px; padding: 3px 5px; font-size: 12px; line-height: 1.25; text-align: left; background: #e0f1e7; color: #176346; overflow-wrap: anywhere; }
+.technician-event[data-pending="true"] { background: #fff1d2; color: #80520c; }
+.technician-event[data-overdue="true"] { background: #fee4e2; color: #a12620; }
+@media (max-width: 600px) { .technician-event { font-size: 10px; padding: 2px; } }

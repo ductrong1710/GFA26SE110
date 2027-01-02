@@ -165,7 +165,7 @@ function FieldReportDetail({ path, jobId, reportId, params, technicianName }) {
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert">{error}</p>}
     {row && <><div className="admin-report-heading">
-      <div><h2>{row.farmName || 'Trang trại'}</h2><p>Nhiệm vụ #{jobId} · Phiên bản {row.report.revision}</p></div>
+      <div><h2>{row.farmName || 'Trang trại'}</h2><p>Nhiệm vụ #{jobId} · Phiên bản {row.report.revision}{row.trip?.number != null && ' · Chuyến ' + row.trip.number}</p></div>
       <div><p>Kỹ thuật viên</p><strong>{technicianName || 'Chưa có tên'}</strong></div>
       <StatusBadge status={row.report.status} label={reports[row.report.status]} />
       <Link className={button} to={'/app/installation-jobs/' + jobId}>Xem công việc lắp đặt</Link>
@@ -195,7 +195,7 @@ function FieldReportDetail({ path, jobId, reportId, params, technicianName }) {
         <button className={button} type="button" disabled={pending} onClick={requestChanges}>Yêu cầu chỉnh sửa</button>
       </div>)}
     </section></>}
-    {current?.reports.length > 0 && <section className="admin-report-history"><h2>Lịch sử phiên bản</h2><ReportVersionList rows={current.reports}
+    {current?.reports.length > 0 && <section className="admin-report-history"><h2>Lịch sử phiên bản</h2><ReportVersionList rows={current.reports} trips={current.trips}
       action={record => String(record.id) === reportId ? <span aria-current="page">Đang xem</span> :
         <Link className={button} to={withQuery(reportPath(jobId, record.id), params)}>Xem phiên bản</Link>} /></section>}
   </>
