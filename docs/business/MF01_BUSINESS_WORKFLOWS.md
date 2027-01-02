@@ -3218,12 +3218,15 @@ Hủy trước kích hoạt tạo yêu cầu và snapshot serial. B9.8 kiểm l�
 
 **TESTED.** Kiểm thử thành phần owner-requests, crop-support và device-incidents. Đã đọc thử danh mục nông trại chờ kích hoạt bằng FarmRepository. Chưa gửi yêu cầu thực trên dữ liệu dùng chung.
 
-**Báo sự cố từ Gửi yêu cầu (IMPLEMENTED).** Thay bước chọn hợp đồng thủ công trên biểu mẫu chung. Chủ nông trại có quyền trên nông trại đang hoạt động thực hiện các bước sau.
+**Báo sự cố từ Gửi yêu cầu (IMPLEMENTED FE, TESTED).** Thay hướng dẫn cũ về chọn theo nông trại mặc định, mô tả tùy chọn và tải video trên biểu mẫu này. API vẫn giữ hợp đồng hiện hành. Chủ trại đăng nhập có quyền báo sự cố mở Gửi yêu cầu → Sự cố thiết bị → Báo sự cố.
 
-1. Chọn nông trại và khu vực hoặc toàn nông trại. Hệ thống tra các hợp đồng và thiết bị đủ điều kiện theo quyền hiện tại. Đổi khu vực xóa lựa chọn thiết bị.
-2. Chọn thiết bị theo tên và số sê-ri. Nếu chưa xác định được, chọn “Chưa xác định thiết bị” để gửi theo nông trại. Thiết bị cấp nông trại vẫn hiện khi lọc khu vực.
-3. Có thể để trống mô tả (tối đa 4.000 ký tự), gửi tối đa 5 ảnh PNG/JPEG (2 MiB mỗi ảnh) hoặc 1 video MP4 (10 MiB). Tệp sai định dạng hoặc quá dung lượng bị từ chối, chủ vườn chọn lại trước khi gửi.
-4. API kiểm tra lại quyền, thiết bị và phạm vi thuê. Nếu không hợp lệ, giữ bản nháp để chủ vườn kiểm tra lại. Nếu hợp lệ, lưu sự cố OPEN và minh chứng, thông báo quản trị viên. Không thay đổi trạng thái hợp đồng.
+1. Chọn hợp đồng và thiết bị được giao. Khi chỉ có một hợp đồng phù hợp, biểu mẫu chọn sẵn hợp đồng, chủ trại vẫn chọn thiết bị. Nếu chưa biết thiết bị hoặc không có hợp đồng, chọn “Chưa xác định thiết bị” và chọn nông trại đang hoạt động thuộc quyền. Giữ ngữ cảnh khi mở từ liên kết nông trại hoặc hợp đồng. Có thể chọn khu vực quan sát độc lập với vị trí lắp.
+2. Nhập mô tả có nội dung, tối đa 4.000 ký tự. Có thể thêm tối đa 5 ảnh PNG/JPEG, mỗi ảnh tối đa 2 MiB. Mở “Triệu chứng và tác động” khi cần nhập loại triệu chứng, thời điểm phát hiện theo giờ Việt Nam hoặc tác động (tối đa 1.000 ký tự).
+3. Chọn Gửi báo cáo sự cố. API kiểm tra lại quyền và nguồn, lưu sự cố OPEN cùng minh chứng, gửi thông báo cho quản trị viên và trả mã hồ sơ. Hợp đồng giữ nguyên trạng thái. Khi chưa rõ kết quả, gửi lại cùng nội dung dùng lại khóa chống trùng.
+
+Nếu chỉ nhập khoảng trắng, chủ trại thấy “Hãy nhập mô tả sự cố.” và nhập lại. Với ngày sai hoặc trong tương lai, form mở phần tùy chọn và báo “Hãy nhập thời điểm phát hiện hợp lệ, không ở tương lai.”. Nếu khu vực đã mất, “Khu vực đã chọn cần xác minh lại” yêu cầu chọn lại hoặc bỏ khu vực. Các trường hợp này giữ nháp, chưa gửi dữ liệu. Chi tiết lỗi quyền và ảnh ở MF03-02.
+
+Kiểm thử bằng `e2e/farm-incident.spec.js` với PostgreSQL tạm cho chủ trại và quản trị viên. `tests/device-incidents.test.jsx` và `tests/farm-incident-intake.test.jsx` kiểm tra lựa chọn nguồn, trường tùy chọn và gửi lại với API giả lập.
 
 **Gia hạn.** Trong chi tiết hợp đồng đã kích hoạt, khối gia hạn nằm ngay sau thời hạn thuê. Mốc nhắc 7 ngày tính riêng theo ngày hết hạn từng khu vực. Đường dẫn nhắc chọn sẵn khu vực. Nút Gia hạn ngay phụ thuộc quyền canRequest hiện có.
 
@@ -3887,6 +3890,8 @@ Nhân viên chọn DECLINED và ghi lý do. Hệ thống giữ lịch nếu còn
 6. **TESTED** SiteVisitRoutePolicyTests, SiteVisitTests, PaidInstallationWorkflowTests và RentalRetrievalTests kiểm tra biên giờ, quyền, ca qua đêm, tiếp nhận, tranh chấp và bảo toàn dữ liệu trên PostgreSQL tạm. **PENDING** UI, tải lớn và xác minh bàn giao vật lý.
 
 ### MF01-UC-032 · Điều phối lịch trước khi đi trên giao diện
+
+**IMPLEMENTED FE · FarmOwner.** Chủ trại đã đăng nhập mở Tiến độ và nghiệm thu. 1. Đọc danh sách công việc lắp đặt của mình. 2. Tìm kiếm theo mã, khách hàng hoặc trang trại (tối đa 255 ký tự), lọc trạng thái và mở Chi tiết. 3. Quay lại danh sách đã lọc. Bỏ qua tham số điều phối lịch kể cả khi mở URL cũ. Không hiển thị bộ lọc lịch nội bộ hay gọi GET `/api/mf01/schedules`. Giữ ngày giờ lắp đặt. Nếu tải danh sách lỗi, bảng hiển thị thông báo để chủ trại tải lại. Không ghi dữ liệu. Kiểm thử hồi quy tại `e2e/vietnamese-workspace.spec.js`.
 
 **IMPLEMENTED FE · RS-02.** Áp dụng cùng MF01-UC-031 cho Admin và người được giao khảo sát, lắp đặt hoặc thu hồi. Điều kiện đầu vào là hồ sơ có lịch MF01 trong phạm vi tài khoản.
 

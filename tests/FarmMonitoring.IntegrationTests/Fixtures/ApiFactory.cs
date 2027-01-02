@@ -89,6 +89,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             // Keep the actual workers, clocks and service scopes, including on child hosts.
             DeferUntilMigrated<ConsultationAssignmentWorker>(services);
             DeferUntilMigrated<InstallationTestDeadlineWorker>(services);
+            DeferUntilMigrated<Mf01ScheduleWorker>(services);
             services.AddControllers().AddApplicationPart(typeof(RoleProbeController).Assembly);
             services.RemoveAll<IEmailSender>();
             services.AddSingleton(provider => new TestMailbox(provider.GetRequiredService<EmailDeliverySettings>()) { OnSend = EmailObserver });

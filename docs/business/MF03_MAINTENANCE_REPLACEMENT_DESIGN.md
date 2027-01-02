@@ -82,7 +82,7 @@ Sự cố, chuyến, vòng nghiệm thu và kho có vòng đời riêng. Chuyế
 **MF03-02 · Báo theo Farm trên form hiện hành — `IMPLEMENTED`.** Tiền điều kiện là FarmOwner đang hoạt động, còn quyền ở Farm đang hoạt động. Danh sách hợp đồng có thể rỗng.
 
 1. Chủ vườn mở Sự cố thiết bị, chọn “Chưa xác định thiết bị”. Form tải các trang của `GET /api/farms` và cho chọn Farm đang hoạt động. Nếu mở từ Mission, form tự chọn và khóa Farm của Mission sau khi đối chiếu danh sách thuộc quyền.
-2. Chủ vườn nhập mô tả có nội dung, tối đa 4.000 ký tự, có thể thêm tối đa 5 ảnh PNG/JPEG, mỗi ảnh tối đa 2 MiB. Đổi cách báo sẽ xóa lựa chọn Farm, hợp đồng và thiết bị, giữ mô tả và ảnh đang nhập.
+2. Chủ vườn nhập mô tả có nội dung, tối đa 4.000 ký tự, có thể thêm tối đa 5 ảnh PNG/JPEG, mỗi ảnh tối đa 2 MiB. Đổi cách báo sẽ xóa lựa chọn Farm, hợp đồng và thiết bị, giữ mô tả và ảnh đang nhập. Khi trở về cách báo theo thiết bị, biểu mẫu tự chọn nếu chỉ có một hợp đồng phù hợp. Chủ vườn chọn lại thiết bị. Khu vực quan sát vẫn ở phần chọn nguồn. Mở “Triệu chứng và tác động” để thêm triệu chứng, thời điểm phát hiện và tác động nếu cần. Quy tắc gửi và kiểm thử được ghi tại mục Báo sự cố từ Gửi yêu cầu của MF01.
 3. Form gửi `farmId`, mô tả đã bỏ khoảng trắng đầu cuối, ảnh và `missionId` nếu có. Backend kiểm lại quyền và người lập Mission, ghi sự cố `OPEN` cùng thông báo Admin trong một giao dịch. Chủ vườn thấy mã hồ sơ. Admin mở hồ sơ trong danh sách, xem mô tả, ảnh và nhãn “Chưa xác định thiết bị”.
 
 | Ngoại lệ | Thông báo và bước xử lý | Tác động dữ liệu |

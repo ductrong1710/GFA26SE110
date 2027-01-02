@@ -230,9 +230,18 @@ public static class ApiServiceExtensions
                         if (versionClaim is not null && !int.TryParse(versionClaim, out version))
                         { context.Fail("Phiên đăng nhập không hợp lệ."); return; }
                         var repository = context.HttpContext.RequestServices.GetRequiredService<FarmMonitoring.Application.Interfaces.IAuthRepository>();
-                        var user = await repository.GetAccessAsync(userId, context.HttpContext.RequestAborted);
-                        if (user is null || user.PasswordVersion != version) context.Fail("Phiên đăng nhập đã bị thu hồi.");
-                        else context.HttpContext.Items[CurrentRoleHandler.ValidatedAccess] = user;
+                        var aborted = context.HttpContext.RequestAborted;
+                        try
+                        {
+                            var user = await repository.GetAccessAsync(userId, aborted);
+                            if (user is null || user.PasswordVersion != version) context.Fail("Phiên đăng nhập đã bị thu hồi.");
+                            else context.HttpContext.Items[CurrentRoleHandler.ValidatedAccess] = user;
+                        }
+                        catch (OperationCanceledException) when (aborted.IsCancellationRequested)
+                        {
+                            // A disconnected request must never authenticate with unchecked claims.
+                            context.NoResult();
+                        }
                     },
                     OnChallenge = async context =>
                     {
