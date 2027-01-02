@@ -14,7 +14,7 @@ public sealed partial class OperationsRepository
         string FarmName, string Status, DateTimeOffset ScheduledAt, DateTimeOffset TripStartAt,
         DateTimeOffset TripEndAt, DateTimeOffset? ReturnedAt, string Office);
 
-    private async Task<CalendarTrip[]> FieldCalendarAsync(int? technicianId, DateTimeOffset from,
+    private async Task<CalendarTrip[]> FieldCalendarAsync(int? technicianId, DateTimeOffset periodStart,
         DateTimeOffset to, DateTimeOffset now, CancellationToken ct)
     {
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
@@ -22,7 +22,7 @@ public sealed partial class OperationsRepository
         var jobRows = await (from t in trips
             join j in db.InstallationJobs.AsNoTracking() on t.JobId equals (int?)j.Id
             where (!technicianId.HasValue || t.TechnicianId == technicianId) &&
-                (t.ReturnedAt == null || t.ReturnedAt >= from) && (t.DepartedAt == null || t.DepartedAt < to) &&
+                (t.ReturnedAt == null || t.ReturnedAt >= periodStart) && (t.DepartedAt == null || t.DepartedAt < to) &&
                 (t.DepartedAt != null || t.TechnicianId == j.TechnicianId &&
                     j.Status != InstallationJobStatus.DECLINED && j.Status != InstallationJobStatus.ACCEPTANCE_EXPIRED &&
                     (j.Status != InstallationJobStatus.PENDING_ACCEPTANCE || j.AcceptanceDeadlineAt > now))
@@ -31,7 +31,7 @@ public sealed partial class OperationsRepository
             join r in db.Set<RentalZoneRetrieval>().AsNoTracking() on t.RentalRetrievalId equals (int?)r.Id
             join f in db.Farms.AsNoTracking() on r.FarmId equals f.Id
             where (!technicianId.HasValue || t.TechnicianId == technicianId) &&
-                (t.ReturnedAt == null || t.ReturnedAt >= from) && (t.DepartedAt == null || t.DepartedAt < to) &&
+                (t.ReturnedAt == null || t.ReturnedAt >= periodStart) && (t.DepartedAt == null || t.DepartedAt < to) &&
                 (t.DepartedAt != null || r.ActiveTripId == t.Id && r.Status != RentalRetrievalStatus.Cancelled)
             select new { Trip = new CalendarTripSource(t.Id, t.Number, t.TechnicianId, t.PlanJson, t.DepartedAt, t.ReturnedAt), Id = r.Id, Farm = f.Name, Status = r.Status }).ToArrayAsync(ct);
         var result = new List<CalendarTrip>();
@@ -41,7 +41,7 @@ public sealed partial class OperationsRepository
             if (plan == null || plan.AppointmentAt == default) return;
             var start = t.DepartedAt is { } departed && departed < plan.EarliestDepartureAt ? departed : plan.EarliestDepartureAt;
             var end = t.ReturnedAt ?? (t.DepartedAt != null && now > plan.ExpectedReturnAt ? now : plan.ExpectedReturnAt);
-            if (start >= to || end < from) return;
+            if (start >= to || end < periodStart) return;
             var state = t.ReturnedAt != null ? "COMPLETED" : t.DepartedAt != null
                 ? now > plan.ExpectedReturnAt ? "OVERDUE_RETURN" : "IN_PROGRESS" : status;
             result.Add(new($"trip:{t.Id}", type, id, t.Number, t.TechnicianId, farm, state,
@@ -55,7 +55,7 @@ public sealed partial class OperationsRepository
         // A first assignment has a plan before the KTV starts the first trip.
         var planned = await db.InstallationJobs.AsNoTracking().Where(j =>
             (!technicianId.HasValue || j.TechnicianId == technicianId) && j.TripPlanJson != null &&
-            j.TripStartAt < to && j.TripEndAt >= from &&
+            j.TripStartAt < to && j.TripEndAt >= periodStart &&
             j.Status != InstallationJobStatus.DECLINED && j.Status != InstallationJobStatus.ACCEPTANCE_EXPIRED &&
             (j.Status != InstallationJobStatus.PENDING_ACCEPTANCE || j.AcceptanceDeadlineAt > now) &&
             !trips.Any(t => t.JobId == j.Id))
@@ -82,7 +82,7 @@ public sealed partial class OperationsRepository
         {
             var snapshot = JsonSerializer.Deserialize<InstallationFieldRepository.ReportSnapshot>(row.FieldSnapshotJson!, json);
             if (snapshot?.ReturnPlan is not { } plan || snapshot.ReturnCondition == "needsScheduling" ||
-                plan.EarliestDepartureAt <= now || plan.EarliestDepartureAt >= to || plan.ExpectedReturnAt < from) continue;
+                plan.EarliestDepartureAt <= now || plan.EarliestDepartureAt >= to || plan.ExpectedReturnAt < periodStart) continue;
             result.Add(new($"proposal:{row.Id}", "INSTALLATION", row.JobId, row.Number + 1, row.TechnicianId,
                 row.Farm, snapshot.ReturnCondition ?? "pendingReview", plan.AppointmentAt,
                 plan.EarliestDepartureAt, plan.ExpectedReturnAt, null, plan.OfficeName));
