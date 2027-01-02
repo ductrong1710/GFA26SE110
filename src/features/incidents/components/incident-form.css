@@ -1,0 +1,66 @@
+.management-form.incident-form { padding: 0; gap: 16px; }
+.incident-form > fieldset {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: start;
+  gap: clamp(24px, 3vw, 52px);
+  padding: 0;
+  border: 0;
+}
+.incident-fields { display: grid; min-width: 0; gap: 16px; align-content: start; }
+.incident-fields h2, .incident-extra summary, .incident-form footer button { display: flex; gap: 9px; align-items: center; }
+.incident-fields h2 { margin: 0; font-size: 18px; font-weight: 600; color: #183d30; }
+.incident-fields h2 svg { color: #176346; }
+.incident-fields p { margin: 0; }
+.incident-fields label { font-weight: 500; }
+.incident-fields :is(select, textarea, input) { font-weight: 400; }
+.incident-fields select:disabled { opacity: 1; background: #f3f7f5; color: #445f53; }
+.incident-source { display: flex; gap: 4px; padding: 4px; background: #edf3ef; border-radius: 10px; }
+.incident-source button {
+  flex: 1;
+  padding: 8px 4px;
+  min-height: 40px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #365647;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.incident-source button[aria-pressed=true] { background: #176346; color: white; }
+.incident-source button:focus-visible { outline: 2px solid #176346; outline-offset: 2px; }
+.incident-contract { color: #486256; overflow-wrap: anywhere; }
+.incident-device { display: grid; gap: 3px; padding: 10px 14px; border-radius: 8px; background: #f1f7f3; color: #345d4c; overflow-wrap: anywhere; }
+.incident-fields section[aria-label="Ảnh minh chứng"] label {
+  position: relative;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed #82af99;
+  border-radius: 8px;
+  background: #f6fbf8;
+  color: #176346;
+  cursor: pointer;
+}
+.incident-fields label:has(input[type=file]:focus-visible) { outline: 2px solid #176346; outline-offset: 2px; }
+.incident-fields input[type=file] { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer; }
+.incident-fields section > p:not([role]) { margin-top: 6px; color: #586e62; }
+.incident-fields figure { margin: 8px 0 0; }
+.incident-fields figure img { max-width: 100%; }
+.incident-extra { border-top: 1px solid #dfe9e3; }
+.incident-extra summary { padding: 12px 0; list-style: none; justify-content: space-between; cursor: pointer; color: #176346; font-weight: 600; }
+.incident-extra summary::-webkit-details-marker { display: none; }
+.incident-extra[open] summary svg { transform: rotate(180deg); }
+.incident-observations label:last-child { grid-column: 1 / -1; }
+.incident-form footer { display: flex; justify-content: flex-end; border-top: 1px solid #e0e9e3; padding-top: 16px; }
+.incident-form footer button { min-height: 44px; }
+@media (max-width: 1120px) {
+  .incident-form .incident-observations { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 740px) {
+  .incident-form > fieldset { grid-template-columns: minmax(0,1fr); gap: 20px; }
+  .incident-fields { gap: 12px; }
+  .incident-fields h2 { font-size: 16px; }
+  .incident-form footer { padding: 0; border: none; }
+  .incident-form footer button { width: 100%; justify-content: center; }
+}

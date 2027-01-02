@@ -31,7 +31,7 @@ test('an owner without a rental reports a farm incident and an administrator rea
     expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await tab.screenshot({ path: testInfo.outputPath(name + '.png'), animations: 'disabled' })
   }
-  const source = page.getByLabel('Cách báo sự cố')
+  const source = page.getByRole('group', { name: 'Cách báo sự cố' })
   const farmField = page.getByRole('combobox', { name: /^Nông trại/ })
   const submit = page.getByRole('button', { name: 'Gửi báo cáo sự cố', exact: true })
   await openAs(page, owner)
@@ -41,7 +41,7 @@ test('an owner without a rental reports a farm incident and an administrator rea
   await expect(page.getByText('Không có hợp đồng đủ điều kiện báo sự cố.')).toBeVisible()
   const farmRequest = Promise.withResolvers()
   await page.route(url => url.origin === baseURL && url.pathname === '/api/farms', route => farmRequest.resolve(route), { times: 1 })
-  await source.selectOption('farm')
+  await source.getByRole('button', { name: 'Theo nông trại' }).click()
   const intercepted = await farmRequest.promise
   await expect(page.getByText('Đang tải dữ liệu...', { exact: true })).toBeVisible()
   await expect(submit).toBeDisabled()
@@ -78,8 +78,8 @@ test('an owner without a rental reports a farm incident and an administrator rea
         await expect(page.getByLabel('Mô tả sự cố')).toHaveValue('')
       }
       if (width !== 768) {
-        await source.selectOption('device')
-        await source.selectOption('farm')
+        await source.getByRole('button', { name: 'Theo thiết bị' }).click()
+        await source.getByRole('button', { name: 'Theo nông trại' }).click()
         await farmField.selectOption(String(farm.id))
       }
       const zone = page.getByRole('combobox', { name: /^Khu vực quan sát/ })
@@ -99,6 +99,7 @@ test('an owner without a rental reports a farm incident and an administrator rea
       await expect(page.getByText('Hãy nhập mô tả sự cố.')).toBeVisible()
       const message = 'Vườn mất dữ liệu cảm biến ' + width
       await description.fill(message)
+      await page.getByText(/^Triệu chứng và tác động/).click()
       const detection = page.getByLabel('Thời điểm phát hiện (giờ Việt Nam)')
       await detection.fill('2099-01-10T13:15')
       await submit.click()

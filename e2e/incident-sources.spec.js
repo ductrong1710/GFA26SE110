@@ -8,7 +8,7 @@ const cases = [
   { source: 'paper contract', width: 1440, message: 'Thiết bị hợp đồng giấy mất kết nối',
     parent: f => '/app/rental-contracts?contractId=' + f.paperContractId, link: /^Báo sự cố thiết bị fixture-gateway$/,
     async select(page, f) {
-      await expect(page.getByRole('combobox', { name: /^Hợp đồng thuê/ })).toHaveValue(String(f.paperContractId))
+      await expect(page.locator('.incident-contract')).toContainText(`Hợp đồng #${f.paperContractId} ·`)
       await expect(page.getByLabel('Thiết bị được giao')).toHaveValue(String(f.assignmentId))
     },
     check: (row, f) => expect(row).toMatchObject({ rentalDeviceAssignmentId: f.assignmentId, installedDevice: null, missionId: null }),
@@ -16,7 +16,7 @@ const cases = [
   { source: 'electronic contract', width: 768, message: 'Cảm biến theo số sê-ri ngừng gửi dữ liệu',
     parent: f => '/app/rental-contracts/electronic/' + f.electronicRentalId, link: /^Báo sự cố thiết bị thuê$/,
     async select(page, f) {
-      await expect(page.getByRole('combobox', { name: /^Hợp đồng thuê/ })).toHaveValue(String(f.contractId))
+      await expect(page.locator('.incident-contract')).toContainText(`Hợp đồng điện tử #${f.contractId} ·`)
       await page.getByLabel('Thiết bị được giao').selectOption(String(f.serialId))
     },
     check: (row, f) => expect(row).toMatchObject({ rentalDeviceAssignmentId: null, missionId: null,
@@ -25,7 +25,7 @@ const cases = [
   { source: 'failed mission', width: 390, message: 'Mất dữ liệu trong nhiệm vụ của vườn',
     parent: f => '/app/missions/' + f.missionId, link: /^Báo sự cố thiết bị$/,
     async select(page, f) {
-      await page.getByLabel('Cách báo sự cố').selectOption('farm')
+      await page.getByRole('button', { name: 'Theo nông trại' }).click()
       const farm = page.getByRole('combobox', { name: /^Nông trại/ })
       await expect(farm).toBeDisabled()
       await expect(farm).toHaveValue(String(f.farmId))

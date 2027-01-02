@@ -38,7 +38,7 @@ function farmCatalog(items) {
   return vi.spyOn(api, 'get').mockImplementation(async path => ({ items: path === '/api/farms' ? items : [], pagination: { totalPages: 1 } }))
 }
 function changeSource(value) {
-  fireEvent.change(screen.getByLabelText('Cách báo sự cố'), { target: { value } })
+  fireEvent.click(screen.getByRole('button', { name: value === 'farm' ? 'Theo nông trại' : 'Theo thiết bị' }))
 }
 it('loads active farms on demand and reports without a rental contract', async () => {
   const get = farmCatalog([activeFarm, { id: 9, name: 'Inactive farm', isActive: false }])
@@ -105,7 +105,7 @@ it.each([
   expect(screen.queryByRole('button', { name: 'Gửi báo cáo sự cố' })?.disabled ?? true).toBe(true)
   expect(request.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(0)
 })
-it('clears source identities and preserves the description when switching back to equipment', async () => {
+it('selects the only contract but resets the device and keeps the description after switching back', async () => {
   const request = mockApi()
   farmCatalog([activeFarm])
   mount()
@@ -114,7 +114,11 @@ it('clears source identities and preserves the description when switching back t
   await screen.findByRole('option', { name: activeFarm.name })
   fireEvent.change(screen.getByLabelText('Nông trại'), { target: { value: '8' } })
   changeSource('device')
-  expect(screen.getByLabelText('Hợp đồng thuê').value).toBe('')
+  await screen.findByRole('option', { name: /SN-42/ })
+  expect(screen.queryByLabelText('Hợp đồng thuê')).toBeNull()
+  expect(screen.getByText(/Hợp đồng #6/)).toBeTruthy()
+  expect(screen.getByLabelText('Thiết bị được giao').value).toBe('')
+  expect(screen.queryByText('Hợp đồng tiếp theo')).toBeNull()
   expect(screen.getByLabelText('Mô tả sự cố').value).toBe('No signal')
   expect(screen.getByRole('button', { name: 'Gửi báo cáo sự cố' }).disabled).toBe(true)
   await fill()
@@ -196,9 +200,10 @@ it.each([
 })
 
 async function fill() {
-  await screen.findByRole('option', { name: /Hợp đồng #6/ })
+  await screen.findByText(/Hợp đồng #6/)
   expect(screen.queryByRole('option', { name: /Hợp đồng #7/ })).toBeNull()
-  fireEvent.change(screen.getByLabelText('Hợp đồng thuê'), { target: { value: '6' } })
+  const contract = screen.queryByLabelText('Hợp đồng thuê')
+  if (contract) fireEvent.change(contract, { target: { value: '6' } })
   await screen.findByRole('option', { name: /SN-42/ })
   expect(screen.queryByRole('option', { name: /RETURNED/ })).toBeNull()
   fireEvent.change(screen.getByLabelText('Thiết bị được giao'), { target: { value: '44' } })
@@ -219,6 +224,10 @@ it('reuses the key after a timeout and sends UTC and the observed zone independe
   mount(); await fill()
   await screen.findByRole('option', { name: 'South plot' })
   fireEvent.change(screen.getByLabelText('Khu vực quan sát'), { target: { value: '51' } })
+  const extras = screen.getByText(/^Triệu chứng và tác động/)
+  expect(extras.closest('details').open).toBe(false)
+  fireEvent.click(extras)
+  expect(extras.closest('details').open).toBe(true)
   fireEvent.change(screen.getByLabelText('Loại triệu chứng'), { target: { value: 'ABNORMAL_DATA' } })
   fireEvent.change(screen.getByLabelText('Tác động ghi nhận'), { target: { value: '  Tưới chậm  ' } })
   const time = screen.getByLabelText('Thời điểm phát hiện (giờ Việt Nam)')

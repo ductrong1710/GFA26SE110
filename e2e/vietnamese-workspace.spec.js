@@ -43,6 +43,10 @@ test('each role can navigate its Vietnamese workspace at desktop, tablet and pho
     try {
       await restrictBrowserApi(context, baseURL, api)
       const page = await context.newPage()
+      const scheduleRequests = []
+      if (role === 'FarmOwner') page.on('request', request => {
+        if (new URL(request.url()).pathname === '/api/mf01/schedules') scheduleRequests.push(request.method())
+      })
       await page.goto('/dang-nhap')
       await page.evaluate(value => localStorage.setItem('smartfarm.api.session', JSON.stringify(value)), session)
       for (const width of [1440, 768, 390]) {
@@ -50,6 +54,16 @@ test('each role can navigate its Vietnamese workspace at desktop, tablet and pho
         await page.goto('/app/dashboard')
         await expect(page.locator('html')).toHaveAttribute('lang', 'vi')
         await expect(page.getByRole('button', { name: /^Tài khoản / })).toHaveAccessibleName(new RegExp(label))
+        if (role === 'Technician') {
+          const work = page.getByRole('region', { name: 'Công việc của tôi' })
+          await expect(work.getByRole('button', { name: 'Làm mới' })).toBeEnabled()
+          await expect(work.getByText('Chưa có công việc đang mở')).toBeVisible()
+          await expect(work.getByRole('alert')).toHaveCount(0)
+          await expect(page.getByRole('navigation', { name: 'Danh sách theo loại công việc' }).getByRole('link')).toHaveCount(4)
+          await work.getByRole('button', { name: /^Chờ tiếp nhận/ }).click()
+          await expect(work.getByText('Không có phân công chờ tiếp nhận')).toBeVisible()
+          await page.screenshot({ path: testInfo.outputPath('technician-dashboard-' + width + '.png'), animations: 'disabled' })
+        }
         const menu = page.getByRole('button', { name: 'Mở thanh điều hướng', exact: true })
         if (await menu.isVisible()) await menu.click()
         const nav = page.locator('.app-sidebar-nav')
@@ -69,6 +83,14 @@ test('each role can navigate its Vietnamese workspace at desktop, tablet and pho
         await expect(page.getByText(/^Đang tải(?: dữ liệu)?(?:…|\.{3})$/)).toHaveCount(0)
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
         await page.screenshot({ path: testInfo.outputPath(role + '-' + width + '.png'), animations: 'disabled' })
+        if (role === 'FarmOwner') {
+          const jobs = page.waitForResponse(response => new URL(response.url()).pathname === '/api/installation-jobs')
+          await page.goto('/app/installation-jobs?needsAction=true')
+          expect((await jobs).ok()).toBe(true)
+          await expect(page.getByRole('heading', { name: 'Công việc lắp đặt' }).first()).toBeVisible()
+          await expect(page.getByRole('group', { name: 'Lọc lịch công tác' })).toHaveCount(0)
+          expect(scheduleRequests).toEqual([])
+        }
       }
     } finally {
       await context.close()

@@ -98,11 +98,7 @@ export default function InstallationJobsPage() {
       status: group ? undefined : status || undefined, statusGroup: group || undefined }, signal }))
   const filters = { search, ...(group ? { group } : { status }) }
   const pagination = query.data?.pagination
-  return <>
-    <PageHeader title="Công việc lắp đặt" />
-    {technician && <div className="app-ui-actions"><Link className="app-ui-button" to="/app/technician-calendar">Lịch công tác</Link></div>}
-    {admin && <InstallationQueue />}
-    <ScheduleQueue kind="installation" rows={query.data?.items} reload={query.reload}>
+  const jobs = <>
     <FilterBar key={search} label="Tìm nhiệm vụ lắp đặt" onSubmit={event =>
       setParams({ ...filters, search: new FormData(event.currentTarget).get('search').trim() })}
       actions={<button type="submit" className="app-ui-button">Tìm kiếm</button>}>
@@ -119,12 +115,19 @@ export default function InstallationJobsPage() {
         { key: 'customerName', header: 'Khách hàng' }, { key: 'farmName', header: 'Trang trại', render: (value, row) => row.zoneExpansionId ? <>{value}<br /><small>Thuê cho khu vực mới</small></> : value },
         { key: 'scheduledAt', header: 'Lịch lắp đặt', render: (value, row) => isSupplementPending(row) ? 'Đang sắp xếp lịch mới' : displayVietnameseTime(value) },
         { key: 'status', header: 'Trạng thái', render: (value, row) => <JobStatus status={value} supplementStatus={row.supplementStatus} owner={owner} /> },
-        { key: 'schedule', header: 'Tình trạng lịch', render: s => <ScheduleBadge schedule={s} /> },
+        ...(activeRole === ROLES.FARM_OWNER ? [] : [{ key: 'schedule', header: 'Tình trạng lịch', render: s => <ScheduleBadge schedule={s} /> }]),
         { key: 'action', header: 'Thao tác', render: (_, row) => <div className="mf-actions"><DetailAction
-          to={jobRoute + '/' + row.id + (params.size ? '?' + params : '')} /><Reassign schedule={row.schedule} reload={query.reload} /></div> },
+          to={jobRoute + '/' + row.id + (params.size ? '?' + params : '')} />{!owner && <Reassign schedule={row.schedule} reload={query.reload} />}</div> },
       ]} footer={pagination?.totalItems > 0 && <TablePagination page={page} totalPages={pagination.totalPages} pageSize={pagination.pageSize}
         totalItems={pagination.totalItems} onPageChange={next => setParams({ ...filters, page: next })} />} />
-    </ScheduleQueue>
+  </>
+  return <>
+    <PageHeader title="Công việc lắp đặt" />
+    {technician && <div className="app-ui-actions"><Link className="app-ui-button" to="/app/technician-calendar">Lịch công tác</Link></div>}
+    {admin && <InstallationQueue />}
+    {activeRole === ROLES.FARM_OWNER ? jobs : <ScheduleQueue kind="installation" rows={query.data?.items} reload={query.reload}>
+      {jobs}
+    </ScheduleQueue>}
   </>
 }
 
