@@ -3896,3 +3896,22 @@ Nhân viên chọn DECLINED và ghi lý do. Hệ thống giữ lịch nếu còn
 4. Khi lưu thành công, tải lại lịch, quyền và lịch sử. Cảnh báo mới ưu tiên trước nhãn đã chốt. Không cấp lại thiết bị do đổi giờ. Nếu lịch thay đổi đồng thời, bỏ bản xem trước, tải lại và yêu cầu kiểm tra trước khi thao tác lại. Nếu mất quyền, đóng thao tác và tải lại phạm vi hiện hành. Khi máy chủ từ chối vì trùng lịch, thiếu thời gian, biên nhận hoặc hợp đồng, không tự chuyển sang luồng khác.
 
 Bằng chứng kiểm thử FE nằm trong `tests/mf01-schedule.test.jsx`, `e2e/affected-site-visit.spec.js` và `e2e/rs02-return-visit-scheduling.spec.js`.
+
+### Tổng quan công việc của kỹ thuật viên — IMPLEMENTED
+
+**Tác nhân và điều kiện.** Người dùng đăng nhập, chọn vai trò Kỹ thuật viên và mở `/app/dashboard`. Dùng thông tin phiên hiện tại, không yêu cầu nhập mã nhân viên, nông trại hay khu vực.
+
+1. Trang đọc các danh sách lắp đặt, bảo trì và sửa chữa, thu hồi thiết bị và dịch vụ UAV. Đối chiếu người được giao bằng `technicianId`, `operatorId` hoặc `schedule.employeeId`. Khi chuyến thu hồi thiếu mã nhân viên, chỉ sử dụng phạm vi KTV đã lọc ở máy chủ nếu tài khoản không kiêm quản trị viên.
+2. Mỗi lối tắt hiển thị số việc đang mở và dẫn tới danh sách tương ứng. Khung đầu trang mở hồ sơ ưu tiên nhất. Thứ tự hiển thị là chờ tiếp nhận, cảnh báo lịch hoặc cần chỉnh sửa, đang thực hiện, có hẹn hôm nay rồi các việc khác. Trong nhóm, ưu tiên hạn phản hồi nếu có, sau đó dùng giờ hẹn. Đây là cách sắp xếp trên giao diện, không thay đổi quyền nhận việc hoặc trạng thái phía máy chủ.
+3. Chọn **Đang mở**, **Hôm nay**, **Chờ tiếp nhận** hoặc **Lịch sử**. Hôm nay chỉ tính việc đang mở có hẹn theo giờ Việt Nam. Danh sách UAV chỉ cung cấp giờ mong muốn nên không tính vào lịch hẹn hôm nay. Lịch sử gồm việc đã kết thúc, bị hủy, từ chối, thất bại hoặc hết hạn tiếp nhận còn trong phạm vi API. Duyệt tối đa 6 dòng mỗi trang.
+4. Chọn tên công việc hoặc mũi tên để mở đúng mã hồ sơ. Trang chi tiết tiếp tục kiểm tra quyền và trạng thái trước khi cho phép thao tác. Chọn **Làm mới** để lấy dữ liệu mới. Tổng quan chỉ đọc, không tự tiếp nhận, lưu thay đổi, gửi thư hoặc tải ảnh, video và hồ sơ chi tiết.
+
+**Ngoại lệ và bước tiếp theo**
+
+- “Chưa có công việc đang mở” hoặc “Không có phân công chờ tiếp nhận” cho biết bộ lọc hiện tại trống. KTV đổi bộ lọc hoặc làm mới sau khi nhận phân công. Không tạo việc mẫu.
+- “Chưa tải được … Số liệu có thể chưa đầy đủ.” KTV chọn **Thử lại** để tải lại các nhóm lỗi. Các nhóm tải được vẫn dùng được. Trong khi tải, nút làm mới bị khóa. Không ghi dữ liệu.
+- Hết hạn tiếp nhận lắp đặt theo `acceptanceDeadlineAt`, giao diện chuyển mục sang lịch sử. KTV mở hồ sơ để đối chiếu hoặc liên hệ quản trị viên nếu cần giao lại. Với dịch vụ, dùng trạng thái do Backend trả về.
+
+**Giới hạn và truy vết.** Các API GET `/api/installation-jobs`, `/api/service-jobs` và `/api/uav-services` được đọc theo trang. `/api/rental-retrievals` trả tối đa 100 chuyến gần nhất. Mốc thời gian trên trang được đánh giá lại sau mỗi 30 giây, danh sách lấy lại khi mở trang hoặc làm mới. Không thay đổi hợp đồng API, quy tắc MF01-UC-014 hay tích hợp MF02. Mã Frontend tại `features/dashboard/pages/TechnicianDashboard.jsx` và `features/dashboard/technicianWork.js` trong `src`.
+
+**TESTED 02/01/2027.** Edge 1440, 768 và 390 px. `e2e/vietnamese-workspace.spec.js` dùng Backend thật, PostgreSQL và hộp thư tạm cho tài khoản KTV chưa có việc và điều hướng bốn vai trò. `e2e/service-job-navigation.spec.js` dùng fixture kiểm tra điều hướng dịch vụ và lịch sử. `tests/technician-dashboard.test.jsx` kiểm tra lọc theo tài khoản, giờ Việt Nam, hết hạn, thu hồi và UAV. Kiểm tra tương tác với API giả lập cho cả bốn loại hồ sơ, quay lại, phân trang 101 bản ghi, lỗi từng nhóm và thử lại. **UNVERIFIED** với tài khoản thật có sẵn việc ở cả bốn nhóm.
