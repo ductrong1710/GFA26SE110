@@ -3220,7 +3220,7 @@ Hủy trước kích hoạt tạo yêu cầu và snapshot serial. B9.8 kiểm l�
 
 **Báo sự cố từ Gửi yêu cầu (IMPLEMENTED FE, TESTED).** Thay hướng dẫn cũ về chọn theo nông trại mặc định, mô tả tùy chọn và tải video trên biểu mẫu này. API vẫn giữ hợp đồng hiện hành. Chủ trại đăng nhập có quyền báo sự cố mở Gửi yêu cầu → Sự cố thiết bị → Báo sự cố.
 
-1. Chọn hợp đồng và thiết bị được giao. Khi chỉ có một hợp đồng phù hợp, biểu mẫu chọn sẵn hợp đồng, chủ trại vẫn chọn thiết bị. Nếu chưa biết thiết bị hoặc không có hợp đồng, chọn “Chưa xác định thiết bị” và chọn nông trại đang hoạt động thuộc quyền. Giữ ngữ cảnh khi mở từ liên kết nông trại hoặc hợp đồng. Có thể chọn khu vực quan sát độc lập với vị trí lắp.
+1. Chọn “Theo thiết bị” hoặc “Theo nông trại”. Với thiết bị, chọn hợp đồng và thiết bị được giao. Khi chỉ có một hợp đồng phù hợp hoặc đã mở từ hợp đồng cụ thể, biểu mẫu hiển thị mã hợp đồng và nông trại thay cho ô chọn. Nếu chưa biết thiết bị hoặc không có hợp đồng, chọn “Theo nông trại” rồi chọn nông trại đang hoạt động thuộc quyền. Giữ ngữ cảnh khi mở từ liên kết nông trại hoặc hợp đồng. Có thể chọn khu vực quan sát độc lập với vị trí lắp. Đổi cách báo giữ mô tả và ảnh, xóa lựa chọn nguồn và khu vực cũ. Bấm lại cách báo đang dùng giữ nguyên dữ liệu.
 2. Nhập mô tả có nội dung, tối đa 4.000 ký tự. Có thể thêm tối đa 5 ảnh PNG/JPEG, mỗi ảnh tối đa 2 MiB. Mở “Triệu chứng và tác động” khi cần nhập loại triệu chứng, thời điểm phát hiện theo giờ Việt Nam hoặc tác động (tối đa 1.000 ký tự).
 3. Chọn Gửi báo cáo sự cố. API kiểm tra lại quyền và nguồn, lưu sự cố OPEN cùng minh chứng, gửi thông báo cho quản trị viên và trả mã hồ sơ. Hợp đồng giữ nguyên trạng thái. Khi chưa rõ kết quả, gửi lại cùng nội dung dùng lại khóa chống trùng.
 
