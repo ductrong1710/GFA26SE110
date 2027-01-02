@@ -10,7 +10,8 @@ public sealed class InstallationAdminListQuery : PageQuery
 }
 
 public sealed record AdminInstallationRequestRow(int? RequestId, int? ProposalId, string CustomerName, string FarmName,
-    string? TechnicianName, DateTimeOffset? RequestedInstallationAt, string Status, string? JobStatus, int? ZoneExpansionId = null);
+    string? TechnicianName, DateTimeOffset? RequestedInstallationAt, string Status, string? JobStatus, int? ZoneExpansionId = null)
+{ public string? SupplementStatus { get; init; } }
 
 public sealed record AdminInstallationReportRow(int Id, int JobId, string CustomerName, string FarmName, string TechnicianName,
     int Revision, int? TripId, int? TripNumber, bool? FieldComplete, DateTimeOffset CreatedAt, bool? Approved, DateTimeOffset? ConfirmedAt, int? ZoneExpansionId = null);

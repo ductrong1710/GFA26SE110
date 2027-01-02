@@ -24,6 +24,8 @@ public sealed class ConsultationAssignmentWorker(IServiceScopeFactory scopes, Ti
                     services.GetRequiredService<IInstallationJobRepository>().ExpireAssignmentsAsync(clock.GetUtcNow(), stoppingToken));
                 await step.RunAsync("Service invitations", services =>
                     services.GetRequiredService<IServiceJobRepository>().ExpireInvitationsAsync(clock.GetUtcNow(), stoppingToken));
+                await step.RunAsync("Automatic installation supplements", services =>
+                    services.GetRequiredService<IInstallationFieldRepository>().ProcessAutomaticSupplementsAsync(clock.GetUtcNow(), stoppingToken));
                 await step.RunAsync("Installation overruns", services =>
                     services.GetRequiredService<IInstallationFieldRepository>().WarnOverrunsAsync(clock.GetUtcNow(), stoppingToken));
             } while (await timer.WaitForNextTickAsync(stoppingToken));

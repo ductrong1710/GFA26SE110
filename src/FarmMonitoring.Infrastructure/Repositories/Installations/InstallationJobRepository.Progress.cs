@@ -19,7 +19,7 @@ public sealed partial class InstallationJobRepository
                  (s.Report.TripId == t.Id || s.Report.TripId == null && t.Number == 1) &&
                  s.Device.Status == InventoryDeviceStatus.Issued)));
 
-    private async Task<InstallationProgress> ProgressAsync(InstallationJob job, CancellationToken ct)
+    private async Task<InstallationProgress> ProgressAsync(InstallationJob job, string? supplementStatus, CancellationToken ct)
     {
         var request = job.InstallationRequest;
         var status = job.Status.CurrentStatus();
@@ -43,6 +43,10 @@ public sealed partial class InstallationJobRepository
             State.AT_FARM => ("TRAVEL", "KTV", "Kiểm tra điều kiện bắt đầu lắp đặt."),
             State.IN_PROGRESS => ("FIELD", "KTV", "Hoàn thành các mục thực địa và lập báo cáo."),
             State.REWORK => ("FIELD", "KTV", "Xem yêu cầu chỉnh sửa và gửi lại báo cáo."),
+            State.WAITING_SUPPLEMENT when supplementStatus == "waitingReturn" => ("FIELD", "KTV", "Xác nhận đã về trụ sở."),
+            State.WAITING_SUPPLEMENT when supplementStatus == "waitingStock" => ("FIELD", "Hệ thống", "Chờ đủ thiết bị, tự động kiểm tra lại lịch và cấp phát."),
+            State.WAITING_SUPPLEMENT when supplementStatus == "needsScheduling" => ("FIELD", "KTV", "Liên hệ khách hàng để hẹn lại."),
+            State.WAITING_SUPPLEMENT when supplementStatus != null => ("FIELD", "Hệ thống", "Đang xử lý kế hoạch lắp đặt bổ sung."),
             State.WAITING_SUPPLEMENT => ("FIELD", "Admin", "Kiểm tra phạm vi và lịch bổ sung."),
             State.REPORT_SUBMITTED or State.OWNER_CONFIRMED => ("HANDOVER", "Admin", "Duyệt báo cáo lắp đặt."),
             State.AWAITING_CUSTOMER_ACCEPTANCE => ("HANDOVER", "Khách hàng", "Xem kết quả và phản hồi nghiệm thu."),
@@ -108,8 +112,10 @@ public sealed partial class InstallationJobRepository
              db.Set<ElectronicRental>().Any(e => e.RequestId == r.Id &&
                 e.Documents.OrderByDescending(d => d.Version).Select(d => d.AcceptedAt).FirstOrDefault() != null)))
             .Select(r => new { Id = r.Id, Job = (int?)null, Action = "ASSIGN", Report = (int?)null });
+        var waitingIds = await jobs.Where(j => j.Status == State.WAITING_SUPPLEMENT).Select(j => j.Id).ToArrayAsync(ct);
+        var automaticIds = (await SupplementStatesAsync(db, waitingIds, ct)).Keys.ToArray();
         var decisions = jobs.Where(j => j.Status == State.DECLINED || j.Status == State.ACCEPTANCE_EXPIRED ||
-            j.Status == State.WAITING_SUPPLEMENT || j.Status == State.AWAITING_ACCEPTANCE_RESOLUTION ||
+            j.Status == State.WAITING_SUPPLEMENT && !automaticIds.Contains(j.Id) || j.Status == State.AWAITING_ACCEPTANCE_RESOLUTION ||
             j.Status == State.OWNER_CONFIRMED || j.Status == State.REPORT_SUBMITTED && j.AcceptanceDeadlineAt != null)
             .Select(j => new { Id = j.InstallationRequestId, Job = (int?)j.Id,
                 Action = j.Status == State.WAITING_SUPPLEMENT ? "SCHEDULE" :

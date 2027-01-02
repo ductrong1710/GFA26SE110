@@ -9,6 +9,7 @@ using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
@@ -16,7 +17,8 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
     IRentalEntitlementService entitlements, IPayOsClient payOs, ElectronicRentalRepository rentals, TimeProvider clock,
     FarmRentalTestingOptions? farmRentalTesting = null,
     Microsoft.Extensions.Hosting.IHostEnvironment? environment = null,
-    Microsoft.Extensions.Configuration.IConfiguration? groundSettings = null) : IInstallationFieldRepository, IInstallationGroundTests
+    Microsoft.Extensions.Configuration.IConfiguration? groundSettings = null,
+    ILogger<InstallationFieldRepository>? logger = null) : IInstallationFieldRepository, IInstallationGroundTests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private DbSet<InstallationTrip> Trips => db.Set<InstallationTrip>();
@@ -272,6 +274,8 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
         job.Revision++;
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        if (action == "finish-return" && job.Status == InstallationJobStatus.WAITING_SUPPLEMENT)
+            await TryProcessCommittedSupplementAsync(jobId, now, ct);
     }
 
     // The overview needs the plan for every trip, but only the technician edits the latest draft.
@@ -396,7 +400,10 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             draft?.Report.Wiring ?? stored?.Wiring, await WarehousePendingAsync(jobId, ct), summary, draft?.SetupIssues,
             CanLinkFarm(scope, layout), scope.Pair is not null, CanCreateSample(scope),
             attempt?.State == InstallationTestState.Simulated, boundaryProgress, samplePreviewId,
-            samplePreviewId.HasValue && IsInventorySample(attempt));
+            samplePreviewId.HasValue && IsInventorySample(attempt),
+            scope.Crop is null && scope.Expansion is null && scope.Request.RentalSupplementId is null,
+            stored?.ReturnPlan is { } returnPlan ? new FieldReturnVisitSuggestion(
+                stored.ReturnCondition ?? "pendingReview", returnPlan.AppointmentAt, stored.ReturnReason) : null);
     }
 
     internal static FieldReading[] PreviewReadings(FieldDevice device, DateTimeOffset savedAt) =>

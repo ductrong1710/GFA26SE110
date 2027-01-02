@@ -6,14 +6,22 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 internal static class WorkflowNotifications
 {
-    public static async Task AddForUserAsync(AppDbContext db, int userId, string subject, string message, DateTimeOffset now, CancellationToken ct, bool retryEmail = false)
+    public static async Task AddForUserAsync(AppDbContext db, int userId, string subject, string message, DateTimeOffset now, CancellationToken ct, bool retryEmail = false, string? navigationPath = null)
     {
-        if (await db.Users.AnyAsync(x => x.Id == userId && x.IsActive, ct)) Add(db, userId, subject, message, now, retryEmail);
+        if (await db.Users.AnyAsync(x => x.Id == userId && x.IsActive, ct))
+        {
+            if (navigationPath is null) Add(db, userId, subject, message, now, retryEmail);
+            else foreach (var channel in new[] { NotificationChannel.WEB, NotificationChannel.EMAIL })
+                AddChannel(db, userId, channel, subject, message, now, retryEmail, navigationPath);
+        }
     }
-    public static async Task AddForRoleAsync(AppDbContext db, string role, string subject, string message, DateTimeOffset now, CancellationToken ct)
+    public static async Task AddForRoleAsync(AppDbContext db, string role, string subject, string message, DateTimeOffset now, CancellationToken ct, string? navigationPath = null)
     {
         var ids = await RecipientsForRoleAsync(db, role, ct);
-        AddForUsers(db, ids, subject, message, now);
+        if (navigationPath is null) AddForUsers(db, ids, subject, message, now);
+        else foreach (var id in ids)
+            foreach (var channel in new[] { NotificationChannel.WEB, NotificationChannel.EMAIL })
+                AddChannel(db, id, channel, subject, message, now, false, navigationPath);
     }
     public static Task<int[]> RecipientsForRoleAsync(AppDbContext db, string role, CancellationToken ct) =>
         db.Users.Where(x => x.IsActive && x.UserRoles.Any(r => r.Role.Name == role)).Select(x => x.Id).ToArrayAsync(ct);

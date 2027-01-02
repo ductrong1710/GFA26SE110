@@ -15,7 +15,8 @@ public sealed class InstallationRequestQuery : PageQuery
 }
 public sealed record InstallationSummary(int Id, int ConsultationId, int ProposalId, int FarmId, int OwnerId, string Status,
     DateTimeOffset SubmittedAt, string CustomerName, string FarmName, DateTimeOffset? RequestedInstallationAt,
-    string? TechnicianName, string? JobStatus);
+    string? TechnicianName, string? JobStatus)
+{ public string? SupplementStatus { get; init; } }
 public sealed record InstallationAssignment(int Id, string TechnicianName);
 public sealed record InstallationZone(int Id, string Name, int? RentalMonths);
 public sealed record InstallationDetail(int Id, int ConsultationId, int ProposalId, int FarmId, int OwnerId, string Status,

@@ -2232,7 +2232,7 @@ Admin giữ revision cũ và ghi điều cần bổ sung. KTV cập nhật báo 
 ##### Luồng thay thế 20.3 · Thiếu thiết bị, hẹn quay lại (B9.9)
 
 1. KTV mở **Sự cố và dự phòng**, lọc theo Zone và chọn thiết bị thực tế. Thẻ hiển thị ảnh danh mục nếu có, tên, SKU, serial, vị trí đã xác nhận và trạng thái kiểm tra. KTV mô tả lỗi rồi lưu sửa tại chỗ, thay spare đã được duyệt cùng SKU hoặc ghi chưa xử lý. Ảnh sự cố có thể đính kèm. Sau sửa hoặc thay, KTV cập nhật vị trí/cấu hình cần thiết và kiểm thử lại. Lịch sử lưu từng lần thử và liên kết serial cũ với serial thay.
-2. KTV thống nhất giờ quay lại với khách rồi gửi báo cáo chưa hoàn thành cùng lý do và ảnh hiện trường. Backend lưu kết quả theo Zone, SKU và dòng phương án. Số lượng thiếu bằng số được duyệt trừ số đang lắp đạt hợp lệ, tối thiểu bằng 0. Ví dụ phương án có 5 cảm biến, 3 đạt từ đầu và spare thay thành công 1 vị trí thì còn thiếu 1. Serial hỏng, đã tháo, chưa lắp, chưa đạt hoặc đã trả HQ không được tính.
+2. KTV thống nhất giờ quay lại với khách rồi gửi báo cáo chưa hoàn thành cùng lý do và ảnh hiện trường. Backend lưu kết quả theo Zone, SKU và dòng phương án. Số lượng cần cấp bằng số được duyệt trừ số thiết bị đã xác nhận lắp đặt còn giữ tại Farm và không bị báo lỗi, tối thiểu bằng 0. Ví dụ phương án có 5 cảm biến, 3 đã lắp và spare thay thành công 1 vị trí thì còn cần cấp 1. Serial hỏng, đã tháo, chưa lắp hoặc đã trả HQ không được tính là đang giữ tại Farm. Thiết bị đã lắp chưa có kết quả đạt vẫn được giữ lại để kiểm thử lại; chỉ yêu cầu thay khi KTV đã kiểm tra và báo lỗi serial cần thay.
 3. Admin kiểm báo cáo, lịch sử kiểm thử và số cần lắp. Khi duyệt, lịch vẫn dùng KTV cũ và đúng giờ hẹn trên báo cáo. Backend kiểm tra lịch bận, giới hạn công tác trong ngày và các khung giờ chuẩn bị, di chuyển, thực hiện, về HQ. Chuyến trước phải xác nhận về HQ. Nếu không thể dùng giờ đã thống nhất, Admin yêu cầu KTV xác nhận lại với khách. Báo cáo và giờ đề xuất trước đó vẫn lưu theo revision.
 4. Khối lượng bắt buộc lấy từ báo cáo đã duyệt. KTV có thể đề nghị spare theo SKU, số lượng và lý do. Admin duyệt cả phiếu số lượng nếu kho đủ. Đến giờ được nhận tại HQ, KTV ghi serial thực tế và gửi phiếu để Admin duyệt lần hai. Chỉ serial được cấp cho chuyến mới dùng được. Backend kiểm tra kho và lịch trước lúc xuất phát.
 5. KTV lắp phần còn thiếu, cập nhật cấu hình liên quan rồi kiểm thử lại toàn Farm trước khi gửi báo cáo hoàn thành. Có thể mở thêm chuyến khi vẫn chưa đạt. Admin duyệt báo cáo hoàn thành, FarmOwner nghiệm thu điện tử và tiếp tục thanh toán/kích hoạt theo luồng hợp đồng hiện hành.
@@ -3902,6 +3902,76 @@ Nhân viên chọn DECLINED và ghi lý do. Hệ thống giữ lịch nếu còn
 
 Bằng chứng kiểm thử FE nằm trong `tests/mf01-schedule.test.jsx`, `e2e/affected-site-visit.spec.js` và `e2e/rs02-return-visit-scheduling.spec.js`.
 
+### Chuyến lắp đặt bổ sung tự động (MF01)
+
+Với báo cáo hiện trường chưa hoàn thành của yêu cầu thuê ban đầu, KTV thống nhất giờ hẹn
+mới với khách và nhập thời lượng chuẩn bị/lắp đặt. API xem trước
+`POST /api/installation-jobs/{id}/field-work/return-visit-preview` tính tuyến và kiểm tra
+lịch; API gửi báo cáo kiểm tra lại dưới khóa lịch nhân viên. Báo cáo cũ không lưu thời
+lượng mới sử dụng thời lượng chuyến trước. Kế hoạch dự kiến chiếm mọi ngày công tác
+(theo giờ Việt Nam), không trùng các nhiệm vụ khác hoặc ngày dự kiến về HQ của chuyến trước.
+
+KTV vẫn có thể bắt đầu về và xác nhận về HQ khi báo cáo chờ duyệt. Admin duyệt báo cáo
+một lần. Sau khi báo cáo được duyệt và chuyến trước đã về HQ, hệ thống tự kiểm tra
+lại lịch và kho. Worker chạy mỗi phút để xử lý lại các báo cáo đang chờ; thao tác duyệt
+và xác nhận về HQ cũng kích hoạt kiểm tra ngay. Thiếu tồn kho chuyển sang
+`waitingStock` (Chờ bổ sung thiết bị) nhưng báo cáo vẫn APPROVED. Khi lịch không còn
+khả thi, chuyển sang `needsScheduling` (Chờ hẹn lại); KTV sử dụng API đổi lịch MF01
+hiện có, không gửi lại báo cáo hoặc yêu cầu Admin duyệt lần hai.
+
+Khi đủ điều kiện, tạo đúng một chuyến bổ sung, tự cấp mã serial theo phạm vi thiếu đã
+duyệt (không tự thêm số lượng dự phòng), và gửi thông báo cho KTV/khách hàng. Tạo
+chuyến và cấp phát nằm trong cùng giao dịch; nếu cấp phát thất bại, không tạo lịch
+chính thức và không cấp phát một phần. Thiết bị vẫn chưa xuất kho; KTV xác nhận nhận
+đủ trong thời gian chuẩn bị, sau đó mới được xuất phát. Khách hàng chỉ thấy lịch đã
+chốt và trạng thái đang sắp xếp lịch tiếp theo. Không thay đổi quy trình cấp phát
+ban đầu, các báo cáo cũ chưa có kế hoạch tự động, xử lý khiếu nại nghiệm thu, MF02/MF03.
+
+**IMPLEMENTED FE · Lịch sử báo cáo theo chuyến.** KTV phụ trách cùng nhiệm vụ, khi
+bắt đầu lắp đặt ở chuyến tiếp theo, tiếp tục chỉnh sửa dữ liệu hiện trường đang lưu
+(ranh giới, vị trí thiết bị và cấu hình), kiểm thử lại và lập báo cáo mới. Trang
+Báo cáo hiển thị hướng dẫn tiếp tục công việc và danh sách phiên bản mới nhất trước,
+phân biệt số chuyến, kết quả lắp đặt và trạng thái duyệt. KTV mở báo cáo đã gửi ở
+chế độ chỉ xem theo bốn mục Báo cáo, Tiến độ, Thiết bị, Kết quả kiểm thử; Admin
+giữ trang chi tiết và lịch sử phiên bản hiện có, bổ sung số chuyến. Không mở bản
+cũ để thay đổi dữ liệu; thao tác chỉnh sửa theo yêu cầu Admin vẫn tạo phiên bản
+mới. Không thay đổi điều kiện duyệt, nghiệm thu hay đồng bộ nông trại và khu vực.
+Kiểm thử hồi quy: `FE/tests/installation-report-history.test.jsx`,
+`FE/e2e/b913-field-placement.spec.js` (fixture, không phát sinh email thật).
+
+**IMPLEMENTED · Lịch công tác KTV và trạng thái chuyến bổ sung (chưa xác minh BE/runtime).**
+KTV mở mục Lịch công tác hoặc từ danh sách Công việc lắp đặt. API GET
+`/api/operations/calendar?from&to` vẫn giới hạn KTV theo chính tài khoản đang đăng nhập;
+bổ sung `fieldTrips` (lịch đã phân công, từng chuyến lắp đặt/thu hồi, và kế hoạch bổ sung
+đang giữ lịch), không thay đổi API ghi hay quy tắc xếp lịch. Lịch theo ngày Việt Nam,
+hiển thị cả ngày chuẩn bị và ngày về; chuyến quá hạn chưa về kéo dài đến ngày hiện tại.
+Kế hoạch dự kiến có nhãn riêng, không phải lịch đã chốt; kế hoạch hết hiệu lực/chờ hẹn
+lại không giữ lịch. KTV chọn ngày để xem thời gian và mở hồ sơ, ngày trống không
+thay cho kiểm tra lịch của Backend. Lịch dịch vụ dùng dữ liệu đọc hiện có.
+Trạng thái bổ sung `supplementStatus` được trả về tại danh sách yêu cầu và danh sách/chi tiết nhiệm vụ;
+Admin không còn việc cần xếp lịch thủ công đối với báo cáo có kế hoạch tự động,
+riêng báo cáo cũ giữ cơ chế cũ. Khi KTV đang chờ kho, thông báo chỉ xác nhận lịch dự
+kiến; chỉ công bố lịch chính thức sau khi hệ thống cấp phát thành công. Khách hàng
+xem lịch từng chuyến đã chốt và trạng thái đang sắp xếp lịch mới. Giữ quyền nhận
+thiết bị sớm của chuyến đầu, dữ liệu lịch sử hiện có và báo lỗi thiết bị hiện có.
+Kiểm thử: `FE/tests/technician-calendar.test.js`, `FE/tests/technician-calendar-page.test.jsx`, `FE/tests/permissions.test.js`,
+kiểm thử hồi quy InstallationJobs/Requests và `PaidInstallationWorkflowTests.cs`.
+
+**IMPLEMENTED · Phân biệt phạm vi cấp bổ sung MF01 với kết quả kiểm thử.**
+KTV tự kiểm tra kết nối, nguồn điện và thiết bị tại hiện trường; nếu xác định cần
+thay thiết bị, báo lỗi đúng serial (hoặc xác nhận hỏng khi xử lý lần kiểm thử).
+Nếu có spare cùng SKU, KTV có thể thay ngay; nếu chưa có, báo cáo chưa hoàn thành
+kèm kế hoạch chuyến sau. `Passed` chỉ phản ánh kết quả kiểm thử; `Retained` là số
+serial đúng dòng/SKU/phạm vi đã xác nhận lắp đặt và không bị báo lỗi, còn giữ tại
+Farm. `Missing = Required - Retained` là lượng thực cần cấp, trong đó
+`ReplacementRequired` là phần tương ứng lỗi chưa có serial thay. Thiết bị chưa
+lắp sẽ được đối soát kho khi về HQ; có thể cấp lại cho chuyến sau, còn thiết bị
+đã lắp nhưng chưa đạt không yêu cầu cấp thêm chỉ vì thiếu dữ liệu. Báo cáo chưa
+hoàn thành với lượng cấp bằng 0 vẫn có thể chốt chuyến kiểm tra lại; không bỏ
+điều kiện kiểm thử đạt để nghiệm thu. Giữ nguyên dữ liệu báo cáo đã nộp trước
+đây; các trường mới chỉ có ở báo cáo mới. Chỉ áp dụng MF01 lắp mới, không thay
+logic cấp phát của MF02/MF03. Test: `InstallationCompletionScopeTests.cs`.
+
 ### Tổng quan công việc của kỹ thuật viên — IMPLEMENTED
 
 **Tác nhân và điều kiện.** Người dùng đăng nhập, chọn vai trò Kỹ thuật viên và mở `/app/dashboard`. Dùng thông tin phiên hiện tại, không yêu cầu nhập mã nhân viên, nông trại hay khu vực.
@@ -3916,6 +3986,8 @@ Bằng chứng kiểm thử FE nằm trong `tests/mf01-schedule.test.jsx`, `e2e/
 - “Chưa có công việc đang mở” hoặc “Không có phân công chờ tiếp nhận” cho biết bộ lọc hiện tại trống. KTV đổi bộ lọc hoặc làm mới sau khi nhận phân công. Không tạo việc mẫu.
 - “Chưa tải được … Số liệu có thể chưa đầy đủ.” KTV chọn **Thử lại** để tải lại các nhóm lỗi. Các nhóm tải được vẫn dùng được. Trong khi tải, nút làm mới bị khóa. Không ghi dữ liệu.
 - Hết hạn tiếp nhận lắp đặt theo `acceptanceDeadlineAt`, giao diện chuyển mục sang lịch sử. KTV mở hồ sơ để đối chiếu hoặc liên hệ quản trị viên nếu cần giao lại. Với dịch vụ, dùng trạng thái do Backend trả về.
+
+**Đồng nhất lịch MF01.** Khi công việc lắp đặt có `supplementStatus` chưa chốt hoặc đang chờ bổ sung, dashboard KTV dùng nhãn trạng thái tương ứng, không hiển thị cuộc hẹn cũ là lịch mới, không tính vào bộ lọc Hôm nay. Khi đã chốt lịch, dùng thời gian do Backend trả về. Không thay đổi lịch bảo trì, thu hồi hoặc UAV. Kiểm thử: `tests/technician-dashboard.test.jsx`.
 
 **Giới hạn và truy vết.** Các API GET `/api/installation-jobs`, `/api/service-jobs` và `/api/uav-services` được đọc theo trang. `/api/rental-retrievals` trả tối đa 100 chuyến gần nhất. Mốc thời gian trên trang được đánh giá lại sau mỗi 30 giây, danh sách lấy lại khi mở trang hoặc làm mới. Không thay đổi hợp đồng API, quy tắc MF01-UC-014 hay tích hợp MF02. Mã Frontend tại `features/dashboard/pages/TechnicianDashboard.jsx` và `features/dashboard/technicianWork.js` trong `src`.
 

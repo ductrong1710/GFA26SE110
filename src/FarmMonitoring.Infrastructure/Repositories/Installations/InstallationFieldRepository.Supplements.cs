@@ -9,6 +9,38 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class InstallationFieldRepository
 {
+    public async Task<InstallationTripPlan> PreviewReturnPlanAsync(int jobId, int actor, FieldReturnPlanInput input,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        var scope = await ScopeAsync(jobId, actor, false, ct);
+        if (!scope.Technician) throw AccessDeniedException.OutsideScope();
+        if (scope.Crop is not null || scope.Expansion is not null || scope.Request.RentalSupplementId is not null ||
+            scope.Job.Status is not (InstallationJobStatus.IN_PROGRESS or InstallationJobStatus.REWORK))
+            throw new ConflictException("Chỉ xem lịch bổ sung trong khi lập báo cáo lắp đặt MF01.");
+        var trip = await LatestTripAsync(jobId, ct);
+        return await PreviewReturnPlanCoreAsync(scope, trip, input.AppointmentAt, input.PreparationMinutes,
+            input.InstallationMinutes, now, ct, false);
+    }
+
+    private async Task<InstallationTripPlan> PreviewReturnPlanCoreAsync(Scope scope, InstallationTrip trip,
+        DateTimeOffset appointment, int preparation, int installation, DateTimeOffset now, CancellationToken ct, bool write)
+    {
+        var previous = Read<InstallationTripPlan>(trip.PlanJson);
+        var next = await jobs.PreviewTripForFieldWorkAsync(scope.Request.Id,
+            new InstallationTripRequest(previous.OfficeCode, appointment, preparation, installation), now, ct);
+        var expectedReturn = trip.ReturnedAt ?? previous.ExpectedReturnAt;
+        if (trip.ReturnedAt is null && now.AddSeconds(previous.ReturnSeconds) > expectedReturn)
+            expectedReturn = now.AddSeconds(previous.ReturnSeconds);
+        if (next.EarliestDepartureAt <= now ||
+            TechnicianCalendar.FieldDayStart(next.EarliestDepartureAt) <= TechnicianCalendar.FieldDayStart(expectedReturn))
+            throw new ConflictException("Chuyến quay lại phải bắt đầu sau ngày dự kiến về trụ sở của chuyến hiện tại.");
+        if (write) await TechnicianCalendar.LockEmployeeAsync(db, scope.Job.TechnicianId, ct);
+        if (await Mf01Calendar.ConflictAsync(db, scope.Job.TechnicianId, next.EarliestDepartureAt, next.ExpectedReturnAt,
+            scope.Job.Id, null, ct, now, true, fieldAppointment: next.AppointmentAt) is { } reason)
+            throw new ConflictException(reason);
+        return next;
+    }
+
     private const string SuggestionReady = "suggested";
     private const string SuggestionNeedsScheduling = "needsScheduling";
 
@@ -16,6 +48,10 @@ public sealed partial class InstallationFieldRepository
         DateTimeOffset now, CancellationToken ct)
     {
         var scope = await ScopeAsync(jobId, actor, false, ct);
+        var current = await db.InstallationReports.AsNoTracking().Where(r => r.JobId == jobId && r.FieldTripId != null)
+            .OrderByDescending(r => r.Revision).FirstOrDefaultAsync(ct);
+        if (Snapshot(current?.FieldSnapshotJson) is { ReturnPlan: { } automatic } state)
+            return new FieldReturnVisitSuggestion(state.ReturnCondition ?? "pendingReview", automatic.AppointmentAt, state.ReturnReason);
         if (scope.Job.Status != InstallationJobStatus.WAITING_SUPPLEMENT)
             return NeedsScheduling("Nhiệm vụ chưa ở trạng thái chờ lập chuyến bổ sung.");
 
@@ -163,7 +199,8 @@ public sealed partial class InstallationFieldRepository
         var report = await db.InstallationReports.Where(x => x.JobId == jobId && x.FieldTripId == trip.Id)
             .OrderByDescending(x => x.Revision).FirstOrDefaultAsync(ct);
         if (scope.Job.Status != InstallationJobStatus.WAITING_SUPPLEMENT || report?.Id != input.ReportId ||
-            report.Approved != true || report.FieldComplete != false || Snapshot(report.FieldSnapshotJson)?.Shortages is null)
+            report.Approved != true || report.FieldComplete != false || Snapshot(report.FieldSnapshotJson)?.Shortages is null ||
+            Snapshot(report.FieldSnapshotJson)?.ReturnPlan is not null)
             throw new ConflictException("Báo cáo này không còn chờ lập chuyến bổ sung.");
         var job = scope.Job;
         job.Status = InstallationJobStatus.REWORK;
@@ -206,6 +243,8 @@ public sealed partial class InstallationFieldRepository
             throw new ConflictException("Cần báo cáo chưa hoàn thành đã xác nhận, chuyến trước đã về và lịch hẹn mới còn hiệu lực.");
         var approved = await db.InstallationReports.Where(x => x.FieldTripId == last.Id && x.JobId == jobId && x.Approved == true && x.FieldComplete == false)
             .OrderByDescending(x => x.Revision).FirstOrDefaultAsync(ct);
+        if (Snapshot(approved?.FieldSnapshotJson)?.ReturnPlan is not null)
+            throw new ConflictException("Lịch bổ sung được hệ thống tự động xử lý.");
         var scopeRows = Snapshot(approved?.FieldSnapshotJson)?.Shortages;
         if (scopeRows is not null && (approved!.ProposedReturnVisitAt is not { } agreedAt ||
             TestTimestamp(agreedAt) != TestTimestamp(plan.AppointmentAt)))
